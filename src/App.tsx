@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { useBackgroundWork } from './hooks/useBackgroundWork'
 import { AddScreen } from './screens/AddScreen'
 import { BudgetsScreen } from './screens/BudgetsScreen'
 import { TabBar } from './screens/components/TabBar'
@@ -26,6 +27,7 @@ export function AppRoutes() {
 }
 
 export function App() {
+  useBackgroundWork()
   return (
     <HashRouter>
       <div className="min-h-dvh bg-bg text-text">

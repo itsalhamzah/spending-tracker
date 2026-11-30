@@ -9,6 +9,7 @@ import { formatAmount } from '../domain/money'
 import type { Capture } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
 import { useOnline } from '../hooks/useOnline'
+import { usePendingCount } from '../hooks/usePendingCount'
 import { loadSettings } from '../settings'
 import { BudgetBanner } from './components/BudgetBanner'
 import { Screen } from './components/Screen'
@@ -36,9 +37,7 @@ export function AddScreen() {
   const location = useLocation()
   const online = useOnline()
   const captures = useLiveQuery(() => db.captures.orderBy('created_at').toArray(), [], [] as Capture[])
-  const waitingToSync = useLiveQuery(
-    async () => (await db.receipts.where('sync_status').equals('pending').count()) + (await db.budgets.where('sync_status').equals('pending').count()),
-    [], 0)
+  const waitingToSync = usePendingCount()
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>((location.state as { toast?: string } | null)?.toast ?? null)
   const [recording, setRecording] = useState<Recording | null>(null)

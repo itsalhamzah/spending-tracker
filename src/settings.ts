@@ -13,6 +13,8 @@ export interface Settings {
 }
 
 const KEY = 'spending.settings'
+/** Fired on window after every saveSettings, so open screens can refresh. */
+export const SETTINGS_EVENT = 'spending:settings'
 
 const DEFAULTS: Settings = {
   apiUrl: '',
@@ -44,5 +46,6 @@ export function saveSettings(patch: Partial<Settings>): Settings {
   } catch {
     // Storage full or blocked: keep working with the values in memory for this call.
   }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(SETTINGS_EVENT))
   return next
 }

@@ -1,9 +1,91 @@
-import { ComingSoon, Screen } from './components/Screen'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { AlertTriangle, CircleAlert } from 'lucide-react'
+import { useState } from 'react'
+import { itemsBetween, listBudgets, setBudget } from '../db/repo'
+import { localDate, monthLabel } from '../domain/dates'
+import { formatAmount, formatForInput, parseAmount } from '../domain/money'
+import { CATEGORIES, type Category } from '../domain/types'
+import { type BudgetLevel, monthBudgets } from '../insights/budgets'
+import { CATEGORY_COLORS } from '../insights/colors'
+import { pushPending } from '../sync/sync'
+import { Screen } from './components/Screen'
+import { cardClass, inputClass } from './components/ui'
+
+// Status colours (good / warning / critical); each state also has a text label, never colour alone.
+const LEVEL_COLOR: Record<BudgetLevel, string> = { ok: '#0aac23', warn: '#f59e0b', over: '#dc3c3d' }
 
 export function BudgetsScreen() {
+  const month = localDate().slice(0, 7)
+  const data = useLiveQuery(async () => {
+    const budgets = await listBudgets()
+    return { budgets, status: monthBudgets(await itemsBetween(`${month}-01`, `${month}-31`), budgets, month) }
+  }, [month])
+  // What is being typed, per category, until the field loses focus.
+  const [drafts, setDrafts] = useState<Partial<Record<Category, string>>>({})
+
+  if (!data) return <Screen title="Budgets" />
+  const limitOf = (c: Category) => data.budgets.find((b) => b.category === c)?.monthly_limit_iqd ?? 0
+
+  async function commit(category: Category) {
+    const text = drafts[category]
+    setDrafts((d) => {
+      const next = { ...d }
+      delete next[category]
+      return next
+    })
+    if (text === undefined) return
+    const next = text.trim() === '' ? 0 : parseAmount(text, 'IQD')
+    if (next === null) return // not a number: keep the saved limit
+    const limit = Math.max(0, next)
+    if (limit === limitOf(category)) return
+    await setBudget(category, limit)
+    pushPending().catch(() => {})
+  }
+
   return (
     <Screen title="Budgets">
-      <ComingSoon />
+      <p className="-mt-2 mb-4 text-sm text-muted">Monthly limits in IQD · {monthLabel(month)}</p>
+      <ul className="space-y-2">
+        {CATEGORIES.map((category) => {
+          const limit = limitOf(category)
+          const status = data.status.find((s) => s.category === category)
+          const shown = drafts[category] ?? (limit > 0 ? formatForInput(limit, 'IQD') : '')
+          return (
+            <li key={category}>
+              <div role="group" aria-label={category} className={`${cardClass} p-3`}>
+                <div className="flex items-center gap-3">
+                  <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: CATEGORY_COLORS[category] }} />
+                  <span className="flex-1 font-medium">{category}</span>
+                  <input aria-label={`${category} monthly limit`} inputMode="numeric" placeholder="No limit" value={shown}
+                    className={`${inputClass.replace('w-full ', '')} w-36 shrink-0 py-2 text-right`}
+                    onChange={(e) => setDrafts((d) => ({ ...d, [category]: e.target.value }))}
+                    onBlur={() => void commit(category)} />
+                </div>
+                {status && (
+                  <div className="mt-3">
+                    <div role="progressbar" aria-label={`${category} budget used`} aria-valuemin={0} aria-valuemax={100}
+                      aria-valuenow={Math.round(status.ratio * 100)} className="h-2 overflow-hidden rounded-full bg-line">
+                      <div className="h-full rounded-full" style={{ width: `${Math.min(1, Math.max(0, status.ratio)) * 100}%`, background: LEVEL_COLOR[status.level] }} />
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-sm">
+                      <span className="tabular-nums text-muted">{`${status.spent_iqd.toLocaleString('en-US')} / ${formatAmount(status.limit_iqd, 'IQD')}`}</span>
+                      <LevelLabel level={status.level} percent={Math.floor(status.ratio * 100 + 1e-9)} />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
     </Screen>
   )
+}
+
+function LevelLabel({ level, percent }: { level: BudgetLevel; percent: number }) {
+  if (level === 'over')
+    return <span className="inline-flex items-center gap-1 font-medium text-red-300"><CircleAlert size={14} aria-hidden="true" />Over budget</span>
+  if (level === 'warn')
+    return <span className="inline-flex items-center gap-1 font-medium text-amber-200"><AlertTriangle size={14} aria-hidden="true" />{percent}% used</span>
+  return <span className="text-muted">{percent}% used</span>
 }

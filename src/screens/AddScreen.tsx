@@ -10,6 +10,7 @@ import type { Capture } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
 import { useOnline } from '../hooks/useOnline'
 import { loadSettings } from '../settings'
+import { BudgetBanner } from './components/BudgetBanner'
 import { Screen } from './components/Screen'
 import { cardClass, SectionTitle, smallButton } from './components/ui'
 
@@ -120,6 +121,8 @@ export function AddScreen() {
           {waitingToSync > 0 && <span className="rounded-full bg-line px-2.5 py-1 text-muted">{waitingToSync} waiting to sync</span>}
         </div>
       )}
+
+      <BudgetBanner />
 
       <div className="grid grid-cols-2 gap-3">
         <label className={bigButton}>

@@ -1,0 +1,264 @@
+import { blobToBase64 } from '../api/base64'
+import { ApiError, callApi } from '../api/client'
+import { db } from '../db/db'
+import { toIqd } from '../domain/money'
+import type { Budget, Item, Receipt } from '../domain/types'
+import { saveSettings } from '../settings'
+
+// What the Sheet stores: the phone's records without their phone-only fields (spec §7.3).
+export type ReceiptRecord = Omit<Receipt, 'sync_status' | 'deleted' | 'local_image'>
+export type ItemRecord = Omit<Item, 'line'>
+export type BudgetRecord = Omit<Budget, 'sync_status'>
+
+export interface PushResult {
+  pushed: number
+  failed: number
+}
+export interface SyncResult extends PushResult {
+  skipped: number
+}
+interface PullData {
+  receipts: ReceiptRecord[]
+  items: ItemRecord[]
+  budgets: BudgetRecord[]
+  skipped: number
+}
+interface Bundle {
+  receipt: ReceiptRecord
+  items: ItemRecord[]
+  image?: { mime: string; base64: string }
+}
+
+const MAX_RECEIPTS_PER_REQUEST = 10
+// Each image is a Drive write on the server; keep a request with images well inside the 30 s timeout.
+const MAX_IMAGES_PER_REQUEST = 3
+
+function toReceiptRecord(r: Receipt): ReceiptRecord {
+  const { sync_status: _s, deleted: _d, local_image: _l, ...record } = r
+  return record
+}
+function toItemRecord(i: Item): ItemRecord {
+  const { line: _line, ...record } = i
+  return record
+}
+function toBudgetRecord(b: Budget): BudgetRecord {
+  const { sync_status: _s, ...record } = b
+  return record
+}
+
+function makeBatches(receipts: Receipt[]): Receipt[][] {
+  const batches: Receipt[][] = []
+  let batch: Receipt[] = []
+  let images = 0
+  for (const r of receipts) {
+    const hasImage = r.local_image ? 1 : 0
+    if (batch.length === MAX_RECEIPTS_PER_REQUEST || images + hasImage > MAX_IMAGES_PER_REQUEST) {
+      batches.push(batch)
+      batch = []
+      images = 0
+    }
+    batch.push(r)
+    images += hasImage
+  }
+  if (batch.length) batches.push(batch)
+  return batches
+}
+
+async function bundleFor(r: Receipt): Promise<Bundle> {
+  const items = await db.items.where('receipt_id').equals(r.id).toArray()
+  items.sort((a, b) => a.line - b.line)
+  const bundle: Bundle = { receipt: toReceiptRecord(r), items: items.map(toItemRecord) }
+  if (r.local_image) bundle.image = { mime: r.local_image.type || 'image/jpeg', base64: await blobToBase64(r.local_image) }
+  return bundle
+}
+
+/** Marks confirmed receipts synced, unless they were edited while the request was in flight. */
+async function markReceiptsSynced(sent: Receipt[], saved: Array<{ id: string; receipt_image: string | null }>): Promise<number> {
+  const savedById = new Map(saved.map((s) => [s.id, s]))
+  let count = 0
+  await db.transaction('rw', db.receipts, db.items, async () => {
+    for (const r of sent) {
+      const confirmation = savedById.get(r.id)
+      const current = await db.receipts.get(r.id)
+      if (!confirmation || !current || current.deleted || current.updated_at !== r.updated_at) continue
+      const receipt_image = confirmation.receipt_image ?? current.receipt_image
+      await db.receipts.update(r.id, { sync_status: 'synced', receipt_image, local_image: null })
+      await db.items.where('receipt_id').equals(r.id).modify({ receipt_image })
+      count++
+    }
+  })
+  return count
+}
+
+async function pushOnce(): Promise<PushResult> {
+  const pending = await db.receipts.where('sync_status').equals('pending').toArray()
+  const deletions = pending.filter((r) => r.deleted)
+  const batches = makeBatches(pending.filter((r) => !r.deleted))
+  const budgets = await db.budgets.where('sync_status').equals('pending').toArray()
+  let pushed = 0
+  // When a request fails, the rest would fail the same way (no connection, wrong token): stop and count it.
+  const stop = (remaining: number) => ({ pushed, failed: remaining })
+
+  if (deletions.length) {
+    try {
+      await callApi('deleteReceipts', { ids: deletions.map((r) => r.id) })
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e
+      return stop(deletions.length + batches.flat().length + budgets.length)
+    }
+    await db.transaction('rw', db.receipts, async () => {
+      for (const r of deletions) {
+        const current = await db.receipts.get(r.id)
+        if (current?.deleted && current.updated_at === r.updated_at) await db.receipts.delete(r.id)
+      }
+    })
+    pushed += deletions.length
+  }
+
+  for (let b = 0; b < batches.length; b++) {
+    let saved: Array<{ id: string; receipt_image: string | null }>
+    try {
+      const receipts = await Promise.all(batches[b].map(bundleFor))
+      saved = (await callApi<{ saved: typeof saved }>('upsertReceipts', { receipts })).saved
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e
+      return stop(batches.slice(b).flat().length + budgets.length)
+    }
+    pushed += await markReceiptsSynced(batches[b], saved)
+  }
+
+  if (budgets.length) {
+    try {
+      await callApi('saveBudgets', { budgets: budgets.map(toBudgetRecord) })
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e
+      return stop(budgets.length)
+    }
+    await db.transaction('rw', db.budgets, async () => {
+      for (const b of budgets) {
+        const current = await db.budgets.get(b.category)
+        if (current && current.updated_at === b.updated_at) await db.budgets.update(b.category, { sync_status: 'synced' })
+      }
+    })
+    pushed += budgets.length
+  }
+  return { pushed, failed: 0 }
+}
+
+let pushRun: Promise<PushResult> | null = null
+let pushAgain = false
+
+/** Sends deletions, pending receipts and budgets. A call made while a push runs makes it run once more. */
+export function pushPending(): Promise<PushResult> {
+  if (pushRun) {
+    pushAgain = true
+    return pushRun
+  }
+  pushRun = (async () => {
+    try {
+      let result: PushResult
+      do {
+        pushAgain = false
+        result = await pushOnce()
+      } while (pushAgain)
+      return result
+    } finally {
+      pushRun = null
+    }
+  })()
+  return pushRun
+}
+
+function receiptFromRecord(r: ReceiptRecord): Receipt {
+  return {
+    id: r.id, date: r.date, store: r.store, currency: r.currency, fx_rate: r.fx_rate, payment_method: r.payment_method,
+    items_total: r.items_total, receipt_total: r.receipt_total, source: r.source, receipt_image: r.receipt_image,
+    note: r.note, created_at: r.created_at, updated_at: r.updated_at,
+    sync_status: 'synced', deleted: false, local_image: null,
+  }
+}
+
+/** An item from the Sheet, made consistent with its receipt (shared fields and amount_iqd, spec §7.3 and §7.6). */
+function itemFromRecord(i: ItemRecord, receipt: Receipt, line: number): Item {
+  return {
+    id: i.id, receipt_id: receipt.id, date: receipt.date, store: receipt.store, category: i.category, item: i.item,
+    original_text: i.original_text, quantity: i.quantity, unit: i.unit, unit_price: i.unit_price, line_total: i.line_total,
+    currency: receipt.currency, amount_iqd: toIqd(i.line_total, receipt.currency, receipt.fx_rate),
+    payment_method: receipt.payment_method, receipt_image: receipt.receipt_image, updated_at: i.updated_at, line,
+  }
+}
+
+/**
+ * Copies the Sheet over the phone's synced records (spec §7.6): pending records stay, synced records the
+ * Sheet no longer has are removed, and amount_iqd is recalculated. Runs in one transaction.
+ */
+export async function pullAll(): Promise<{ skipped: number }> {
+  const data = await callApi<PullData>('pull')
+  const itemsByReceipt = new Map<string, ItemRecord[]>()
+  for (const item of data.items) {
+    const list = itemsByReceipt.get(item.receipt_id)
+    if (list) list.push(item)
+    else itemsByReceipt.set(item.receipt_id, [item])
+  }
+
+  await db.transaction('rw', db.receipts, db.items, db.budgets, async () => {
+    const local = await db.receipts.toArray()
+    const pendingIds = new Set(local.filter((r) => r.sync_status === 'pending').map((r) => r.id))
+    const serverIds = new Set(data.receipts.map((r) => r.id))
+    const gone = local.filter((r) => r.sync_status === 'synced' && !serverIds.has(r.id)).map((r) => r.id)
+    const incoming = data.receipts.filter((r) => !pendingIds.has(r.id)).map(receiptFromRecord)
+
+    await db.items.where('receipt_id').anyOf([...gone, ...incoming.map((r) => r.id)]).delete()
+    await db.receipts.bulkDelete(gone)
+    await db.receipts.bulkPut(incoming)
+    await db.items.bulkPut(incoming.flatMap((r) => (itemsByReceipt.get(r.id) ?? []).map((i, line) => itemFromRecord(i, r, line))))
+
+    const localBudgets = await db.budgets.toArray()
+    const pendingCategories = new Set(localBudgets.filter((b) => b.sync_status === 'pending').map((b) => b.category))
+    const serverCategories = new Set(data.budgets.map((b) => b.category))
+    await db.budgets.bulkDelete(localBudgets.filter((b) => b.sync_status === 'synced' && !serverCategories.has(b.category)).map((b) => b.category))
+    await db.budgets.bulkPut(data.budgets.filter((b) => !pendingCategories.has(b.category)).map((b) => ({
+      category: b.category, monthly_limit_iqd: b.monthly_limit_iqd, updated_at: b.updated_at, sync_status: 'synced' as const,
+    })))
+  })
+
+  saveSettings({ skippedRows: data.skipped })
+  return { skipped: data.skipped }
+}
+
+let syncRun: Promise<SyncResult> | null = null
+
+/** Push, then pull. Only one runs at a time; overlapping calls share it. lastSyncAt is saved when both succeed. */
+export function syncNow(): Promise<SyncResult> {
+  if (syncRun) return syncRun
+  syncRun = (async () => {
+    try {
+      const push = await pushPending()
+      const { skipped } = await pullAll()
+      if (push.failed === 0) saveSettings({ lastSyncAt: new Date().toISOString() })
+      return { ...push, skipped }
+    } finally {
+      syncRun = null
+    }
+  })()
+  return syncRun
+}
+
+/** Syncs when the app starts, when the phone is back online and when the app returns to the foreground. */
+export function installSyncTriggers(): () => void {
+  const run = () => {
+    syncNow().catch(() => {
+      // Offline or not set up yet: the next trigger tries again, and Settings shows what is waiting.
+    })
+  }
+  const onVisibility = () => {
+    if (document.visibilityState === 'visible') run()
+  }
+  run()
+  window.addEventListener('online', run)
+  document.addEventListener('visibilitychange', onVisibility)
+  return () => {
+    window.removeEventListener('online', run)
+    document.removeEventListener('visibilitychange', onVisibility)
+  }
+}

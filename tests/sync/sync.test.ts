@@ -1,0 +1,215 @@
+import 'fake-indexeddb/auto'
+import { Blob as NodeBlob } from 'node:buffer'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { db } from '../../src/db/db'
+import { deleteReceipt, saveReceipt, setBudget } from '../../src/db/repo'
+import type { DraftItem, ParsedDraft } from '../../src/domain/types'
+import { completeDraft } from '../../src/domain/validate'
+import { loadSettings, saveSettings } from '../../src/settings'
+import { installSyncTriggers, pullAll, pushPending, syncNow } from '../../src/sync/sync'
+
+type Call = { action: string; data: any }
+let calls: Call[]
+let handler: (call: Call) => unknown
+
+beforeEach(async () => {
+  await db.delete()
+  await db.open()
+  localStorage.clear()
+  saveSettings({ apiUrl: 'https://script.google.com/macros/s/abc/exec', token: 'secret' })
+  calls = []
+  handler = () => { throw new Error('no handler') }
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    const { action, data } = JSON.parse(String(init.body))
+    calls.push({ action, data })
+    const result = await handler({ action, data })
+    return { ok: true, status: 200, text: async () => JSON.stringify(result) }
+  }))
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+const ok = (data: unknown) => ({ ok: true, data })
+const defaults = { today: '2026-11-30', currency: 'IQD', payment_method: 'cash' } as const
+function draft(items: Partial<DraftItem>[], overrides: Partial<ParsedDraft> = {}): ParsedDraft {
+  return completeDraft({
+    store: 'Corner Shop', date: '2026-11-30', currency: 'IQD', payment_method: 'cash', receipt_total: null, warnings: [], ...overrides,
+    items: items.map((i) => ({ item: 'Tomato', original_text: null, quantity: 1, unit: 'pc', unit_price: 1000, line_total: 1000, category: 'Groceries', ...i })),
+  }, defaults)
+}
+const saveOne = (meta: Partial<Parameters<typeof saveReceipt>[1]> = {}, items: Partial<DraftItem>[] = [{ item: 'Tomato' }, { item: 'Bread' }]) =>
+  saveReceipt(draft(items), { source: 'photo', fx_rate: 1, ...meta })
+const confirmAll = ({ action, data }: Call) => {
+  if (action === 'upsertReceipts') return ok({ saved: data.receipts.map((b: any) => ({ id: b.receipt.id, receipt_image: b.image ? 'https://drive/x' : b.receipt.receipt_image })) })
+  if (action === 'deleteReceipts') return ok({ deleted: data.ids.length })
+  if (action === 'saveBudgets') return ok({ saved: data.budgets.length })
+  if (action === 'pull') return ok({ receipts: [], items: [], budgets: [], skipped: 0 })
+  throw new Error('unexpected ' + action)
+}
+
+test('pushPending marks synced and stores the image URL', async () => {
+  const r = await saveOne({ local_image: new NodeBlob(['jpeg bytes'], { type: 'image/jpeg' }) as unknown as Blob })
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 1, failed: 0 })
+
+  const sent = calls[0].data.receipts[0]
+  expect(sent.image).toEqual({ mime: 'image/jpeg', base64: Buffer.from('jpeg bytes').toString('base64') })
+  expect(Object.keys(sent.receipt)).not.toContain('sync_status')
+  expect(Object.keys(sent.receipt)).not.toContain('local_image')
+  expect(sent.items.map((i: any) => i.item)).toEqual(['Tomato', 'Bread'])
+  expect(Object.keys(sent.items[0])).not.toContain('line')
+
+  expect(await db.receipts.get(r.id)).toMatchObject({ sync_status: 'synced', receipt_image: 'https://drive/x', local_image: null })
+  expect((await db.items.where('receipt_id').equals(r.id).toArray()).map((i) => i.receipt_image)).toEqual(['https://drive/x', 'https://drive/x'])
+})
+
+test('a failed push is retried with the same ids', async () => {
+  const r = await saveOne()
+  handler = () => { throw new TypeError('Failed to fetch') }
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await expect(pushPending()).resolves.toEqual({ pushed: 0, failed: 1 })
+  expect((await db.receipts.get(r.id))!.sync_status).toBe('pending')
+
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 1, failed: 0 })
+  const sent = calls[calls.length - 1].data.receipts[0]
+  const itemIds = (await db.items.where('receipt_id').equals(r.id).toArray()).map((i) => i.id).sort()
+  expect(sent.receipt.id).toBe(r.id)
+  expect(sent.items.map((i: any) => i.id).sort()).toEqual(itemIds)
+})
+
+test('an edit during push keeps the receipt pending', async () => {
+  const r = await saveOne()
+  handler = async (call) => {
+    await db.receipts.update(r.id, { updated_at: '2099-01-01T00:00:00.000Z' })
+    return confirmAll(call)
+  }
+  await expect(pushPending()).resolves.toEqual({ pushed: 0, failed: 0 })
+  expect((await db.receipts.get(r.id))!.sync_status).toBe('pending')
+})
+
+test('deleted receipts are sent with deleteReceipts and removed locally', async () => {
+  const r = await saveOne()
+  await db.receipts.update(r.id, { sync_status: 'synced' })
+  await deleteReceipt(r.id)
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 1, failed: 0 })
+  expect(calls.map((c) => c.action)).toEqual(['deleteReceipts'])
+  expect(calls[0].data).toEqual({ ids: [r.id] })
+  expect(await db.receipts.get(r.id)).toBeUndefined()
+})
+
+test('pending budgets are sent with saveBudgets and marked synced', async () => {
+  await setBudget('Groceries', 300000)
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 1, failed: 0 })
+  expect(calls[0]).toEqual({ action: 'saveBudgets', data: { budgets: [{ category: 'Groceries', monthly_limit_iqd: 300000, updated_at: expect.any(String) }] } })
+  expect((await db.budgets.get('Groceries'))!.sync_status).toBe('synced')
+})
+
+test('pushPending sends at most 10 receipts and 3 images per request', async () => {
+  for (let i = 0; i < 12; i++) await saveOne()
+  for (let i = 0; i < 4; i++) await saveOne({ local_image: new NodeBlob(['img']) as unknown as Blob })
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 16, failed: 0 })
+  const batches = calls.map((c) => c.data.receipts)
+  expect(batches.every((b: any[]) => b.length <= 10)).toBe(true)
+  expect(batches.every((b: any[]) => b.filter((x) => x.image).length <= 3)).toBe(true)
+  expect(batches.flat()).toHaveLength(16)
+})
+
+test('a failed batch stops the push and counts what is left', async () => {
+  for (let i = 0; i < 12; i++) await saveOne()
+  handler = ({ action }) => (action === 'upsertReceipts' ? { ok: false, code: 'AUTH', message: 'Wrong or missing token.' } : null)
+  await expect(pushPending()).resolves.toEqual({ pushed: 0, failed: 12 })
+  expect(calls).toHaveLength(1)
+})
+
+test('pullAll merges and reports skipped', async () => {
+  const a = await saveOne({ id: 'A' }, [{ item: 'Local A' }])
+  await saveOne({ id: 'B' }, [{ item: 'Old B' }])
+  await saveOne({ id: 'C' }, [{ item: 'Old C' }])
+  await db.receipts.where('id').anyOf(['B', 'C']).modify({ sync_status: 'synced' })
+  await setBudget('Food', 1000)
+  await db.budgets.update('Food', { sync_status: 'synced' })
+
+  const rec = (id: string, extra: object = {}) => ({ id, date: '2026-11-29', store: 'Sheet store', currency: 'USD', fx_rate: 1500,
+    payment_method: 'card', items_total: 3, receipt_total: null, source: 'manual', receipt_image: null, note: '',
+    created_at: '2026-11-29T10:00:00.000Z', updated_at: '2026-11-29T11:00:00.000Z', ...extra })
+  const item = (id: string, receipt_id: string, name: string, line_total: number) => ({ id, receipt_id, date: '2026-01-01', store: 'stale',
+    category: 'Food', item: name, original_text: null, quantity: 1, unit: 'pc', unit_price: line_total, line_total, currency: 'IQD',
+    amount_iqd: 0, payment_method: 'cash', receipt_image: null, updated_at: '2026-11-29T11:00:00.000Z' })
+  handler = () => ok({
+    receipts: [rec('A'), rec('B'), rec('D')],
+    items: [item('a1', 'A', 'Sheet A', 1), item('b1', 'B', 'New B', 2), item('d2', 'D', 'D second', 1), item('d1', 'D', 'D first', 0.5),
+            item('x1', 'missing', 'Orphan', 1)],
+    budgets: [{ category: 'Café', monthly_limit_iqd: 50000, updated_at: '2026-11-29T11:00:00.000Z' }],
+    skipped: 3,
+  })
+  await expect(pullAll()).resolves.toEqual({ skipped: 3 })
+
+  expect(await db.receipts.get('A')).toEqual(a)
+  expect((await db.items.where('receipt_id').equals('A').toArray()).map((i) => i.item)).toEqual(['Local A'])
+  expect(await db.receipts.get('B')).toMatchObject({ store: 'Sheet store', sync_status: 'synced', deleted: false, local_image: null })
+  const bItems = await db.items.where('receipt_id').equals('B').toArray()
+  expect(bItems).toEqual([expect.objectContaining({ item: 'New B', amount_iqd: 3000, date: '2026-11-29', store: 'Sheet store', currency: 'USD', payment_method: 'card', line: 0 })])
+  expect(await db.receipts.get('C')).toBeUndefined()
+  expect(await db.items.where('receipt_id').equals('C').count()).toBe(0)
+  expect((await db.items.where('receipt_id').equals('D').toArray()).sort((x, y) => x.line - y.line).map((i) => [i.item, i.amount_iqd]))
+    .toEqual([['D second', 1500], ['D first', 750]])
+  expect(await db.items.get('x1')).toBeUndefined()
+  expect((await db.budgets.toArray()).map((b) => [b.category, b.sync_status])).toEqual([['Café', 'synced']])
+  expect(loadSettings().skippedRows).toBe(3)
+})
+
+test('pullAll keeps pending budgets and deletion markers', async () => {
+  await setBudget('Food', 1000)
+  const r = await saveOne({ id: 'R' })
+  await deleteReceipt(r.id)
+  handler = () => ok({ receipts: [{ ...JSON.parse(JSON.stringify(r)), sync_status: undefined }], items: [], budgets: [], skipped: 0 })
+  await pullAll()
+  expect(await db.budgets.get('Food')).toMatchObject({ sync_status: 'pending' })
+  expect(await db.receipts.get('R')).toMatchObject({ deleted: true, sync_status: 'pending' })
+})
+
+test('syncNow runs one at a time', async () => {
+  await saveOne()
+  handler = confirmAll
+  const [first, second] = await Promise.all([syncNow(), syncNow()])
+  expect(first).toEqual(second)
+  expect(calls.filter((c) => c.action === 'upsertReceipts')).toHaveLength(1)
+  expect(calls.map((c) => c.action)).toEqual(['upsertReceipts', 'pull'])
+})
+
+test('syncNow records lastSyncAt only when push and pull both succeed', async () => {
+  await saveOne()
+  handler = ({ action }) => (action === 'pull' ? { ok: false, code: 'SERVER', message: 'boom' } : confirmAll({ action, data: calls[calls.length - 1].data }))
+  await expect(syncNow()).rejects.toMatchObject({ code: 'SERVER' })
+  expect(loadSettings().lastSyncAt).toBeNull()
+  handler = confirmAll
+  await expect(syncNow()).resolves.toEqual({ pushed: 0, failed: 0, skipped: 0 })
+  expect(loadSettings().lastSyncAt).not.toBeNull()
+})
+
+test('syncNow refuses to run before Settings has a URL and token', async () => {
+  saveSettings({ apiUrl: '', token: '' })
+  await expect(syncNow()).rejects.toMatchObject({ code: 'NOT_CONFIGURED' })
+  expect(calls).toEqual([])
+})
+
+test('installSyncTriggers syncs on start, when back online and when visible again; cleanup stops it', async () => {
+  handler = confirmAll
+  const stop = installSyncTriggers()
+  await vi.waitFor(() => expect(calls.filter((c) => c.action === 'pull')).toHaveLength(1))
+  window.dispatchEvent(new Event('online'))
+  await vi.waitFor(() => expect(calls.filter((c) => c.action === 'pull')).toHaveLength(2))
+  Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
+  await vi.waitFor(() => expect(calls.filter((c) => c.action === 'pull')).toHaveLength(3))
+  stop()
+  window.dispatchEvent(new Event('online'))
+  await new Promise((r) => setTimeout(r, 50))
+  expect(calls.filter((c) => c.action === 'pull')).toHaveLength(3)
+})

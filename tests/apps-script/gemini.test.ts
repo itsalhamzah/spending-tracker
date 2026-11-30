@@ -17,7 +17,7 @@ test('builds a photo request', () => {
   const body = G.buildParseRequest('photo', 'image/jpeg', 'AAAA', ctx)
   const parts = body.contents[0].parts
   expect(parts).toContainEqual({ inline_data: { mime_type: 'image/jpeg', data: 'AAAA' } })
-  const prompt = parts.find(p => p.text).text
+  const prompt = parts.find((p: { text?: string }) => p.text).text
   expect(prompt).toContain('2026-11-30'); expect(prompt).toContain('Tomato')
   expect(prompt).toContain('"3.000" and "3,000" both mean three thousand')
   expect(body.generationConfig.responseMimeType).toBe('application/json')
@@ -25,7 +25,7 @@ test('builds a photo request', () => {
 
 test('voice request mentions speech', () => {
   const body = G.buildParseRequest('voice', 'audio/wav', 'AAAA', ctx)
-  expect(body.contents[0].parts.find(p => p.text).text).toContain('spoken')
+  expect(body.contents[0].parts.find((p: { text?: string }) => p.text).text).toContain('spoken')
 })
 
 test('only voice requests are introduced as speech; files as receipts', () => {

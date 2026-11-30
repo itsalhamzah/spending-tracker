@@ -13,15 +13,29 @@ export function roundMoney(value: number, currency: Currency): number {
   return currency === 'IQD' ? Math.round(value) + 0 : round2(value)
 }
 
+/** Arabic-Indic and Persian digits to 0-9. */
+function westernDigits(s: string): string {
+  return s
+    .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0))
+}
+
+/**
+ * Reads a quantity like "2", "0.5" or "1,5". Unlike IQD amounts, the dot or comma is a decimal point here,
+ * so 0.5 kg stays half a kilo.
+ */
+export function parseQuantity(input: string): number | null {
+  const s = westernDigits(input).replace(/٫/g, '.').replace(/[\s‎‏؜]/g, '').replace(',', '.')
+  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null
+}
+
 /**
  * Reads an amount as written on an Iraqi receipt or typed by hand.
  * IQD: every "," and "." is a thousands mark ("3.000" = 3000).
  * USD: with both marks, "," is thousands; a lone "," before exactly 2 final digits is the decimal point.
  */
 export function parseAmount(input: string, currency: Currency): number | null {
-  let s = input
-    .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660)) // Arabic-Indic digits
-    .replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0)) // Persian digits
+  let s = westernDigits(input)
     .replace(/٬/g, ',') // Arabic thousands mark
     .replace(/٫/g, '.') // Arabic decimal point
     .replace(/−/g, '-') // minus sign
@@ -41,6 +55,14 @@ export function parseAmount(input: string, currency: Currency): number | null {
 
 const IQD_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 const USD_FORMAT = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+
+const IQD_INPUT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const USD_INPUT = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** An amount as it is shown in a form field ("3,000", "12.50"); parseAmount reads it back to the same value. */
+export function formatForInput(value: number, currency: Currency): string {
+  return (currency === 'IQD' ? IQD_INPUT : USD_INPUT).format(roundMoney(value, currency))
+}
 
 /** "3,000 IQD" or "$12.50". */
 export function formatAmount(value: number, currency: Currency): string {

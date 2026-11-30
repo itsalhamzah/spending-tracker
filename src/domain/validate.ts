@@ -35,6 +35,11 @@ function completeItem(i: DraftItem, currency: Currency): DraftItem {
   return { ...i, quantity, unit_price, line_total }
 }
 
+/** Whether the items add up to the printed total, allowing 1 IQD or 1 cent of rounding. */
+export function totalsMatch(itemsTotalValue: number, receiptTotal: number, currency: Currency): boolean {
+  return Math.abs(itemsTotalValue - receiptTotal) <= TOLERANCE[currency] + EPSILON
+}
+
 /** Things worth a second look. Saving is still allowed. */
 export function draftWarnings(d: ParsedDraft): string[] {
   const currency = d.currency ?? 'IQD'
@@ -55,7 +60,7 @@ export function draftWarnings(d: ParsedDraft): string[] {
 
   if (d.receipt_total != null) {
     const total = itemsTotal(d.items, currency)
-    if (Math.abs(total - d.receipt_total) > tolerance)
+    if (!totalsMatch(total, d.receipt_total, currency))
       out.push(`Items add up to ${fmt(total)} but the receipt says ${fmt(d.receipt_total)}`)
   }
   return out

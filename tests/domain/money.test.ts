@@ -38,3 +38,25 @@ test('toIqd', () => {
 test('toIqd ignores the rate for IQD amounts', () => {
   expect(toIqd(3000, 'IQD', 1500)).toBe(3000)
 })
+
+test('parseQuantity reads decimals written with a dot or a comma', async () => {
+  const { parseQuantity } = await import('../../src/domain/money')
+  expect(parseQuantity('0.5')).toBe(0.5)
+  expect(parseQuantity('1,5')).toBe(1.5)
+  expect(parseQuantity('٢')).toBe(2)
+  expect(parseQuantity(' 3 ')).toBe(3)
+  expect(parseQuantity('')).toBeNull()
+  expect(parseQuantity('two')).toBeNull()
+  expect(parseQuantity('1.2.3')).toBeNull()
+})
+
+test('formatForInput shows amounts the way parseAmount reads them back', async () => {
+  const { formatForInput } = await import('../../src/domain/money')
+  expect(formatForInput(3000, 'IQD')).toBe('3,000')
+  expect(formatForInput(333.33, 'IQD')).toBe('333')
+  expect(formatForInput(-250, 'IQD')).toBe('-250')
+  expect(formatForInput(12.5, 'USD')).toBe('12.50')
+  expect(formatForInput(1250.75, 'USD')).toBe('1,250.75')
+  for (const [v, c] of [[3000, 'IQD'], [1250.75, 'USD'], [-250, 'IQD']] as const)
+    expect(parseAmount(formatForInput(v, c), c)).toBe(v)
+})

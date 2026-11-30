@@ -1,11 +1,14 @@
+import { lazy, Suspense } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AddScreen } from './screens/AddScreen'
 import { BudgetsScreen } from './screens/BudgetsScreen'
 import { TabBar } from './screens/components/TabBar'
 import { HistoryScreen } from './screens/HistoryScreen'
-import { InsightsScreen } from './screens/InsightsScreen'
 import { ReviewScreen } from './screens/ReviewScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
+
+// Charts are the heaviest part of the app; load them when Insights is opened (the service worker still precaches them).
+const InsightsScreen = lazy(() => import('./screens/InsightsScreen').then((m) => ({ default: m.InsightsScreen })))
 
 export function AppRoutes() {
   return (
@@ -13,7 +16,7 @@ export function AppRoutes() {
       <Route path="/" element={<Navigate to="/add" replace />} />
       <Route path="/add" element={<AddScreen />} />
       <Route path="/history" element={<HistoryScreen />} />
-      <Route path="/insights" element={<InsightsScreen />} />
+      <Route path="/insights" element={<Suspense fallback={null}><InsightsScreen /></Suspense>} />
       <Route path="/budgets" element={<BudgetsScreen />} />
       <Route path="/settings" element={<SettingsScreen />} />
       <Route path="/review" element={<ReviewScreen />} />

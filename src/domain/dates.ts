@@ -21,11 +21,36 @@ export function addDays(date: string, n: number): string {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+/** "Tue 24 Nov". */
+export function weekdayDate(date: string): string {
+  const d = fromIso(date)
+  return `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
+}
+
+/** "24 Nov", or "24 Nov 2025" when the year isn't the current one. */
+export function shortDate(date: string, today: string): string {
+  const d = fromIso(date)
+  const label = `${d.getDate()} ${MONTHS[d.getMonth()]}`
+  return date.slice(0, 4) === today.slice(0, 4) ? label : `${label} ${d.getFullYear()}`
+}
+
 /** "Today", "Yesterday", "Tue 24 Nov", or "Wed 31 Dec 2025" for another year. */
 export function dayLabel(date: string, today: string): string {
   if (date === today) return 'Today'
   if (date === addDays(today, -1)) return 'Yesterday'
-  const d = fromIso(date)
-  const label = `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`
-  return date.slice(0, 4) === today.slice(0, 4) ? label : `${label} ${d.getFullYear()}`
+  const label = weekdayDate(date)
+  return date.slice(0, 4) === today.slice(0, 4) ? label : `${label} ${date.slice(0, 4)}`
+}
+
+/** 'YYYY-MM' n months later (or earlier). */
+export function addMonths(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number)
+  const d = new Date(y, m - 1 + n, 1)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
+}
+
+/** "Nov 2026". */
+export function monthLabel(month: string): string {
+  const [y, m] = month.split('-').map(Number)
+  return `${MONTHS[m - 1]} ${y}`
 }

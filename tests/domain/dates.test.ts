@@ -14,3 +14,11 @@ test('dayLabel says Today and Yesterday, then a short date (with the year when i
   expect(dayLabel('2026-03-01', '2026-03-02')).toBe('Yesterday')
   expect(dayLabel('2025-12-31', '2026-11-30')).toBe('Wed 31 Dec 2025')
 })
+
+test('addMonths and monthLabel step and name months', async () => {
+  const { addMonths, monthLabel } = await import('../../src/domain/dates')
+  expect(addMonths('2026-11', 1)).toBe('2026-12')
+  expect(addMonths('2026-12', 1)).toBe('2027-01')
+  expect(addMonths('2026-01', -1)).toBe('2025-12')
+  expect(monthLabel('2026-11')).toBe('Nov 2026')
+})

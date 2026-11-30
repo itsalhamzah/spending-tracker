@@ -1,0 +1,31 @@
+import type { Category } from '../domain/types'
+
+// Categorical slots 1–8 (dark steps), assigned in the fixed category order so a category always keeps its
+// colour. Validated as an adjacent set, including the donut's wrap-around pair, on the #151517 card surface.
+export const CATEGORY_COLORS: Record<Category, string> = {
+  Food: '#338ced',
+  Groceries: '#e76624',
+  Transport: '#00a888',
+  Shopping: '#d28e05',
+  Health: '#e24d8b',
+  Café: '#0aac23',
+  Bills: '#9887ef',
+  Other: '#eb6263',
+}
+
+// Chart chrome on the dark card surface. Single-series marks use the app's amber accent.
+export const CHART = {
+  surface: '#151517',
+  grid: '#26262a',
+  baseline: '#474747',
+  tick: '#8b8b93',
+  accent: '#f59e0b',
+}
+
+/** Axis ticks: in full under 10,000, compact above (10K, 1.5M). */
+export function compactNumber(n: number): string {
+  const abs = Math.abs(n)
+  if (abs >= 1_000_000) return `${+(n / 1_000_000).toFixed(1)}M`
+  if (abs >= 10_000) return `${+(n / 1000).toFixed(1)}K`
+  return n.toLocaleString('en-US')
+}

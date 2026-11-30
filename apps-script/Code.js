@@ -63,6 +63,8 @@ function list_(value, name) {
 function apiActions_() {
   return {
     ping: { lock: false, run: ping_ },
+    // Reading a capture takes seconds and writes nothing, so it doesn't hold the lock.
+    parse: { lock: false, run: function (d) { return parseCapture(d) } },
     upsertReceipts: { lock: true, run: function (d) { return { saved: list_(d.receipts, 'receipts').map(function (b) { return upsertReceiptBundle(b) }) } } },
     deleteReceipts: { lock: true, run: function (d) { return { deleted: deleteReceiptsById(list_(d.ids, 'ids')) } } },
     saveBudgets: { lock: true, run: function (d) { return { saved: upsertBudgets(list_(d.budgets, 'budgets')) } } },

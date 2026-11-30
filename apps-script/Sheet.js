@@ -258,4 +258,4 @@ function readAll() {
   return { receipts: receipts, items: items, budgets: budgets, skipped: skipped }
 }
 
-if (typeof module !== 'undefined') module.exports = { HEADERS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat }
+if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat }

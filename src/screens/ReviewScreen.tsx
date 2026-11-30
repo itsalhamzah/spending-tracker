@@ -1,10 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { AlertTriangle, CircleX, FileText, Image as ImageIcon, Plus } from 'lucide-react'
+import { AlertTriangle, CircleX, FileText, Image as ImageIcon, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { discardCapture } from '../capture/queue'
 import { db } from '../db/db'
-import { getReceipt, knownItemNames, knownStores, saveReceipt } from '../db/repo'
+import { deleteReceipt, getReceipt, knownItemNames, knownStores, saveReceipt } from '../db/repo'
 import { localDate } from '../domain/dates'
 import { formatAmount, formatForInput, parseAmount, parseQuantity } from '../domain/money'
 import {
@@ -94,6 +94,7 @@ export function ReviewScreen() {
   const [form, setForm] = useState<Form | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const itemNames = useLiveQuery(() => knownItemNames(), [], [])
   const stores = useLiveQuery(() => knownStores(), [], [])
 
@@ -171,6 +172,13 @@ export function ReviewScreen() {
     }
   }
 
+  async function remove() {
+    if (!existing) return
+    await deleteReceipt(existing.id)
+    pushPending().catch(() => {})
+    navigate('/history')
+  }
+
   async function discard() {
     if (capture) await discardCapture(capture.id)
     navigate(existing ? '/history' : '/add')
@@ -237,6 +245,27 @@ export function ReviewScreen() {
         </section>
       )}
       {saveError && <p role="alert" className="mt-3 text-sm text-red-300">{saveError}</p>}
+
+      {existing && (
+        <button type="button" className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-red-300 active:opacity-70"
+          onClick={() => setConfirmDelete(true)}>
+          <Trash2 size={16} aria-hidden="true" /> Delete receipt
+        </button>
+      )}
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-question" className="w-full max-w-[448px] rounded-2xl border border-line bg-surface p-5">
+            <p id="delete-question" className="font-medium">Delete this receipt? It will also be removed from the Sheet.</p>
+            <div className="mt-5 flex gap-3">
+              <button type="button" className={`${secondaryButton} flex-1`} onClick={() => setConfirmDelete(false)}>Cancel</button>
+              <button type="button" className="flex-1 rounded-xl bg-red-600 px-4 py-3 font-semibold text-white active:opacity-80"
+                onClick={() => void remove()}>
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="action-bar -mx-4 mt-5 flex gap-3 bg-bg/95 px-4 py-3 backdrop-blur">
         <button type="button" className={`${secondaryButton} flex-1`} onClick={() => void discard()}>

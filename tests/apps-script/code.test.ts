@@ -1,0 +1,63 @@
+import { createRequire } from 'node:module'
+import { expect, test } from 'vitest'
+
+const C = createRequire(import.meta.url)('../../apps-script/Code.js')
+
+function deps(actions: Record<string, { lock: boolean; run: (data: unknown) => unknown }>, token: string | null = 'secret') {
+  const locked: string[] = []
+  return {
+    locked,
+    deps: {
+      token,
+      actions,
+      withLock: (fn: () => unknown) => { locked.push('lock'); return fn() },
+    },
+  }
+}
+const ping = { lock: false, run: () => ({ sheetId: 's1' }) }
+const body = (o: object) => JSON.stringify(o)
+
+test('a body that is not JSON or has no action is a bad request', () => {
+  const { deps: d } = deps({ ping })
+  expect(C.handleRequest('not json', d)).toMatchObject({ ok: false, code: 'BAD_REQUEST' })
+  expect(C.handleRequest('', d)).toMatchObject({ ok: false, code: 'BAD_REQUEST' })
+  expect(C.handleRequest(body({ token: 'secret' }), d)).toMatchObject({ ok: false, code: 'BAD_REQUEST' })
+})
+
+test('a wrong or missing token is refused, even when no token is configured', () => {
+  expect(C.handleRequest(body({ token: 'nope', action: 'ping' }), deps({ ping }).deps)).toMatchObject({ ok: false, code: 'AUTH' })
+  expect(C.handleRequest(body({ action: 'ping' }), deps({ ping }).deps)).toMatchObject({ ok: false, code: 'AUTH' })
+  expect(C.handleRequest(body({ action: 'ping' }), deps({ ping }, null).deps)).toMatchObject({ ok: false, code: 'AUTH' })
+})
+
+test('a known action returns its data; an unknown one is a bad request', () => {
+  const { deps: d } = deps({ ping })
+  expect(C.handleRequest(body({ token: 'secret', action: 'ping' }), d)).toEqual({ ok: true, data: { sheetId: 's1' } })
+  expect(C.handleRequest(body({ token: 'secret', action: 'drop' }), d)).toMatchObject({ ok: false, code: 'BAD_REQUEST' })
+})
+
+test('thrown errors become SERVER unless they carry their own code', () => {
+  const boom = { lock: false, run: () => { throw new Error('boom') } }
+  const limited = { lock: false, run: () => { throw Object.assign(new Error('slow down'), { code: 'RATE_LIMIT' }) } }
+  const { deps: d } = deps({ boom, limited })
+  expect(C.handleRequest(body({ token: 'secret', action: 'boom' }), d)).toEqual({ ok: false, code: 'SERVER', message: 'boom' })
+  expect(C.handleRequest(body({ token: 'secret', action: 'limited' }), d))
+    .toEqual({ ok: false, code: 'RATE_LIMIT', message: 'slow down' })
+})
+
+test('locked actions run under the script lock and get {} when data is missing', () => {
+  let seen: unknown
+  const write = { lock: true, run: (data: unknown) => { seen = data; return { saved: 0 } } }
+  const { deps: d, locked } = deps({ ping, write })
+  C.handleRequest(body({ token: 'secret', action: 'ping' }), d)
+  expect(locked).toEqual([])
+  expect(C.handleRequest(body({ token: 'secret', action: 'write' }), d)).toEqual({ ok: true, data: { saved: 0 } })
+  expect(locked).toEqual(['lock'])
+  expect(seen).toEqual({})
+})
+
+test('badRequest errors carry the BAD_REQUEST code', () => {
+  const strict = { lock: false, run: () => { throw C.badRequest('ids must be a list') } }
+  expect(C.handleRequest(body({ token: 'secret', action: 'strict' }), deps({ strict }).deps))
+    .toEqual({ ok: false, code: 'BAD_REQUEST', message: 'ids must be a list' })
+})

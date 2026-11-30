@@ -1,0 +1,36 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Outfit', ui-sans-serif, system-ui, sans-serif;
+  --color-bg: #0b0b0c;
+  --color-surface: #151517;
+  --color-line: #26262a;
+  --color-text: #f4f4f5;
+  --color-muted: #8b8b93;
+  --color-accent: #f59e0b;
+}
+
+:root {
+  color-scheme: dark;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* iPhone safe areas: content clears the status bar and the fixed tab bar. */
+.app-main {
+  padding-top: calc(env(safe-area-inset-top) + 16px);
+  padding-bottom: calc(env(safe-area-inset-bottom) + 88px);
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+
+.tab-bar {
+  padding-bottom: env(safe-area-inset-bottom);
+}

@@ -59,6 +59,8 @@ export interface Item {
   payment_method: PaymentMethod
   receipt_image: string | null
   updated_at: string
+  // Phone only: position on the receipt (0-based), so lines keep their order. Never sent to the Sheet.
+  line: number
 }
 
 export interface Budget {

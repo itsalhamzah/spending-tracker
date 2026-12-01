@@ -35,10 +35,10 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* Keeps Save within reach above the tab bar on long receipts. */
+/* Keeps Save within reach, flush above the tab bar (57px tall) on long receipts. */
 .action-bar {
   position: sticky;
-  bottom: calc(env(safe-area-inset-bottom) + 64px);
+  bottom: calc(env(safe-area-inset-bottom) + 57px);
 }
 
 /* Room for the toast above the tab bar. */

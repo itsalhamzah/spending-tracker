@@ -68,28 +68,68 @@ function dueDigest(recurringRecords, today) {
   return { subject: subject, body: lines.join('\n') + '\n\n' + REMINDER_APP_LINK }
 }
 
-/** Runs fn and never throws, so a calendar problem cannot fail a save. */
-function withoutBlocking(fn) {
+/** Runs fn and never throws, so a calendar problem cannot fail a save. Failures are logged (log defaults to console.error). */
+function withoutBlocking(fn, log) {
   try {
     fn()
     return { ok: true }
   } catch (e) {
-    return { ok: false, message: e && e.message ? e.message : String(e) }
+    const message = e && e.message ? e.message : String(e)
+    try { (log || console.error)('Reminder sync failed: ' + message) } catch (ignored) { /* logging must not throw */ }
+    return { ok: false, message: message }
   }
+}
+
+/** The scan window: the usual year back / two years ahead, widened to cover every active payment's next_due. */
+function reminderScanWindow_(records, nowMs) {
+  let from = nowMs - 366 * 86400000
+  let to = nowMs + 731 * 86400000
+  records.forEach(function (r) {
+    if (!r.active) return
+    const at = new Date(r.next_due + 'T09:00:00+03:00').getTime()
+    if (isNaN(at)) return
+    if (at - 86400000 < from) from = at - 86400000
+    if (at + 86400000 > to) to = at + 86400000
+  })
+  return { from: new Date(from), to: new Date(to) }
+}
+
+/** Which tagged event ids to delete: not wanted, and not belonging to a row we could not read. */
+function reminderIdsToDelete_(taggedIds, wantedIds, protectedIds) {
+  return taggedIds.filter(function (id) { return wantedIds.indexOf(id) < 0 && protectedIds.indexOf(id) < 0 })
+}
+
+/** True when an event's popup reminders (minutes) differ from the wanted ones, ignoring order. */
+function reminderNeedsRewrite_(actual, wanted) {
+  const a = actual.slice().sort(function (x, y) { return x - y })
+  const w = wanted.slice().sort(function (x, y) { return x - y })
+  return a.length !== w.length || a.some(function (m, i) { return m !== w[i] })
+}
+
+/** The daily email: the digest, plus a line when the calendar could not be updated; null when there is nothing to say. */
+function reminderEmail_(digest, syncResult) {
+  const failure = syncResult && !syncResult.ok ? 'Calendar reminders could not be updated: ' + syncResult.message : null
+  if (!digest && !failure) return null
+  if (!digest) return { subject: 'Money reminders: calendar problem', body: failure }
+  return { subject: digest.subject, body: failure ? failure + '\n\n' + digest.body : digest.body }
 }
 
 /* ---------- Apps Script wrappers (not unit-tested) ---------- */
 
+/** Reads the Recurring tab. unreadableIds are the id cells of rows that did not parse. */
 function reminderRecurring_() {
   const tz = Session.getScriptTimeZone()
   const formatDate = function (d) { return Utilities.formatDate(d, tz, 'yyyy-MM-dd') }
-  const out = []
+  const records = []
+  const unreadableIds = []
   dataRows_(sheet_('Recurring'), HEADERS.Recurring.length).forEach(function (row) {
     if (row.every(isEmptyCell_)) return
     const record = recordFromRow('Recurring', row, formatDate)
-    if (record) out.push(record)
+    if (record) records.push(record)
+    else unreadableIds.push(String(row[0]).trim())
   })
-  return out
+  if (unreadableIds.length) console.error('Reminders: skipped ' + unreadableIds.length + ' unreadable Recurring row(s).')
+  return { records: records, unreadableIds: unreadableIds }
 }
 
 function reminderCalendar_() {
@@ -110,17 +150,17 @@ function reminderToday_() {
 function syncReminders_() {
   const today = reminderToday_()
   const calendar = reminderCalendar_()
-  const from = new Date(Date.now() - 366 * 86400000)
-  const to = new Date(Date.now() + 731 * 86400000)
+  const read = reminderRecurring_()
+  const win = reminderScanWindow_(read.records, Date.now())
   const byId = {}
-  calendar.getEvents(from, to).forEach(function (event) {
+  calendar.getEvents(win.from, win.to).forEach(function (event) {
     const id = event.getTag('recurring_id')
     if (!id) return
     ;(byId[id] = byId[id] || []).push(event)
   })
 
   const wanted = {}
-  reminderRecurring_().forEach(function (r) {
+  read.records.forEach(function (r) {
     const spec = eventSpec(r, today)
     if (!spec) return
     wanted[r.id] = true
@@ -135,20 +175,22 @@ function syncReminders_() {
       if (event.getTitle() !== spec.title) event.setTitle(spec.title)
       if (event.getStartTime().getTime() !== start.getTime() || event.getEndTime().getTime() !== end.getTime()) event.setTime(start, end)
     }
-    event.removeAllReminders()
-    spec.reminders.forEach(function (m) { event.addPopupReminder(m) })
+    if (reminderNeedsRewrite_(event.getPopupReminders(), spec.reminders)) {
+      event.removeAllReminders()
+      spec.reminders.forEach(function (m) { event.addPopupReminder(m) })
+    }
     events.slice(1).forEach(function (extra) { extra.deleteEvent() })
   })
-  Object.keys(byId).forEach(function (id) {
-    if (!wanted[id]) byId[id].forEach(function (event) { event.deleteEvent() })
+  reminderIdsToDelete_(Object.keys(byId), Object.keys(wanted), read.unreadableIds).forEach(function (id) {
+    byId[id].forEach(function (event) { event.deleteEvent() })
   })
 }
 
 /** Daily trigger target: sync the calendar, then email the digest when something is due. */
 function dailyCheck() {
-  withoutBlocking(syncReminders_)
-  const digest = dueDigest(reminderRecurring_(), reminderToday_())
-  if (digest) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), digest.subject, digest.body)
+  const synced = withoutBlocking(syncReminders_)
+  const email = reminderEmail_(dueDigest(reminderRecurring_().records, reminderToday_()), synced)
+  if (email) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), email.subject, email.body)
 }
 
 /** Creates the Money calendar if missing and installs the one daily trigger (08:00 Baghdad). */
@@ -158,4 +200,4 @@ function setupReminders_() {
   if (!has) ScriptApp.newTrigger('dailyCheck').timeBased().atHour(8).everyDays(1).inTimezone('Asia/Baghdad').create()
 }
 
-if (typeof module !== 'undefined') module.exports = { eventSpec, dueDigest, withoutBlocking }
+if (typeof module !== 'undefined') module.exports = { eventSpec, dueDigest, withoutBlocking, reminderScanWindow_, reminderIdsToDelete_, reminderNeedsRewrite_, reminderEmail_ }

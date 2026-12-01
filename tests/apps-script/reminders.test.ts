@@ -42,3 +42,38 @@ test('withoutBlocking never throws', () => {
   expect(R.withoutBlocking(() => { throw new Error('Calendar permission needed') })).toEqual({ ok: false, message: 'Calendar permission needed' })
   expect(R.withoutBlocking(() => {})).toEqual({ ok: true })
 })
+
+test('withoutBlocking logs the failure', () => {
+  const logged: string[] = []
+  R.withoutBlocking(() => { throw new Error('quota') }, (m: string) => logged.push(m))
+  expect(logged).toEqual(['Reminder sync failed: quota'])
+})
+
+test('scan window covers far-off next_due dates', () => {
+  const now = Date.UTC(2026, 11, 1)
+  const w = R.reminderScanWindow_([rec({ next_due: '2029-12-01' }), rec({ next_due: '2024-12-01' }), rec({ next_due: '2020-01-01', active: false })], now)
+  expect(w.to.getTime()).toBeGreaterThan(new Date('2029-12-01T09:00:00+03:00').getTime())
+  expect(w.from.getTime()).toBeLessThan(new Date('2024-12-01T09:00:00+03:00').getTime())
+  expect(w.from.getTime()).toBeGreaterThan(new Date('2020-01-01T00:00:00Z').getTime())
+  const plain = R.reminderScanWindow_([], now)
+  expect(plain.from.getTime()).toBe(now - 366 * 86400000)
+  expect(plain.to.getTime()).toBe(now + 731 * 86400000)
+})
+
+test('events of unreadable rows are never deleted', () => {
+  expect(R.reminderIdsToDelete_(['a', 'b', 'c'], ['a'], ['b'])).toEqual(['c'])
+})
+
+test('reminders are rewritten only when they differ', () => {
+  expect(R.reminderNeedsRewrite_([0, 4320], [4320, 0])).toBe(false)
+  expect(R.reminderNeedsRewrite_([10], [4320, 0])).toBe(true)
+  expect(R.reminderNeedsRewrite_([], [4320, 0])).toBe(true)
+})
+
+test('reminderEmail reports a calendar failure', () => {
+  const digest = { subject: 'Due soon: 2 payments', body: 'lines' }
+  expect(R.reminderEmail_(null, { ok: true })).toBeNull()
+  expect(R.reminderEmail_(digest, { ok: true })).toEqual(digest)
+  expect(R.reminderEmail_(digest, { ok: false, message: 'denied' }).body).toBe('Calendar reminders could not be updated: denied\n\nlines')
+  expect(R.reminderEmail_(null, { ok: false, message: 'denied' }).body).toBe('Calendar reminders could not be updated: denied')
+})

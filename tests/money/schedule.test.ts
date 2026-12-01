@@ -1,0 +1,50 @@
+import { describe, expect, test } from 'vitest'
+import { addMonthsKeepingDay, daysUntil, dueLabel, dueSoon, nextDueAfter, scheduleLabel } from '../../src/money/schedule'
+import { EVERY_MONTHS, type Recurring } from '../../src/domain/types'
+
+function rec(over: Partial<Recurring> = {}): Recurring {
+  return {
+    id: 'r1', name: 'Internet', category: 'Bills', amount: 25000, varies: false, currency: 'IQD',
+    every_months: 1, due_day: 1, next_due: '2026-12-15', pay_from: 'everyday', active: true,
+    created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
+    sync_status: 'pending', deleted: false, ...over,
+  } as Recurring
+}
+
+describe('schedule', () => {
+  test('addMonthsKeepingDay keeps the day and clamps to month end', () => {
+    expect(addMonthsKeepingDay('2027-01-31', 1, 31)).toBe('2027-02-28')
+    expect(addMonthsKeepingDay('2027-02-28', 1, 31)).toBe('2027-03-31')
+    expect(addMonthsKeepingDay('2028-01-31', 1, 31)).toBe('2028-02-29')
+    expect(addMonthsKeepingDay('2026-08-31', 6, 31)).toBe('2027-02-28')
+    expect(addMonthsKeepingDay('2026-12-15', 1, 15)).toBe('2027-01-15')
+    expect(addMonthsKeepingDay('2027-03-31', -1, 31)).toBe('2027-02-28')
+  })
+
+  test('daysUntil counts whole days, negative when past', () => {
+    expect(daysUntil('2026-12-03', '2026-12-01')).toBe(2)
+    expect(daysUntil('2026-11-28', '2026-12-01')).toBe(-3)
+    expect(daysUntil('2027-03-29', '2027-03-26')).toBe(3)
+  })
+
+  test('nextDueAfter and labels', () => {
+    expect(nextDueAfter({ next_due: '2026-12-15', every_months: 3, due_day: 15 })).toBe('2027-03-15')
+    expect(nextDueAfter({ next_due: '2026-12-15', every_months: 0, due_day: 15 })).toBeNull()
+    expect([0, 1, 5, -1, -3].map(dueLabel)).toEqual(['today', 'tomorrow', 'in 5 days', 'overdue by 1 day', 'overdue by 3 days'])
+    expect(EVERY_MONTHS.map(scheduleLabel)).toEqual(['Once', 'Monthly', 'Every 3 months', 'Every 6 months', 'Yearly'])
+  })
+
+  test('dueSoon lists overdue first and skips later, ended and deleted payments', () => {
+    const list = [
+      rec({ id: 'later', next_due: '2027-01-10' }),
+      rec({ id: 'c', next_due: '2026-12-13' }),
+      rec({ id: 'inactive', next_due: '2026-12-02', active: false }),
+      rec({ id: 'deleted', next_due: '2026-12-02', deleted: true }),
+      rec({ id: 'b', next_due: '2026-12-01' }),
+      rec({ id: 'a', next_due: '2026-11-28' }),
+    ]
+    const out = dueSoon(list, '2026-12-01')
+    expect(out.map((x) => x.days)).toEqual([-3, 0, 12])
+    expect(out.map((x) => x.recurring.id)).toEqual(['a', 'b', 'c'])
+  })
+})

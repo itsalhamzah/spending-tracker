@@ -1,22 +1,20 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronRight } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../db/db'
 import { listReceipts } from '../db/repo'
+import { listRecords } from '../db/records'
 import { dayLabel, localDate } from '../domain/dates'
-import { formatAmount } from '../domain/money'
-import type { Receipt } from '../domain/types'
+import { type Entry, IncomeRow, MoveRow, ReceiptRow, type Stats } from './components/HistoryRows'
+import { RecordSheet, type Target } from './components/RecordSheet'
 import { Screen } from './components/Screen'
-import { cardClass, secondaryButton } from './components/ui'
-
-interface Stats {
-  count: number
-  iqd: number
-}
+import { secondaryButton } from './components/ui'
 
 export function HistoryScreen() {
   const data = useLiveQuery(async () => {
-    const receipts = await listReceipts()
+    const [receipts, income, moves, places] = await Promise.all([
+      listReceipts(), listRecords('income'), listRecords('moves'), listRecords('savings'),
+    ])
     const stats = new Map<string, Stats>()
     await db.items.each((i) => {
       const s = stats.get(i.receipt_id)
@@ -25,26 +23,39 @@ export function HistoryScreen() {
         s.iqd += i.amount_iqd
       } else stats.set(i.receipt_id, { count: 1, iqd: i.amount_iqd })
     })
-    return { receipts, stats }
+    const names = new Map(places.map((p) => [p.id, p.name]))
+    const entries: Entry[] = [
+      ...receipts.map((receipt): Entry => ({ kind: 'receipt', id: receipt.id, date: receipt.date, created_at: receipt.created_at, receipt })),
+      ...income.map((i): Entry => ({ kind: 'income', id: i.id, date: i.date, created_at: i.created_at, income: i })),
+      ...moves.map((m): Entry => ({ kind: 'move', id: m.id, date: m.date, created_at: m.created_at, move: m })),
+    ].sort((a, b) => (a.date === b.date ? (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0) : a.date < b.date ? 1 : -1))
+    return { entries, stats, names }
   }, [])
+  const [open, setOpen] = useState<Target | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 2500)
+    return () => clearTimeout(t)
+  }, [toast])
 
   if (!data) return <Screen title="History" />
-  if (!data.receipts.length)
+  if (!data.entries.length)
     return (
       <Screen title="History">
-        <p className="text-muted">No receipts yet.</p>
-        <Link to="/review" className={`${secondaryButton} mt-4`}>Add spending</Link>
+        <p className="text-muted">Nothing yet.</p>
+        <Link to="/" className={`${secondaryButton} mt-4`}>Home</Link>
       </Screen>
     )
 
-  // listReceipts is sorted newest date first, so each day's receipts are next to each other.
-  const groups: Array<{ date: string; receipts: Receipt[] }> = []
-  for (const r of data.receipts) {
+  const groups: Array<{ date: string; entries: Entry[] }> = []
+  for (const e of data.entries) {
     const last = groups[groups.length - 1]
-    if (last?.date === r.date) last.receipts.push(r)
-    else groups.push({ date: r.date, receipts: [r] })
+    if (last?.date === e.date) last.entries.push(e)
+    else groups.push({ date: e.date, entries: [e] })
   }
   const today = localDate()
+  const placeName = (id: string | null) => (id === null ? 'Everyday' : (data.names.get(id) ?? 'Savings'))
 
   return (
     <Screen title="History">
@@ -52,31 +63,20 @@ export function HistoryScreen() {
         <section key={g.date} className="mb-5">
           <h2 className="mb-2 text-sm font-semibold text-muted">{dayLabel(g.date, today)}</h2>
           <ul className="space-y-2">
-            {g.receipts.map((r) => (
-              <li key={r.id}>
-                <ReceiptCard receipt={r} stats={data.stats.get(r.id) ?? { count: 0, iqd: 0 }} />
+            {g.entries.map((e) => (
+              <li key={e.id}>
+                {e.kind === 'receipt' && <ReceiptRow receipt={e.receipt} stats={data.stats.get(e.id) ?? { count: 0, iqd: 0 }} />}
+                {e.kind === 'income' && <IncomeRow income={e.income} onOpen={() => setOpen({ kind: 'income', income: e.income })} />}
+                {e.kind === 'move' && <MoveRow move={e.move} place={e.move.type === 'update' ? placeName(e.move.savings_id) : (e.move.savings_id ? placeName(e.move.savings_id) : 'Savings')} onOpen={() => setOpen({ kind: 'move', move: e.move })} />}
               </li>
             ))}
           </ul>
         </section>
       ))}
+      {open && <RecordSheet target={open} onClose={() => setOpen(null)} onMessage={setToast} />}
+      {toast && (
+        <div role="status" className="toast fixed inset-x-0 z-40 mx-auto w-fit rounded-full bg-text px-4 py-2 text-sm font-semibold text-bg shadow-lg">{toast}</div>
+      )}
     </Screen>
-  )
-}
-
-function ReceiptCard({ receipt: r, stats }: { receipt: Receipt; stats: Stats }) {
-  return (
-    <Link to={`/review?receipt=${r.id}`} className={`${cardClass} flex items-center gap-3 p-3 active:bg-line`}>
-      <span className="min-w-0 flex-1">
-        <span className={`block truncate font-medium ${r.store ? '' : 'text-muted'}`}>{r.store || 'No store'}</span>
-        <span className="block text-sm text-muted">{stats.count === 1 ? '1 item' : `${stats.count} items`}</span>
-      </span>
-      <span className="text-right tabular-nums">
-        <span className="block font-medium">{formatAmount(r.items_total, r.currency)}</span>
-        {r.currency === 'USD' && <span className="block text-sm text-muted">{formatAmount(stats.iqd, 'IQD')}</span>}
-      </span>
-      {r.sync_status === 'pending' && <span role="img" aria-label="Waiting to sync" className="h-2 w-2 shrink-0 rounded-full bg-accent" />}
-      <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden="true" />
-    </Link>
   )
 }

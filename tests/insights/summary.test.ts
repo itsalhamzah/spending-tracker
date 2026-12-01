@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { monthlySummary } from '../../src/insights/summary'
+import type { Income } from '../../src/domain/types'
 import { item } from './fixtures'
 
 const items = [
@@ -24,4 +25,11 @@ test('monthlySummary lists every day, lets discounts lower totals and skips empt
   expect(s.byDay[29]).toEqual({ date: '2026-11-30', total_iqd: 1500 })
   expect(monthlySummary(items, '2026-02').byDay).toHaveLength(28)
   expect(monthlySummary([], '2026-11')).toMatchObject({ total_iqd: 0, byCategory: [] })
+})
+
+const inc = (date: string, amount_iqd: number, deleted = false) => ({ id: date, date, amount: amount_iqd, currency: 'IQD', fx_rate: 1, amount_iqd, note: '', created_at: '', updated_at: '', sync_status: 'synced', deleted }) as Income
+
+test('monthlySummary counts money in for the month', () => {
+  expect(monthlySummary(items, '2026-11', [inc('2026-11-03', 500000), inc('2026-10-31', 1), inc('2026-11-04', 9, true)]).in_iqd).toBe(500000)
+  expect(monthlySummary(items, '2026-11').in_iqd).toBe(0)
 })

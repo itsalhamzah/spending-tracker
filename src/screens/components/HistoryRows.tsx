@@ -1,0 +1,79 @@
+import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, CircleDollarSign, Repeat, Scale, ShoppingBasket } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { formatAmount } from '../../domain/money'
+import type { Income, Move, Receipt } from '../../domain/types'
+import { cardClass } from './ui'
+
+export interface Stats {
+  count: number
+  iqd: number
+}
+
+/** One line of History: a receipt, an income or a move. */
+export type Entry =
+  | { kind: 'receipt'; id: string; date: string; created_at: string; receipt: Receipt }
+  | { kind: 'income'; id: string; date: string; created_at: string; income: Income }
+  | { kind: 'move'; id: string; date: string; created_at: string; move: Move }
+
+const ICON = 20
+
+function Row({ icon, title, tag, sub, amount, iqd, pending, children }: {
+  icon: ReactNode; title: string; tag?: string; sub?: string; amount: string; iqd?: string; pending: boolean; children?: ReactNode
+}) {
+  return (
+    <>
+      <span aria-hidden="true" className="shrink-0 text-muted">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className={`truncate font-medium ${title === 'No store' ? 'text-muted' : ''}`}>{title}</span>
+          {tag && <span className="shrink-0 rounded-full bg-line px-2 py-0.5 text-xs text-muted">{tag}</span>}
+        </span>
+        {sub && <span className="block text-sm text-muted">{sub}</span>}
+      </span>
+      <span className="text-right tabular-nums">
+        <span className="block font-medium">{amount}</span>
+        {iqd && <span className="block text-sm text-muted">{iqd}</span>}
+      </span>
+      {pending && <span role="img" aria-label="Waiting to sync" className="h-2 w-2 shrink-0 rounded-full bg-accent" />}
+      {children}
+    </>
+  )
+}
+
+export function ReceiptRow({ receipt: r, stats }: { receipt: Receipt; stats: Stats }) {
+  const payment = !!r.recurring_id
+  return (
+    <Link to={`/review?receipt=${r.id}`} className={`${cardClass} flex items-center gap-3 p-3 active:bg-line`}>
+      <Row icon={payment ? <Repeat size={ICON} /> : <ShoppingBasket size={ICON} />}
+        title={r.store || 'No store'} tag={payment ? 'Paid' : undefined}
+        sub={stats.count === 1 ? '1 item' : `${stats.count} items`}
+        amount={formatAmount(r.items_total, r.currency)} iqd={r.currency === 'USD' ? formatAmount(stats.iqd, 'IQD') : undefined}
+        pending={r.sync_status === 'pending'}>
+        <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden="true" />
+      </Row>
+    </Link>
+  )
+}
+
+export function IncomeRow({ income: i, onOpen }: { income: Income; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} className={`${cardClass} flex w-full items-center gap-3 p-3 text-left active:bg-line`}>
+      <Row icon={<CircleDollarSign size={ICON} />} title={i.note || 'Money in'} amount={`+${formatAmount(i.amount, i.currency)}`}
+        iqd={i.currency === 'USD' ? formatAmount(i.amount_iqd, 'IQD') : undefined} pending={i.sync_status === 'pending'} />
+    </button>
+  )
+}
+
+export function MoveRow({ move: m, place, onOpen }: { move: Move; place: string; onOpen: () => void }) {
+  const update = m.type === 'update'
+  const title = update ? 'Balance update' : m.type === 'to_savings' ? `To ${place}` : `From ${place}`
+  const sign = update && m.amount > 0 ? '+' : ''
+  return (
+    <button type="button" onClick={onOpen} className={`${cardClass} flex w-full items-center gap-3 p-3 text-left active:bg-line`}>
+      <Row icon={update ? <Scale size={ICON} /> : m.type === 'to_savings' ? <ArrowDownToLine size={ICON} /> : <ArrowUpFromLine size={ICON} />}
+        title={title} sub={update ? place : undefined} amount={`${sign}${formatAmount(m.amount, m.currency)}`}
+        iqd={m.currency === 'USD' ? formatAmount(m.amount_iqd, 'IQD') : undefined} pending={m.sync_status === 'pending'} />
+    </button>
+  )
+}

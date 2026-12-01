@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
+import { saveRecord } from '../../src/db/records'
 import { saveReceipt } from '../../src/db/repo'
 import type { DraftItem, ParsedDraft } from '../../src/domain/types'
 import { completeDraft } from '../../src/domain/validate'
@@ -72,4 +73,11 @@ test('price history explains when an item has no purchases', async () => {
   renderAt('/insights')
   await userEvent.type(await screen.findByLabelText('Item'), 'Saffron')
   expect(await screen.findByText('No purchases of "Saffron" yet.')).toBeInTheDocument()
+})
+
+test('Insights shows money in and out and links to Budgets', async () => {
+  await saveRecord('income', { date: '2026-11-03', amount: 750000, currency: 'IQD', fx_rate: 1, amount_iqd: 750000, note: '' })
+  renderAt('/insights')
+  expect(await screen.findByText('In 750,000 · Out 5,750')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Budgets' })).toHaveAttribute('href', '/budgets')
 })

@@ -70,6 +70,11 @@ export function formatAmount(value: number, currency: Currency): string {
   return currency === 'IQD' ? `${IQD_FORMAT.format(v)} IQD` : USD_FORMAT.format(v)
 }
 
+/** "650,000" for IQD, "$650.00" for USD: like formatAmount, with "IQD" left off. */
+export function formatPlain(value: number, currency: Currency): string {
+  return currency === 'IQD' ? formatAmount(value, 'IQD').replace(/ IQD$/, '') : formatAmount(value, 'USD')
+}
+
 /** amount_iqd = Math.round(line_total × fx_rate). IQD amounts are already in IQD, whatever the rate says. */
 export function toIqd(lineTotal: number, currency: Currency, fxRate: number): number {
   return Math.round(currency === 'IQD' ? lineTotal : lineTotal * fxRate) + 0

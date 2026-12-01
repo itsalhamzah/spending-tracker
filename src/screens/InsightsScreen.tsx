@@ -4,9 +4,10 @@ import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
+import { listRecords } from '../db/records'
 import { itemsBetween, knownItemNames } from '../db/repo'
 import { addMonths, localDate, monthLabel, shortDate, weekdayDate } from '../domain/dates'
-import { formatAmount } from '../domain/money'
+import { formatAmount, formatPlain } from '../domain/money'
 import { CATEGORIES } from '../domain/types'
 import { CATEGORY_COLORS, CHART, compactNumber } from '../insights/colors'
 import { type PricePoint, priceHistory } from '../insights/prices'
@@ -23,6 +24,8 @@ export function InsightsScreen() {
   const [month, setMonth] = useState(thisMonth)
   const items = useLiveQuery(() => itemsBetween(`${month}-01`, `${month}-31`), [month])
 
+  const income = useLiveQuery(() => listRecords('income'), [])
+
   return (
     <Screen title="Insights" action={<Link to="/budgets" className={smallButton}>Budgets</Link>}>
       <div className="mb-4 flex items-center justify-between">
@@ -35,7 +38,7 @@ export function InsightsScreen() {
           <ChevronRight size={22} aria-hidden="true" />
         </button>
       </div>
-      {items && <MonthView month={month} summary={monthlySummary(items, month)} />}
+      {items && income && <MonthView month={month} summary={monthlySummary(items, month, income)} />}
       <PriceHistorySection today={today} />
     </Screen>
   )
@@ -43,7 +46,9 @@ export function InsightsScreen() {
 
 function MonthView({ month, summary }: { month: string; summary: ReturnType<typeof monthlySummary> }) {
   const label = monthLabel(month)
-  if (!summary.byDay.some((d) => d.total_iqd !== 0)) return <p className="text-muted">Nothing spent in {label}.</p>
+  const inOut = <p className="mb-1 text-sm text-muted tabular-nums">{`In ${formatPlain(summary.in_iqd, 'IQD')} · Out ${formatPlain(summary.total_iqd, 'IQD')}`}</p>
+  if (!summary.byDay.some((d) => d.total_iqd !== 0))
+    return <><p className="text-muted">Nothing spent in {label}.</p>{summary.in_iqd !== 0 && inOut}</>
 
   // The donut keeps the fixed category order so neighbouring colours never change; the list is sorted by size.
   const slices = CATEGORIES.map((category) => summary.byCategory.find((c) => c.category === category))
@@ -58,6 +63,7 @@ function MonthView({ month, summary }: { month: string; summary: ReturnType<type
         <span className="text-[44px] font-semibold leading-none tracking-tight">{summary.total_iqd.toLocaleString('en-US')}</span>{' '}
         <span className="text-lg text-muted">IQD</span>
       </div>
+      {inOut}
 
       <SectionTitle>By category</SectionTitle>
       <div className={`${cardClass} p-4`}>

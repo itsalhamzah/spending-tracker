@@ -1,14 +1,11 @@
 import { useState } from 'react'
 import { shortDate } from '../../domain/dates'
-import { formatAmount, parseAmount, roundMoney } from '../../domain/money'
+import { formatAmount, formatPlain, parseAmount, roundMoney } from '../../domain/money'
 import type { MoveType, Recurring } from '../../domain/types'
 import type { SavingsBalance } from '../../money/balances'
 import { cardClass, Field, inputClass, primaryButton, smallButton } from './ui'
 
 type Panel = 'update' | 'move' | null
-
-/** "650,000" for IQD, "$650.00" for USD: the goal line leaves "IQD" off. */
-const plain = (value: number, currency: 'IQD' | 'USD') => (currency === 'IQD' ? formatAmount(value, 'IQD').replace(/ IQD$/, '') : formatAmount(value, 'USD'))
 
 function isShort(row: SavingsBalance, payment: Recurring, usdToIqd: number | null): boolean {
   const { place, balance, balance_iqd } = row
@@ -54,7 +51,7 @@ export function PlaceCard({ row, payments, usdToIqd, today, actions }: {
           <div role="progressbar" aria-label={`${place.name} goal`} aria-valuemin={0} aria-valuenow={shown} aria-valuemax={goal} className="h-2 overflow-hidden rounded-full bg-line">
             <div className="h-full bg-accent" style={{ width: `${Math.min(100, (shown / goal) * 100)}%` }} />
           </div>
-          <p className="mt-1 text-xs text-muted tabular-nums">{`${plain(balance, place.currency)} of ${plain(goal, place.currency)}`}</p>
+          <p className="mt-1 text-xs text-muted tabular-nums">{`${formatPlain(balance, place.currency)} of ${formatPlain(goal, place.currency)}`}</p>
         </div>
       )}
       {mine.length > 0 && (

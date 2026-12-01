@@ -158,7 +158,7 @@ Decisions made while building the app from [the plan](spending-tracker-plan.md),
 - The backend deploy was moved from Task 6 to the end: the new code needs Calendar and email permissions, and until you approve them the web app rejects every request. Deploying early would have broken sync.
 - The reminder scan covers the earliest and latest due dates of active payments, not only one year back and two years ahead, so no payment can be missed.
 - The everyday side of a move always counts, even if the savings place is later archived; ignoring it would overstate Safe to spend.
-- The Insights Budgets link is added on Home's side of the work and only tested later.
+- The Insights → Budgets link was added in the Home task and only tested in the Insights task.
 - The Home "Type it" button is gone. **Edit before saving** (shown in Spent mode) is the way to the Review screen; with nothing typed it opens a blank form.
 - A Move amount is in the chosen place's currency. A dollar place uses the Settings rate, and the move is blocked with "Set the USD → IQD rate in Settings first" if there is none.
 - The preview hides "1 pc" and shows amounts like "3,000 IQD".

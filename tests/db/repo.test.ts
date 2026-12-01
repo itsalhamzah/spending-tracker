@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import {
-  deleteReceipt, getReceipt, itemsBetween, knownItemNames, knownStores,
+  categoryHistory, deleteReceipt, getReceipt, itemsBetween, knownItemNames, knownStores,
   listBudgets, listReceipts, saveReceipt, setBudget,
 } from '../../src/db/repo'
 import type { DraftItem, ParsedDraft } from '../../src/domain/types'
@@ -157,4 +157,11 @@ test('saveReceipt records where the money came from', async () => {
   expect(edited).toMatchObject({ paid_from: 'sav1', recurring_id: 'rec1' })
   const b = await saveReceipt(iqdDraft(1), { source: 'manual', fx_rate: 1 })
   expect(b).toMatchObject({ paid_from: 'everyday', recurring_id: null })
+})
+
+test('categoryHistory uses the most recent category for a name', async () => {
+  await saveReceipt(draftWith([{ item: 'Tea', category: 'Café' }], { date: '2026-11-01' }), { source: 'manual', fx_rate: 1 })
+  await saveReceipt(draftWith([{ item: ' tea ', category: 'Groceries' }], { date: '2026-11-20' }), { source: 'manual', fx_rate: 1 })
+  await saveReceipt(draftWith([{ item: 'Tea', category: 'Food' }], { date: '2026-11-05' }), { source: 'manual', fx_rate: 1 })
+  expect((await categoryHistory()).get('tea')).toBe('Groceries')
 })

@@ -130,6 +130,15 @@ export async function knownItemNames(limit = 300): Promise<string[]> {
   return mostFrequent(names, limit)
 }
 
+/** Lower-case item name → category of its most recent item (by date, then updated_at). */
+export async function categoryHistory(): Promise<Map<string, Category>> {
+  const items = await db.items.toArray()
+  items.sort((a, b) => a.date.localeCompare(b.date) || a.updated_at.localeCompare(b.updated_at))
+  const map = new Map<string, Category>()
+  for (const i of items) map.set(i.item.trim().toLowerCase(), i.category)
+  return map
+}
+
 export async function knownStores(limit = 100): Promise<string[]> {
   const receipts = await db.receipts.filter((r) => !r.deleted).toArray()
   return mostFrequent(receipts.map((r) => r.store), limit)

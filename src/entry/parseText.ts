@@ -1,0 +1,100 @@
+import { addDays } from '../domain/dates'
+import { parseAmount, parseQuantity, round2 } from '../domain/money'
+import type { Category, Currency, DraftItem, ParsedDraft, PaymentMethod } from '../domain/types'
+import { FILLERS, NUMBER_WORDS, niceName, UNIT_WORDS } from './words'
+
+export interface TextEntry { draft: ParsedDraft; problems: string[] } // problems: the segments it couldn't read, as typed
+
+type Tok = { k: 'num'; raw: string; mult: number } | { k: 'unit'; unit: DraftItem['unit'] } | { k: 'x' } | { k: 'each' } | { k: 'word'; w: string }
+
+const PAYMENTS: [RegExp, PaymentMethod][] = [
+  [/\bzain\s*cash\b/gi, 'zaincash'], [/\bcash\b/gi, 'cash'], [/\bcard\b/gi, 'card'], [/\bfib\b/gi, 'fib'], [/\bqi\b/gi, 'qi'],
+]
+const NUM = /^[\d٠-٩۰-۹][\d٠-٩۰-۹.,٬٫]*$/
+
+function tokenize(text: string): Tok[] {
+  const words = text.replace(/\$/g, ' ').split(/\s+/).filter(Boolean).filter((w) => !FILLERS.has(w.toLowerCase()))
+  const toks: Tok[] = []
+  for (let i = 0; i < words.length; i++) {
+    const w = NUMBER_WORDS[words[i].toLowerCase()] ?? words[i]
+    const lw = w.toLowerCase()
+    if (NUM.test(w)) {
+      if (words[i + 1]?.toLowerCase() === 'thousand') { toks.push({ k: 'num', raw: w, mult: 1000 }); i++ }
+      else toks.push({ k: 'num', raw: w, mult: 1 })
+    } else if (/^[\d٠-٩۰-۹][\d٠-٩۰-۹.,٬٫]*k$/i.test(w)) toks.push({ k: 'num', raw: w.slice(0, -1), mult: 1000 })
+    else if (lw === 'x' || lw === '×') toks.push({ k: 'x' })
+    else if (lw === 'each') toks.push({ k: 'each' })
+    else if (UNIT_WORDS[lw]) toks.push({ k: 'unit', unit: UNIT_WORDS[lw] })
+    else toks.push({ k: 'word', w })
+  }
+  return toks
+}
+
+export function parseEntryText(text: string, opts: { today: string; categoryFor: (name: string) => Category }): TextEntry {
+  const currency: Currency = text.includes('$') ? 'USD' : 'IQD'
+  const draft: ParsedDraft = { store: null, date: null, currency, payment_method: null, receipt_total: null, items: [], warnings: [] }
+  const problems: string[] = []
+
+  const amount = (t: Tok): number | null => {
+    if (t.k !== 'num') return null
+    if (t.mult === 1) return parseAmount(t.raw, currency)
+    const n = parseQuantity(t.raw)
+    return n == null ? null : round2(n * t.mult)
+  }
+  const quantity = (t: Tok): number | null => {
+    if (t.k !== 'num') return null
+    const n = parseQuantity(t.raw)
+    return n == null ? null : n * t.mult
+  }
+
+  for (const typed of text.split(/\n|(?<!\d),|,(?!\d)|\band\b/i)) {
+    const original = typed.trim()
+    if (!original) continue
+    let seg = original
+    for (const [re, method] of PAYMENTS) if (re.test(seg)) { draft.payment_method = method; seg = seg.replace(re, ' ') }
+    if (/\byesterday\b/i.test(seg)) { draft.date = addDays(opts.today, -1); seg = seg.replace(/\byesterday\b/gi, ' ') }
+    if (/\btoday\b/i.test(seg)) { draft.date = opts.today; seg = seg.replace(/\btoday\b/gi, ' ') }
+    const at = /^(.*)\bat\s+(.+)$/is.exec(seg)
+    if (at) {
+      draft.store = at[2].trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+      seg = at[1]
+    }
+    if (!seg.trim()) continue
+
+    const item = readItem(tokenize(seg), amount, quantity)
+    if (item) draft.items.push({ ...item, original_text: original, category: opts.categoryFor(item.item) })
+    else problems.push(original)
+  }
+  return { draft, problems }
+}
+
+type Read = Omit<DraftItem, 'original_text' | 'category'>
+
+function readItem(t: Tok[], amount: (t: Tok) => number | null, quantity: (t: Tok) => number | null): Read | null {
+  const isNum = (x?: Tok) => x?.k === 'num'
+  const nameOf = (parts: Tok[]) => (parts.length > 0 && parts.every((p) => p.k === 'word')
+    ? niceName(parts.map((p) => (p as { w: string }).w)) : null)
+  const n = t.length
+  const base = { quantity: 1, unit: 'pc' as const, unit_price: null, line_total: null }
+
+  // <name> <qty> x <price>   and   <name> <qty> <price> each
+  const unitPriced = (nameToks: Tok[], q: Tok, p: Tok): Read | null => {
+    const name = nameOf(nameToks), qty = quantity(q), price = amount(p)
+    return name && qty != null && price != null ? { ...base, item: name, quantity: qty, unit_price: price } : null
+  }
+  if (n >= 4 && t[n - 2].k === 'x' && isNum(t[n - 3]) && isNum(t[n - 1])) return unitPriced(t.slice(0, n - 3), t[n - 3], t[n - 1])
+  if (n >= 4 && t[n - 1].k === 'each' && isNum(t[n - 2]) && isNum(t[n - 3])) return unitPriced(t.slice(0, n - 3), t[n - 3], t[n - 2])
+
+  // <qty> <unit>? <name> <amount>
+  if (n >= 3 && isNum(t[0]) && isNum(t[n - 1])) {
+    const unit = t[1].k === 'unit' ? t[1].unit : null
+    const name = nameOf(t.slice(unit ? 2 : 1, n - 1)), qty = quantity(t[0]), total = amount(t[n - 1])
+    return name && qty != null && total != null ? { ...base, item: name, quantity: qty, unit: unit ?? 'pc', line_total: total } : null
+  }
+  // <name> <amount>   and   <amount> <name>
+  const nameFirst = isNum(t[n - 1])
+  const name = nameOf(nameFirst ? t.slice(0, -1) : t.slice(1))
+  const total = amount(nameFirst ? t[n - 1] : t[0])
+  if (n < 2 || !name || total == null || (!nameFirst && !isNum(t[0]))) return null
+  return { ...base, item: name, line_total: total }
+}

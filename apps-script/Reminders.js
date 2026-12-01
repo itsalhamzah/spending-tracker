@@ -193,11 +193,20 @@ function dailyCheck() {
   if (email) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), email.subject, email.body)
 }
 
-/** Creates the Money calendar if missing and installs the one daily trigger (08:00 Baghdad). */
+/**
+ * Installs the one daily trigger (08:00 Baghdad) and creates the Money calendar if missing. The trigger comes first
+ * and each step runs on its own, so a Calendar failure cannot lose the email backup. The first failure is rethrown.
+ */
 function setupReminders_() {
-  reminderCalendar_()
-  const has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'dailyCheck' })
-  if (!has) ScriptApp.newTrigger('dailyCheck').timeBased().atHour(8).everyDays(1).inTimezone('Asia/Baghdad').create()
+  let failure = null
+  try {
+    const has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'dailyCheck' })
+    if (!has) ScriptApp.newTrigger('dailyCheck').timeBased().atHour(8).everyDays(1).inTimezone('Asia/Baghdad').create()
+  } catch (e) { failure = e }
+  try {
+    reminderCalendar_()
+  } catch (e) { failure = failure || e }
+  if (failure) throw failure
 }
 
-if (typeof module !== 'undefined') module.exports = { eventSpec, dueDigest, withoutBlocking, reminderScanWindow_, reminderIdsToDelete_, reminderNeedsRewrite_, reminderEmail_ }
+if (typeof module !== 'undefined') module.exports = { eventSpec, dueDigest, withoutBlocking, reminderScanWindow_, reminderIdsToDelete_, reminderNeedsRewrite_, reminderEmail_, setupReminders_ }

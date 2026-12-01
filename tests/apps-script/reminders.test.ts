@@ -77,3 +77,32 @@ test('reminderEmail reports a calendar failure', () => {
   expect(R.reminderEmail_(digest, { ok: false, message: 'denied' }).body).toBe('Calendar reminders could not be updated: denied\n\nlines')
   expect(R.reminderEmail_(null, { ok: false, message: 'denied' }).body).toBe('Calendar reminders could not be updated: denied')
 })
+
+test('setupReminders_ installs the daily trigger even when the calendar fails', () => {
+  const g = globalThis as Record<string, unknown>
+  const created: string[] = []
+  const builder = { timeBased: () => builder, atHour: () => builder, everyDays: () => builder, inTimezone: () => builder, create: () => created.push('dailyCheck') }
+  g.ScriptApp = { getProjectTriggers: () => [], newTrigger: () => builder }
+  g.PropertiesService = { getScriptProperties: () => ({ getProperty: () => null, setProperty: () => {} }) }
+  g.CalendarApp = { createCalendar: () => { throw new Error('Calendar denied') }, getCalendarById: () => null }
+  try {
+    expect(() => R.setupReminders_()).toThrow('Calendar denied')
+    expect(created).toEqual(['dailyCheck'])
+  } finally {
+    delete g.ScriptApp; delete g.PropertiesService; delete g.CalendarApp
+  }
+})
+
+test('setupReminders_ still creates the calendar when the trigger cannot be installed', () => {
+  const g = globalThis as Record<string, unknown>
+  const made: string[] = []
+  g.ScriptApp = { getProjectTriggers: () => { throw new Error('Trigger denied') } }
+  g.PropertiesService = { getScriptProperties: () => ({ getProperty: () => null, setProperty: () => {} }) }
+  g.CalendarApp = { createCalendar: () => { made.push('Money'); return { getId: () => 'cal1' } }, getCalendarById: () => null }
+  try {
+    expect(() => R.setupReminders_()).toThrow('Trigger denied')
+    expect(made).toEqual(['Money'])
+  } finally {
+    delete g.ScriptApp; delete g.PropertiesService; delete g.CalendarApp
+  }
+})

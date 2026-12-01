@@ -42,3 +42,19 @@ test('the last payment or date word in the text wins', () => {
 test('original_text is null for typed entries', () => {
   expect(read('2 kg tomato 3000').draft.items[0].original_text).toBeNull()
 })
+test('a number written against its unit reads as if a space were there', () => {
+  expect(lines('2kg tomato 3000')).toEqual([['Tomato', 2, 'kg', null, 3000, 'Groceries']])
+  expect(lines('500g cheese 4000')).toEqual([['Cheese', 500, 'g', null, 4000, 'Groceries']])
+  expect(lines('1.5l milk 2000')).toEqual([['Milk', 1.5, 'l', null, 2000, 'Groceries']])
+  expect(lines('3pcs eggs 600')).toEqual([['Egg', 3, 'pc', null, 600, 'Groceries']])
+  expect(lines('2packs tea 3000')).toEqual([['Tea', 2, 'pack', null, 3000, 'Café']])
+  expect(lines('2kilos tomato 3000')).toEqual([['Tomato', 2, 'kg', null, 3000, 'Groceries']])
+  expect(lines('2KG tomato 3000')).toEqual([['Tomato', 2, 'kg', null, 3000, 'Groceries']])
+  expect(lines('tomato 2kg 3000')).toEqual([['Tomato', 2, 'kg', null, 3000, 'Groceries']])
+})
+test('numbers that are not against a unit word are left alone', () => {
+  expect(lines('coffee 3k').map((l) => l[4])).toEqual([3000])
+  expect(lines('rice 1.5k').map((l) => l[4])).toEqual([1500])
+  expect(lines('tomato 3,000').map((l) => l[4])).toEqual([3000])
+  expect(lines('5star hotel 20000')).toEqual([['5star Hotel', 1, 'pc', null, 20000, expect.any(String)]])
+})

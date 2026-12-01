@@ -11,9 +11,13 @@ const PAYMENTS: [RegExp, PaymentMethod][] = [
   [/\bzain\s*cash\b/gi, 'zaincash'], [/\bcash\b/gi, 'cash'], [/\bcard\b/gi, 'card'], [/\bfib\b/gi, 'fib'], [/\bqi\b/gi, 'qi'],
 ]
 const NUM = /^[\d٠-٩۰-۹][\d٠-٩۰-۹.,٬٫]*$/
+const GLUED = /^([\d٠-٩۰-۹][\d٠-٩۰-۹.,٬٫]*?)([a-z]+)$/i // "2kg", "1.5l": a number written against its unit
 
 function tokenize(text: string): Tok[] {
-  const words = text.replace(/\$/g, ' ').split(/\s+/).filter(Boolean).filter((w) => !FILLERS.has(w.toLowerCase()))
+  const words = text.replace(/\$/g, ' ').split(/\s+/).filter(Boolean).flatMap((w) => {
+    const m = GLUED.exec(w)
+    return m && Object.hasOwn(UNIT_WORDS, m[2].toLowerCase()) ? [m[1], m[2]] : [w]
+  }).filter((w) => !FILLERS.has(w.toLowerCase()))
   const toks: Tok[] = []
   for (let i = 0; i < words.length; i++) {
     const w = NUMBER_WORDS[words[i].toLowerCase()] ?? words[i]
@@ -102,6 +106,11 @@ function readItem(t: Tok[], amount: (t: Tok) => number | null, quantity: (t: Tok
     const unit = t[1].k === 'unit' ? t[1].unit : null
     const name = nameOf(t.slice(unit ? 2 : 1, n - 1)), qty = quantity(t[0]), total = amount(t[n - 1])
     return name && qty != null && total != null ? { ...base, item: name, quantity: qty, unit: unit ?? 'pc', line_total: total } : null
+  }
+  // <name> <qty> <unit> <amount>
+  if (n >= 4 && isNum(t[n - 1]) && t[n - 2].k === 'unit' && isNum(t[n - 3])) {
+    const name = nameOf(t.slice(0, n - 3)), qty = quantity(t[n - 3]), total = amount(t[n - 1])
+    return name && qty != null && total != null ? { ...base, item: name, quantity: qty, unit: (t[n - 2] as { unit: DraftItem['unit'] }).unit, line_total: total } : null
   }
   // <name> <amount>   and   <amount> <name>
   const nameFirst = isNum(t[n - 1])

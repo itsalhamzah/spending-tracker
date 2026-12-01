@@ -60,12 +60,33 @@ function list_(value, name) {
   return value
 }
 
+// In Apps Script RECORD_TABS is a global from Sheet.js; under Node (tests) it is required.
+function recordTabs_() {
+  return typeof RECORD_TABS !== 'undefined' ? RECORD_TABS : require('./Sheet.js').RECORD_TABS
+}
+
+/** An action that saves or deletes records on one of the record tabs; `run(tab, list)` does the writing. */
+function recordAction(kind, run) {
+  const field = kind === 'save' ? 'records' : 'ids'
+  return {
+    lock: true,
+    run: function (d) {
+      const tabs = recordTabs_()
+      if (tabs.indexOf(d.tab) < 0) throw badRequest('tab must be one of ' + tabs.join(', ') + '.')
+      const count = run(d.tab, list_(d[field], field))
+      return kind === 'save' ? { saved: count } : { deleted: count }
+    },
+  }
+}
+
 function apiActions_() {
   return {
     ping: { lock: false, run: ping_ },
     upsertReceipts: { lock: true, run: function (d) { return { saved: list_(d.receipts, 'receipts').map(function (b) { return upsertReceiptBundle(b) }) } } },
     deleteReceipts: { lock: true, run: function (d) { return { deleted: deleteReceiptsById(list_(d.ids, 'ids')) } } },
     saveBudgets: { lock: true, run: function (d) { return { saved: upsertBudgets(list_(d.budgets, 'budgets')) } } },
+    saveRecords: recordAction('save', upsertRecords),
+    deleteRecords: recordAction('delete', deleteRecordsById),
     // Reads take the lock too, so a pull never sees a receipt whose items are halfway through being replaced.
     pull: { lock: true, run: function () { return readAll() } },
   }
@@ -101,7 +122,9 @@ function setup() {
     Logger.log('APP_TOKEN (paste this into the app\'s Settings): ' + props.getProperty('APP_TOKEN'))
   }
   if (props.getProperty('SHEET_ID')) {
-    Logger.log('Already set up. Sheet: ' + SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getUrl())
+    // Later runs bring an existing Sheet up to date: missing tabs and new columns are added.
+    Object.keys(HEADERS).forEach(function (tab) { sheet_(tab) })
+    Logger.log('Up to date. Sheet: ' + SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getUrl())
     return
   }
 
@@ -112,10 +135,7 @@ function setup() {
     const headers = HEADERS[tab]
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold')
     sheet.setFrozenRows(1)
-    headers.forEach(function (h, c) {
-      const format = columnFormat(h)
-      if (format) sheet.getRange(2, c + 1, sheet.getMaxRows() - 1, 1).setNumberFormat(format)
-    })
+    formatColumns_(sheet, headers, 0)
     if (sheet.getMaxColumns() > headers.length)
       sheet.deleteColumns(headers.length + 1, sheet.getMaxColumns() - headers.length)
   })
@@ -126,4 +146,4 @@ function setup() {
   Logger.log('Receipts folder: ' + folder.getUrl())
 }
 
-if (typeof module !== 'undefined') module.exports = { handleRequest, badRequest }
+if (typeof module !== 'undefined') module.exports = { handleRequest, badRequest, recordAction }

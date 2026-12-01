@@ -3,17 +3,28 @@
 
 const HEADERS = {
   Receipts: ['id', 'date', 'store', 'currency', 'fx_rate', 'payment_method', 'items_total',
-    'receipt_total', 'source', 'receipt_image', 'note', 'created_at', 'updated_at'],
+    'receipt_total', 'source', 'receipt_image', 'note', 'created_at', 'updated_at', 'paid_from', 'recurring_id'],
   Items: ['id', 'receipt_id', 'date', 'store', 'category', 'item', 'original_text', 'quantity', 'unit',
     'unit_price', 'line_total', 'currency', 'amount_iqd', 'payment_method', 'receipt_image', 'updated_at'],
   Budgets: ['category', 'monthly_limit_iqd', 'updated_at'],
+  Income: ['id', 'date', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'note', 'created_at', 'updated_at'],
+  Savings: ['id', 'name', 'currency', 'goal', 'archived', 'created_at', 'updated_at'],
+  Moves: ['id', 'date', 'type', 'savings_id', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'note',
+    'created_at', 'updated_at'],
+  Recurring: ['id', 'name', 'category', 'amount', 'varies', 'currency', 'every_months', 'due_day', 'next_due',
+    'pay_from', 'active', 'created_at', 'updated_at'],
 }
+
+// Tabs the generic saveRecords / deleteRecords actions may touch (all keyed by id).
+const RECORD_TABS = ['Income', 'Savings', 'Moves', 'Recurring']
 
 const CATEGORY_LIST = ['Food', 'Groceries', 'Transport', 'Shopping', 'Health', 'Café', 'Bills', 'Other']
 const UNIT_LIST = ['pc', 'kg', 'g', 'l', 'ml', 'pack']
 const PAYMENT_METHOD_LIST = ['cash', 'card', 'fib', 'zaincash', 'qi', 'other']
 const CURRENCY_LIST = ['IQD', 'USD']
-const SOURCE_LIST = ['photo', 'file', 'voice', 'manual']
+const SOURCE_LIST = ['photo', 'file', 'voice', 'manual', 'text', 'recurring']
+const MOVE_TYPE_LIST = ['to_savings', 'from_savings', 'update']
+const EVERY_MONTHS_LIST = [0, 1, 3, 6, 12]
 
 // How each column is read back. A list means "one of these values".
 const FIELD_TYPES = {
@@ -24,6 +35,10 @@ const FIELD_TYPES = {
   line_total: 'number', amount_iqd: 'number', monthly_limit_iqd: 'number', receipt_total: 'nullableNumber',
   category: CATEGORY_LIST, unit: UNIT_LIST, payment_method: PAYMENT_METHOD_LIST,
   currency: CURRENCY_LIST, source: SOURCE_LIST,
+  paid_from: 'paidFrom', pay_from: 'paidFrom', recurring_id: 'nullableText', savings_id: 'nullableText',
+  varies: 'boolean', active: 'boolean', archived: 'optionalBoolean',
+  every_months: 'everyMonths', due_day: 'dueDay', type: MOVE_TYPE_LIST, name: 'requiredText',
+  next_due: 'date', amount: 'number', goal: 'nullableNumber',
 }
 
 const INVALID = { invalid: true }
@@ -64,6 +79,29 @@ function readCell_(type, v, formatDate) {
       return isEmptyCell_(v) ? INVALID : readNumber_(v)
     case 'nullableNumber':
       return isEmptyCell_(v) ? null : readNumber_(v)
+    case 'paidFrom': {
+      const s = isEmptyCell_(v) ? '' : String(v).trim()
+      return s ? s : 'everyday'
+    }
+    case 'requiredText': {
+      const s = isEmptyCell_(v) ? '' : String(v).trim()
+      return s ? s : INVALID
+    }
+    case 'boolean':
+    case 'optionalBoolean': {
+      if (v === true || v === false) return v
+      if (isEmptyCell_(v) && type === 'optionalBoolean') return false
+      const s = isEmptyCell_(v) ? '' : String(v).trim().toUpperCase()
+      return s === 'TRUE' ? true : s === 'FALSE' ? false : INVALID
+    }
+    case 'everyMonths': {
+      const n = isEmptyCell_(v) ? INVALID : readNumber_(v)
+      return n !== INVALID && EVERY_MONTHS_LIST.indexOf(n) >= 0 ? n : INVALID
+    }
+    case 'dueDay': {
+      const n = isEmptyCell_(v) ? INVALID : readNumber_(v)
+      return n !== INVALID && Number.isInteger(n) && n >= 1 && n <= 31 ? n : INVALID
+    }
   }
   return INVALID
 }
@@ -115,9 +153,17 @@ function rowsToDeleteForReceipt(receiptIdColumn, receiptId) {
 
 /** Number format for a column: dates as dates, numbers left alone, everything else plain text. */
 function columnFormat(header) {
-  if (header === 'date') return 'yyyy-mm-dd'
   const type = FIELD_TYPES[header]
+  if (type === 'date') return 'yyyy-mm-dd'
   return type === 'number' || type === 'nullableNumber' ? null : '@'
+}
+
+/** The wanted header names that still need adding after the existing ones. Throws if the existing ones are not a prefix. */
+function missingColumns(existing, wanted) {
+  for (let i = 0; i < existing.length; i++) {
+    if (existing[i] !== wanted[i]) throw new Error('Columns are out of order')
+  }
+  return wanted.slice(existing.length)
 }
 
 /* ---------- Apps Script wrappers (not unit-tested) ---------- */
@@ -132,9 +178,39 @@ function spreadsheet_() {
   return cachedSpreadsheet_
 }
 
+const checkedTabs_ = {}
+
+function formatColumns_(sheet, headers, from) {
+  for (let c = from; c < headers.length; c++) {
+    const format = columnFormat(headers[c])
+    if (format) sheet.getRange(2, c + 1, Math.max(sheet.getMaxRows() - 1, 1), 1).setNumberFormat(format)
+  }
+}
+
+/** The tab's sheet. A missing tab is created and an old one gets any new header columns, once per execution. */
 function sheet_(tab) {
-  const sheet = spreadsheet_().getSheetByName(tab)
-  if (!sheet) throw new Error('The Sheet is missing its "' + tab + '" tab.')
+  const ss = spreadsheet_()
+  let sheet = ss.getSheetByName(tab)
+  if (checkedTabs_[tab] && sheet) return sheet
+  const headers = HEADERS[tab]
+  if (!sheet) {
+    sheet = ss.insertSheet(tab)
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold')
+    sheet.setFrozenRows(1)
+    formatColumns_(sheet, headers, 0)
+    if (sheet.getMaxColumns() > headers.length)
+      sheet.deleteColumns(headers.length + 1, sheet.getMaxColumns() - headers.length)
+  } else {
+    const have = sheet.getLastColumn()
+    const existing = have > 0 ? sheet.getRange(1, 1, 1, have).getValues()[0].map(String) : []
+    const added = missingColumns(existing, headers)
+    if (added.length) {
+      if (sheet.getMaxColumns() < headers.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), headers.length - sheet.getMaxColumns())
+      sheet.getRange(1, existing.length + 1, 1, added.length).setValues([added]).setFontWeight('bold')
+      formatColumns_(sheet, headers, existing.length)
+    }
+  }
+  checkedTabs_[tab] = true
   return sheet
 }
 
@@ -185,6 +261,22 @@ function upsertRecords_(tab, records, key) {
     sheet.getRange(u.rowIndex + 2, 1, 1, width).setValues([rowFromRecord(tab, u.record)])
   })
   appendRows_(sheet, plan.appends.map(function (r) { return rowFromRecord(tab, r) }))
+}
+
+function upsertRecords(tab, records) {
+  upsertRecords_(tab, records.map(function (r) { return pickColumns_(tab, r) }), 'id')
+  return records.length
+}
+
+/** Deletes rows of a record tab by id. Returns how many rows were removed. */
+function deleteRecordsById(tab, ids) {
+  const wanted = new Set(ids.map(String))
+  const sheet = sheet_(tab)
+  const column = columnValues_(sheet, 1)
+  const rows = []
+  for (let i = column.length - 1; i >= 0; i--) if (wanted.has(column[i])) rows.push(i)
+  deleteRows_(sheet, rows)
+  return rows.length
 }
 
 function existingReceiptImage_(receiptId) {
@@ -255,7 +347,11 @@ function readAll() {
   const receipts = read('Receipts')
   const items = read('Items')
   const budgets = read('Budgets')
-  return { receipts: receipts, items: items, budgets: budgets, skipped: skipped }
+  const income = read('Income')
+  const savings = read('Savings')
+  const moves = read('Moves')
+  const recurring = read('Recurring')
+  return { receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, skipped: skipped }
 }
 
-if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat }
+if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns }

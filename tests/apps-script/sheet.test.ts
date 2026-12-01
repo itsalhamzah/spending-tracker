@@ -24,7 +24,7 @@ test('headers match the spec', () => {
   expect(S.HEADERS.Items).toEqual(['id','receipt_id','date','store','category','item','original_text','quantity','unit',
     'unit_price','line_total','currency','amount_iqd','payment_method','receipt_image','updated_at'])
   expect(S.HEADERS.Receipts).toEqual(['id','date','store','currency','fx_rate','payment_method','items_total',
-    'receipt_total','source','receipt_image','note','created_at','updated_at'])
+    'receipt_total','source','receipt_image','note','created_at','updated_at','paid_from','recurring_id'])
   expect(S.HEADERS.Budgets).toEqual(['category','monthly_limit_iqd','updated_at'])
 })
 
@@ -59,7 +59,7 @@ test('receipt and budget round-trip through rows', () => {
   const receipt = {
     id: '9a8b7c6d-0000-4000-8000-000000000002', date: '2026-11-30', store: '', currency: 'USD', fx_rate: 1310,
     payment_method: 'card', items_total: 12.5, receipt_total: null, source: 'photo',
-    receipt_image: 'https://drive.google.com/file/d/abc/view', note: '',
+    receipt_image: 'https://drive.google.com/file/d/abc/view', note: '', paid_from: 'everyday', recurring_id: null,
     created_at: '2026-11-30T10:00:00.000Z', updated_at: '2026-11-30T10:05:00.000Z',
   }
   const receiptRow = S.rowFromRecord('Receipts', receipt)
@@ -99,4 +99,48 @@ test('Apps Script lists match the app lists', () => {
   expect(S.UNIT_LIST).toEqual([...UNITS])
   expect(S.PAYMENT_METHOD_LIST).toEqual([...PAYMENT_METHODS])
   expect(S.CURRENCY_LIST).toEqual([...CURRENCIES])
+})
+
+const ts = '2026-11-30T10:00:00.000Z'
+const income = { id: 'i1', date: '2026-11-30', amount: 100, currency: 'USD', fx_rate: 1310, amount_iqd: 131000, note: 'pay', created_at: ts, updated_at: ts }
+const place = { id: 's1', name: 'Safe', currency: 'IQD', goal: null, archived: false, created_at: ts, updated_at: ts }
+const move = { id: 'm1', date: '2026-11-30', type: 'to_savings', savings_id: 's1', amount: 5000, currency: 'IQD', fx_rate: 1, amount_iqd: 5000, note: '', created_at: ts, updated_at: ts }
+const recurring = { id: 'r1', name: 'Rent', category: 'Bills', amount: 300000, varies: false, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true, created_at: ts, updated_at: ts }
+const recRow = S.rowFromRecord('Recurring', recurring)
+const moveRow = S.rowFromRecord('Moves', move)
+const placeRow = S.rowFromRecord('Savings', place)
+
+test('old Receipts rows read as everyday', () => {
+  const r = S.rowFromRecord('Receipts', { ...receiptBase }).slice(0, 13)
+  expect(S.recordFromRow('Receipts', r, fmt)).toMatchObject({ paid_from: 'everyday', recurring_id: null })
+})
+const receiptBase = {
+  id: 'r', date: '2026-11-30', store: '', currency: 'IQD', fx_rate: 1, payment_method: 'cash', items_total: 1,
+  receipt_total: null, source: 'text', receipt_image: null, note: '', created_at: ts, updated_at: ts,
+}
+
+test('new tabs round-trip and reject bad cells', () => {
+  for (const [tab, record] of [['Income', income], ['Savings', place], ['Moves', move], ['Recurring', recurring]] as const)
+    expect(S.recordFromRow(tab, S.rowFromRecord(tab, record), fmt)).toEqual(record)
+  expect(S.recordFromRow('Recurring', withCol(recRow, 'every_months', 2, 'Recurring'), fmt)).toBeNull()
+  expect(S.recordFromRow('Recurring', withCol(recRow, 'every_months', '3', 'Recurring'), fmt).every_months).toBe(3)
+  expect(S.recordFromRow('Recurring', withCol(recRow, 'due_day', 32, 'Recurring'), fmt)).toBeNull()
+  expect(S.recordFromRow('Recurring', withCol(recRow, 'due_day', 1.5, 'Recurring'), fmt)).toBeNull()
+  expect(S.recordFromRow('Recurring', withCol(recRow, 'active', 'maybe', 'Recurring'), fmt)).toBeNull()
+  expect(S.recordFromRow('Recurring', withCol(recRow, 'active', '', 'Recurring'), fmt)).toBeNull()
+  expect(S.recordFromRow('Recurring', withCol(recRow, 'active', 'FALSE', 'Recurring'), fmt).active).toBe(false)
+  expect(S.recordFromRow('Savings', withCol(placeRow, 'archived', '', 'Savings'), fmt).archived).toBe(false)
+  expect(S.recordFromRow('Moves', withCol(moveRow, 'type', 'gift', 'Moves'), fmt)).toBeNull()
+  expect(S.recordFromRow('Savings', withCol(placeRow, 'name', '', 'Savings'), fmt)).toBeNull()
+})
+
+test('missingColumns adds new columns only at the end', () => {
+  expect(S.missingColumns(['id', 'date'], ['id', 'date', 'paid_from'])).toEqual(['paid_from'])
+  expect(S.missingColumns(['id', 'date', 'paid_from'], ['id', 'date', 'paid_from'])).toEqual([])
+  expect(() => S.missingColumns(['date', 'id'], ['id', 'date'])).toThrow('out of order')
+})
+
+test('next_due is formatted as a date, booleans need no format', () => {
+  expect(S.columnFormat('next_due')).toBe('yyyy-mm-dd')
+  expect(S.RECORD_TABS).toEqual(['Income', 'Savings', 'Moves', 'Recurring'])
 })

@@ -67,3 +67,12 @@ test('badRequest errors carry the BAD_REQUEST code', () => {
 test('the app no longer reads captures', () => {
   expect(existsSync(resolve(__dirname, '../../apps-script/Gemini.js'))).toBe(false)
 })
+
+test('record actions only accept the record tabs', () => {
+  const { deps: d } = deps({ saveRecords: C.recordAction('save', () => 0), deleteRecords: C.recordAction('delete', () => 2) })
+  expect(C.handleRequest(body({ token: 'secret', action: 'saveRecords', data: { tab: 'Items', records: [] } }), d)).toMatchObject({ code: 'BAD_REQUEST' })
+  expect(C.handleRequest(body({ token: 'secret', action: 'saveRecords', data: { tab: 'Income', records: [] } }), d)).toEqual({ ok: true, data: { saved: 0 } })
+  expect(C.handleRequest(body({ token: 'secret', action: 'saveRecords', data: { tab: 'Income' } }), d)).toMatchObject({ code: 'BAD_REQUEST' })
+  expect(C.handleRequest(body({ token: 'secret', action: 'deleteRecords', data: { tab: 'Moves', ids: ['a'] } }), d)).toEqual({ ok: true, data: { deleted: 2 } })
+  expect(C.handleRequest(body({ token: 'secret', action: 'deleteRecords', data: { tab: 'Moves', ids: 'a' } }), d)).toMatchObject({ code: 'BAD_REQUEST' })
+})

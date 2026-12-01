@@ -1,8 +1,7 @@
 import { render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { AppRoutes } from '../../src/App'
-import { db } from '../../src/db/db'
-import type { Capture, ParsedDraft } from '../../src/domain/types'
+import type { ParsedDraft } from '../../src/domain/types'
 
 export function renderAt(path: string) {
   return render(
@@ -20,12 +19,3 @@ export const sampleDraft = (over: Partial<ParsedDraft> = {}): ParsedDraft => ({
   ],
   ...over,
 })
-
-export async function seedCapture(over: Partial<Capture> = {}): Promise<Capture> {
-  const capture: Capture = {
-    id: 'c1', kind: 'photo', blob: new Blob(['jpeg bytes'], { type: 'image/jpeg' }), mime: 'image/jpeg',
-    created_at: '2026-11-30T09:00:00.000Z', status: 'ready', draft: sampleDraft(), error: null, ...over,
-  }
-  await db.captures.put(capture)
-  return capture
-}

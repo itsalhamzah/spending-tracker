@@ -1,13 +1,11 @@
 import 'fake-indexeddb/auto'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import { App } from '../src/App'
-import { processQueue } from '../src/capture/queue'
 import { installSyncTriggers } from '../src/sync/sync'
 
 const stopSync = vi.fn()
 vi.mock('../src/sync/sync', async (importOriginal) => ({ ...(await importOriginal<object>()), installSyncTriggers: vi.fn(() => stopSync) }))
-vi.mock('../src/capture/queue', async (importOriginal) => ({ ...(await importOriginal<object>()), processQueue: vi.fn(async () => {}) }))
 
 test('shows five tabs and opens on Add', () => {
   render(<App />)
@@ -16,14 +14,15 @@ test('shows five tabs and opens on Add', () => {
   expect(screen.getByRole('heading', { name: 'Add spending' })).toBeInTheDocument()
 })
 
-test('on launch it starts syncing and reading queued captures, and reads them again when back online', async () => {
+test('on launch it starts syncing, and stops when the app closes', () => {
   const { unmount } = render(<App />)
   expect(installSyncTriggers).toHaveBeenCalled()
-  await waitFor(() => expect(processQueue).toHaveBeenCalledTimes(1))
-  window.dispatchEvent(new Event('online'))
-  expect(processQueue).toHaveBeenCalledTimes(2)
   unmount()
   expect(stopSync).toHaveBeenCalled()
-  window.dispatchEvent(new Event('online'))
-  expect(processQueue).toHaveBeenCalledTimes(2)
+})
+
+test('the Add screen offers typing and nothing that needs the AI', async () => {
+  render(<App />)
+  expect(await screen.findByRole('link', { name: 'Type it' })).toBeInTheDocument()
+  for (const gone of ['Scan receipt', 'Upload', 'Voice']) expect(screen.queryByText(gone)).toBeNull()
 })

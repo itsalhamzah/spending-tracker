@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module'
 import { expect, test } from 'vitest'
+import { CATEGORIES, CURRENCIES, PAYMENT_METHODS, UNITS } from '../../src/domain/types'
 
 const S = createRequire(import.meta.url)('../../apps-script/Sheet.js')
 
@@ -91,4 +92,11 @@ test('column formats: dates as dates, ids and timestamps as plain text, numbers 
   for (const h of ['id', 'receipt_id', 'created_at', 'updated_at', 'store', 'item']) expect(S.columnFormat(h)).toBe('@')
   for (const h of ['quantity', 'unit_price', 'line_total', 'amount_iqd', 'fx_rate', 'monthly_limit_iqd'])
     expect(S.columnFormat(h)).toBeNull()
+})
+
+test('Apps Script lists match the app lists', () => {
+  expect(S.CATEGORY_LIST).toEqual([...CATEGORIES])
+  expect(S.UNIT_LIST).toEqual([...UNITS])
+  expect(S.PAYMENT_METHOD_LIST).toEqual([...PAYMENT_METHODS])
+  expect(S.CURRENCY_LIST).toEqual([...CURRENCIES])
 })

@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
 import { expect, test } from 'vitest'
 
 const C = createRequire(import.meta.url)('../../apps-script/Code.js')
@@ -60,4 +62,8 @@ test('badRequest errors carry the BAD_REQUEST code', () => {
   const strict = { lock: false, run: () => { throw C.badRequest('ids must be a list') } }
   expect(C.handleRequest(body({ token: 'secret', action: 'strict' }), deps({ strict }).deps))
     .toEqual({ ok: false, code: 'BAD_REQUEST', message: 'ids must be a list' })
+})
+
+test('the app no longer reads captures', () => {
+  expect(existsSync(resolve(__dirname, '../../apps-script/Gemini.js'))).toBe(false)
 })

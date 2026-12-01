@@ -2,13 +2,11 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, CircleX, FileText, Image as ImageIcon, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { discardCapture } from '../capture/queue'
-import { db } from '../db/db'
 import { deleteReceipt, getReceipt, knownItemNames, knownStores, saveReceipt } from '../db/repo'
 import { localDate } from '../domain/dates'
 import { formatAmount, formatForInput, parseAmount, parseQuantity } from '../domain/money'
 import {
-  CURRENCIES, type Capture, type Currency, type Item, type ParsedDraft, PAYMENT_METHOD_LABELS, PAYMENT_METHODS,
+  CURRENCIES, type Currency, type Item, type ParsedDraft, PAYMENT_METHOD_LABELS, PAYMENT_METHODS,
   type PaymentMethod, type Receipt,
 } from '../domain/types'
 import { completeDraft, draftErrors, draftWarnings, itemsTotal, totalsMatch } from '../domain/validate'
@@ -29,7 +27,7 @@ interface Form {
   warnings: string[]
 }
 
-type Source = { capture: Capture; receipt?: undefined } | { receipt: Receipt; capture?: undefined } | { capture?: undefined; receipt?: undefined }
+type Source = { receipt: Receipt } | { receipt?: undefined }
 
 const newKey = () => crypto.randomUUID()
 
@@ -39,24 +37,6 @@ function emptyItem(): FormItem {
 
 function emptyForm(settings: Settings, today: string): Form {
   return { store: '', date: today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment, receipt_total: null, items: [emptyItem()], warnings: [] }
-}
-
-const amountText = (v: number | null, currency: Currency) => (v === null ? '' : formatForInput(v, currency))
-
-function formFromDraft(d: ParsedDraft, settings: Settings, today: string): Form {
-  const currency = d.currency ?? settings.defaultCurrency
-  return {
-    store: d.store ?? '',
-    date: d.date ?? today,
-    currency,
-    payment_method: d.payment_method ?? settings.defaultPayment,
-    receipt_total: d.receipt_total,
-    warnings: d.warnings,
-    items: d.items.map((i) => ({
-      key: newKey(), item: i.item, original_text: i.original_text, quantity: String(i.quantity ?? 1), unit: i.unit,
-      unit_price: amountText(i.unit_price, currency), line_total: amountText(i.line_total, currency), category: i.category,
-    })),
-  }
 }
 
 function formFromReceipt(r: Receipt, items: Item[]): Form {
@@ -87,7 +67,6 @@ function toDraft(f: Form): ParsedDraft {
 export function ReviewScreen() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const captureId = params.get('capture')
   const receiptId = params.get('receipt')
   const settings = useMemo(() => loadSettings(), [])
   const [source, setSource] = useState<Source | 'missing' | null>(null)
@@ -104,11 +83,7 @@ export function ReviewScreen() {
       const today = localDate()
       let next: Source | 'missing'
       let nextForm: Form | null = null
-      if (captureId) {
-        const capture = await db.captures.get(captureId)
-        next = capture ? { capture } : 'missing'
-        if (capture) nextForm = capture.draft ? formFromDraft(capture.draft, settings, today) : emptyForm(settings, today)
-      } else if (receiptId) {
+      if (receiptId) {
         const found = await getReceipt(receiptId)
         next = found ? { receipt: found.receipt } : 'missing'
         if (found) nextForm = formFromReceipt(found.receipt, found.items)
@@ -124,7 +99,7 @@ export function ReviewScreen() {
     return () => {
       cancelled = true
     }
-  }, [captureId, receiptId, settings])
+  }, [receiptId, settings])
 
   if (source === 'missing')
     return (
@@ -136,7 +111,6 @@ export function ReviewScreen() {
   if (!source || !form) return <Screen title="Review" />
 
   const existing = source.receipt
-  const capture = source.capture
   // An edited USD receipt keeps the rate it was saved with; a new one takes today's rate from Settings.
   const usdRate = existing?.currency === 'USD' ? existing.fx_rate : settings.usdToIqd
   const completed = completeDraft(toDraft(form), { today: localDate(), currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
@@ -157,13 +131,11 @@ export function ReviewScreen() {
     try {
       await saveReceipt(completed, {
         id: existing?.id,
-        source: existing?.source ?? capture?.kind ?? 'manual',
+        source: existing?.source ?? 'manual',
         fx_rate: currency === 'USD' ? usdRate! : 1,
         note: existing?.note,
-        // Photos and files keep their image until it is uploaded; an edit keeps whatever it had.
-        local_image: existing ? undefined : capture && capture.kind !== 'voice' ? capture.blob : null,
+        local_image: existing ? undefined : null,
       })
-      if (capture) await discardCapture(capture.id)
       pushPending().catch(() => {})
       navigate('/add', { state: { toast: 'Saved' } })
     } catch (e) {
@@ -180,13 +152,12 @@ export function ReviewScreen() {
   }
 
   async function discard() {
-    if (capture) await discardCapture(capture.id)
     navigate(existing ? '/history' : '/add')
   }
 
   return (
     <Screen title={existing ? 'Edit receipt' : 'Review'}>
-      <Attachment capture={capture} receipt={existing} />
+      <Attachment receipt={existing} />
 
       <div className="space-y-3">
         <Field label="Store">
@@ -279,10 +250,10 @@ export function ReviewScreen() {
   )
 }
 
-/** The receipt image, PDF or voice note being reviewed. Tapping an image opens it full size. */
-function Attachment({ capture, receipt }: { capture?: Capture; receipt?: Receipt }) {
-  const blob = capture?.blob ?? receipt?.local_image ?? null
-  const mime = capture?.mime ?? blob?.type ?? ''
+/** The receipt image or PDF being reviewed. Tapping an image opens it full size. */
+function Attachment({ receipt }: { receipt?: Receipt }) {
+  const blob = receipt?.local_image ?? null
+  const mime = blob?.type ?? ''
   const url = useObjectUrl(blob)
   const [open, setOpen] = useState(false)
 
@@ -295,7 +266,6 @@ function Attachment({ capture, receipt }: { capture?: Capture; receipt?: Receipt
       )
     return null
   }
-  if (mime.startsWith('audio/')) return <audio controls src={url} className="mb-4 w-full" />
   if (mime === 'application/pdf')
     return (
       <a href={url} target="_blank" rel="noreferrer" className={`${smallButton} mb-4`}>

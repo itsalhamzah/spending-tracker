@@ -1,0 +1,63 @@
+import type { Income, Move, Recurring, SavingsPlace } from '../domain/types'
+import { db } from './db'
+
+export type RecordTable = 'income' | 'savings' | 'moves' | 'recurring'
+interface RecordMap {
+  income: Income
+  savings: SavingsPlace
+  moves: Move
+  recurring: Recurring
+}
+export type RecordOf<T extends RecordTable> = RecordMap[T]
+export type NewRecord<T extends RecordTable> = Omit<
+  RecordOf<T>,
+  'id' | 'created_at' | 'updated_at' | 'sync_status' | 'deleted'
+> & { id?: string }
+
+// One generic table handle: the four tables share the id, timestamps and sync fields used here.
+type AnyRecord = RecordOf<RecordTable>
+const tableOf = (table: RecordTable) => db.table<AnyRecord, string>(table)
+
+/** Creates a record, or replaces the one with `fields.id` (keeping its created_at). It is pending afterwards. */
+export async function saveRecord<T extends RecordTable>(table: T, fields: NewRecord<T>): Promise<RecordOf<T>> {
+  const t = tableOf(table)
+  return db.transaction('rw', t, async () => {
+    const id = fields.id ?? crypto.randomUUID()
+    const existing = fields.id ? await t.get(fields.id) : undefined
+    const now = new Date().toISOString()
+    const record = {
+      ...fields,
+      id,
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+      sync_status: 'pending',
+      deleted: false,
+    } as RecordOf<T>
+    await t.put(record)
+    return record
+  })
+}
+
+/** Keeps the record as a deletion marker until the Sheet confirms it. */
+export async function deleteRecord(table: RecordTable, id: string): Promise<void> {
+  const t = tableOf(table)
+  await db.transaction('rw', t, async () => {
+    const record = await t.get(id)
+    if (!record) return
+    await t.put({ ...record, deleted: true, sync_status: 'pending', updated_at: new Date().toISOString() })
+  })
+}
+
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+/** Records that aren't deleted. Income and moves: newest first. Savings: by name. Recurring: by next due date, then name. */
+export async function listRecords<T extends RecordTable>(table: T): Promise<RecordOf<T>[]> {
+  const rows = await tableOf(table).filter((r) => !r.deleted).toArray()
+  const sorted = (compare: (a: AnyRecord, b: AnyRecord) => number) => rows.sort(compare) as RecordOf<T>[]
+  if (table === 'savings')
+    return sorted((a, b) => cmp((a as SavingsPlace).name, (b as SavingsPlace).name))
+  if (table === 'recurring')
+    return sorted((a, b) => cmp((a as Recurring).next_due, (b as Recurring).next_due) || cmp((a as Recurring).name, (b as Recurring).name))
+  const dated = (r: AnyRecord) => (r as Income | Move).date
+  return sorted((a, b) => cmp(dated(b), dated(a)) || cmp(b.created_at, a.created_at))
+}

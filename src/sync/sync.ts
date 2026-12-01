@@ -173,7 +173,8 @@ function receiptFromRecord(r: ReceiptRecord): Receipt {
   return {
     id: r.id, date: r.date, store: r.store, currency: r.currency, fx_rate: r.fx_rate, payment_method: r.payment_method,
     items_total: r.items_total, receipt_total: r.receipt_total, source: r.source, receipt_image: r.receipt_image,
-    note: r.note, created_at: r.created_at, updated_at: r.updated_at,
+    note: r.note, paid_from: r.paid_from ?? 'everyday', recurring_id: r.recurring_id ?? null,
+    created_at: r.created_at, updated_at: r.updated_at,
     sync_status: 'synced', deleted: false, local_image: null,
   }
 }

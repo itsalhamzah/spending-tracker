@@ -9,6 +9,8 @@ export interface SaveMeta {
   fx_rate: number
   note?: string
   local_image?: Blob | null
+  paid_from?: string
+  recurring_id?: string | null
 }
 
 /**
@@ -39,6 +41,8 @@ export async function saveReceipt(draft: ParsedDraft, meta: SaveMeta): Promise<R
       source: meta.source,
       receipt_image: existing?.receipt_image ?? null,
       note: meta.note ?? existing?.note ?? '',
+      paid_from: meta.paid_from ?? existing?.paid_from ?? 'everyday',
+      recurring_id: meta.recurring_id !== undefined ? meta.recurring_id : (existing?.recurring_id ?? null),
       created_at: existing?.created_at ?? now,
       updated_at: now,
       sync_status: 'pending',

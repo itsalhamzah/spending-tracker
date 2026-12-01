@@ -149,3 +149,12 @@ test('deleteReceipt bumps updated_at so an upload still in flight cannot mark it
   await deleteReceipt(r.id)
   expect(await db.receipts.get(r.id)).toMatchObject({ updated_at: '2026-11-30T10:05:00.000Z', local_image: null })
 })
+
+test('saveReceipt records where the money came from', async () => {
+  const a = await saveReceipt(iqdDraft(1), { source: 'manual', fx_rate: 1, paid_from: 'sav1', recurring_id: 'rec1' })
+  expect(await db.receipts.get(a.id)).toMatchObject({ paid_from: 'sav1', recurring_id: 'rec1' })
+  const edited = await saveReceipt(iqdDraft(2), { id: a.id, source: 'manual', fx_rate: 1 })
+  expect(edited).toMatchObject({ paid_from: 'sav1', recurring_id: 'rec1' })
+  const b = await saveReceipt(iqdDraft(1), { source: 'manual', fx_rate: 1 })
+  expect(b).toMatchObject({ paid_from: 'everyday', recurring_id: null })
+})

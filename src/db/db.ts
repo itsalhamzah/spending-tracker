@@ -1,11 +1,14 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Budget, Capture, Item, Receipt } from '../domain/types'
+import type { Budget, Income, Item, Move, Receipt, Recurring, SavingsPlace } from '../domain/types'
 
 export const db = new Dexie('spending') as Dexie & {
   receipts: EntityTable<Receipt, 'id'>
   items: EntityTable<Item, 'id'>
   budgets: EntityTable<Budget, 'category'>
-  captures: EntityTable<Capture, 'id'>
+  income: EntityTable<Income, 'id'>
+  savings: EntityTable<SavingsPlace, 'id'>
+  moves: EntityTable<Move, 'id'>
+  recurring: EntityTable<Recurring, 'id'>
 }
 
 // IndexedDB can't index booleans, so the `deleted` index stays empty: filter on it, never query it.
@@ -15,3 +18,18 @@ db.version(1).stores({
   budgets: 'category, sync_status',
   captures: 'id, status, created_at',
 })
+
+db.version(2)
+  .stores({
+    income: 'id, date, sync_status',
+    savings: 'id, sync_status',
+    moves: 'id, date, savings_id, sync_status',
+    recurring: 'id, next_due, sync_status',
+    captures: null,
+  })
+  .upgrade((tx) =>
+    tx.table('receipts').toCollection().modify((r) => {
+      r.paid_from ??= 'everyday'
+      r.recurring_id ??= null
+    }),
+  )

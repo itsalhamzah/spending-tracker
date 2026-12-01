@@ -4,13 +4,16 @@ export const CATEGORIES = ['Food', 'Groceries', 'Transport', 'Shopping', 'Health
 export const UNITS = ['pc', 'kg', 'g', 'l', 'ml', 'pack'] as const
 export const PAYMENT_METHODS = ['cash', 'card', 'fib', 'zaincash', 'qi', 'other'] as const
 export const CURRENCIES = ['IQD', 'USD'] as const
-export const SOURCES = ['photo', 'file', 'voice', 'manual'] as const
+export const SOURCES = ['photo', 'file', 'voice', 'manual', 'text', 'recurring'] as const
+export const EVERY_MONTHS = [0, 1, 3, 6, 12] as const
 
 export type Category = (typeof CATEGORIES)[number]
 export type Unit = (typeof UNITS)[number]
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 export type Currency = (typeof CURRENCIES)[number]
 export type Source = (typeof SOURCES)[number]
+export type EveryMonths = (typeof EVERY_MONTHS)[number]
+export type MoveType = 'to_savings' | 'from_savings' | 'update'
 export type NormUnit = 'kg' | 'l' | 'pc' | 'pack'
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -34,6 +37,8 @@ export interface Receipt {
   source: Source
   receipt_image: string | null
   note: string
+  paid_from: string // 'everyday' or a savings id
+  recurring_id: string | null
   created_at: string
   updated_at: string
   // Phone only: never sent to the Sheet.
@@ -90,13 +95,59 @@ export interface ParsedDraft {
   warnings: string[]
 }
 
-export interface Capture {
+interface Synced {
+  sync_status: 'pending' | 'synced' // phone only
+  deleted: boolean // phone only
+}
+
+export interface Income extends Synced {
   id: string
-  kind: 'photo' | 'file' | 'voice'
-  blob: Blob
-  mime: string
+  date: string
+  amount: number
+  currency: Currency
+  fx_rate: number
+  amount_iqd: number
+  note: string
   created_at: string
-  status: 'queued' | 'parsing' | 'ready' | 'failed'
-  draft: ParsedDraft | null
-  error: string | null
+  updated_at: string
+}
+
+export interface SavingsPlace extends Synced {
+  id: string
+  name: string
+  currency: Currency
+  goal: number | null
+  archived: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface Move extends Synced {
+  id: string
+  date: string
+  type: MoveType
+  savings_id: string | null
+  amount: number
+  currency: Currency
+  fx_rate: number
+  amount_iqd: number
+  note: string
+  created_at: string
+  updated_at: string
+}
+
+export interface Recurring extends Synced {
+  id: string
+  name: string
+  category: Category
+  amount: number
+  varies: boolean
+  currency: Currency
+  every_months: EveryMonths
+  due_day: number
+  next_due: string
+  pay_from: string
+  active: boolean
+  created_at: string
+  updated_at: string
 }

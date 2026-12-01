@@ -67,6 +67,7 @@ Every command below works in PowerShell on Windows as well as on macOS or Linux.
 
 ## Upgrading from the version with Gemini
 
+0. **Before updating the app**, open the current app's Add screen and save or discard everything under **Ready**, **Waiting** and **Failed**. The update removes the old capture queue, so anything still there is lost.
 1. Push and redeploy the Apps Script (next section), then run `setup` once as in step 5 above and approve the new permissions. Until you do, the web app rejects requests.
 2. In **Project Settings → Script Properties**, delete `GEMINI_API_KEY` and `GEMINI_MODEL`. Nothing uses them any more.
 3. To see the reminders in the iPhone's built-in Calendar app, open <https://calendar.google.com/calendar/syncselect>, tick **Money**, and save.

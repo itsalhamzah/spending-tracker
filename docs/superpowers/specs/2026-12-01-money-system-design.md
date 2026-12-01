@@ -44,7 +44,7 @@ He wants entry to be **simple and instant**, done on the phone, with **no API ke
 
 - Everything in the original spec's constraints still applies: free to run, GitHub Pages, Apps Script running as the user, iPhone home-screen web app first, works offline, IQD amounts are whole numbers, no secrets in the repo, the phone's IndexedDB is the working copy and the Sheet is the cloud copy.
 - The app cannot run while closed on iOS, so reminders must live outside it.
-- Reminders reach the iPhone only if the Google account's calendar is visible there (iOS Calendar with the Google account added, or the Google Calendar app with notifications on).
+- Reminders reach the iPhone only if the Google account's calendar is visible there. Alhamzah confirmed his iPhone already shows his Google calendar, and chose Calendar reminders only (no email backup).
 - Apps Script will ask once for a new permission (Calendar) after the change.
 - USD stays possible but is out of the way: every currency picker defaults to IQD.
 

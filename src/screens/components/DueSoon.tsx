@@ -1,12 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState } from 'react'
 import { listRecords } from '../../db/records'
-import { localDate } from '../../domain/dates'
+import { localDate, shortDate } from '../../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../../domain/money'
 import type { Recurring } from '../../domain/types'
 import { useSettings } from '../../hooks/useSettings'
 import { payRecurring, skipRecurring } from '../../money/payments'
-import { dueLabel, dueSoon } from '../../money/schedule'
+import { dueLabel, dueSoon, nextDueAfter } from '../../money/schedule'
 import { pushPending } from '../../sync/sync'
 import { Field, inputClass, primaryButton, secondaryButton, SectionTitle, smallButton } from './ui'
 
@@ -16,6 +16,7 @@ export function DueSoon({ onMessage }: { onMessage: (text: string) => void }) {
   const { usdToIqd } = useSettings()
   const recurring = useLiveQuery(() => listRecords('recurring'), [])
   const [asking, setAsking] = useState<Recurring | null>(null)
+  const [skipping, setSkipping] = useState<Recurring | null>(null)
   const inFlight = useRef(new Set<string>())
   const [busyIds, setBusyIds] = useState<string[]>([])
   if (!recurring) return null
@@ -74,14 +75,34 @@ export function DueSoon({ onMessage }: { onMessage: (text: string) => void }) {
               <span className="shrink-0 tabular-nums">{r.varies ? '~' : ''}{formatAmount(r.amount, r.currency)}</span>
             </div>
             <div className="mt-2 flex justify-end gap-2">
-              <button type="button" className={smallButton} aria-label={`Skip ${r.name}`} disabled={busyIds.includes(r.id)} onClick={() => void skip(r)}>Skip</button>
+              <button type="button" className={smallButton} aria-label={`Skip ${r.name}`} disabled={busyIds.includes(r.id)} onClick={() => setSkipping(r)}>Skip</button>
               <button type="button" className={`${smallButton} border-accent text-accent`} disabled={busyIds.includes(r.id)} onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
             </div>
           </li>
         ))}
       </ul>
+      {skipping && (
+        <SkipDialog payment={skipping} today={localDate()} onClose={() => setSkipping(null)}
+          onSkip={() => { const r = skipping; setSkipping(null); void skip(r) }} />
+      )}
       {asking && <AmountDialog payment={asking} onClose={() => setAsking(null)} onPay={(amount) => pay(asking, amount)} />}
     </section>
+  )
+}
+
+/** Skipping moves the due date and the Calendar event a whole period, so it asks first. */
+function SkipDialog({ payment, today, onClose, onSkip }: { payment: Recurring; today: string; onClose: () => void; onSkip: () => void }) {
+  const next = nextDueAfter(payment)
+  return (
+    <div role="alertdialog" aria-modal="true" aria-label={`Skip ${payment.name}`} className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
+      <div className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-4">
+        <p>{next ? `Skip ${payment.name} this time? Next due ${shortDate(next, today)}.` : `Skip ${payment.name} this time? It is a one-time payment, so it will end.`}</p>
+        <div className="flex gap-3">
+          <button type="button" className={`${primaryButton} flex-1`} onClick={onSkip}>Skip</button>
+          <button type="button" className={secondaryButton} onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
   )
 }
 

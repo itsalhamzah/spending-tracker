@@ -310,3 +310,25 @@ test('installSyncTriggers syncs on start, when back online and when visible agai
   await new Promise((r) => setTimeout(r, 50))
   expect(calls.filter((c) => c.action === 'pull')).toHaveLength(3)
 })
+
+test('pull recomputes amount_iqd for income and moves from the Sheet amount', async () => {
+  const stale = { date: '2026-11-01', currency: 'USD', fx_rate: 1500, amount: 10, amount_iqd: 5, note: '', created_at: '2026-11-01T00:00:00.000Z', updated_at: '2026-11-02T00:00:00.000Z' }
+  handler = () => ok({
+    receipts: [], items: [], budgets: [], savings: [], recurring: [], skipped: 0,
+    income: [{ ...stale, id: 'I1' }],
+    moves: [{ ...stale, id: 'M1', type: 'to_savings', savings_id: 'S1' }],
+  })
+  await pullAll()
+  expect((await db.income.get('I1'))!.amount_iqd).toBe(15000)
+  expect((await db.moves.get('M1'))!.amount_iqd).toBe(15000)
+})
+
+test('pull recomputes a receipt items_total from its pulled items', async () => {
+  const rec = { id: 'R1', date: '2026-11-29', store: 'S', currency: 'IQD', fx_rate: 1, payment_method: 'cash', items_total: 999, receipt_total: null,
+    source: 'manual', receipt_image: null, note: '', created_at: '2026-11-29T10:00:00.000Z', updated_at: '2026-11-29T11:00:00.000Z' }
+  const item = (id: string, line_total: number) => ({ id, receipt_id: 'R1', date: 'x', store: 'x', category: 'Food', item: id, original_text: null,
+    quantity: 1, unit: 'pc', unit_price: line_total, line_total, currency: 'IQD', amount_iqd: 0, payment_method: 'cash', receipt_image: null, updated_at: '2026-11-29T11:00:00.000Z' })
+  handler = () => ok({ receipts: [rec], items: [item('a', 1000), item('b', 2500)], budgets: [], income: [], savings: [], moves: [], recurring: [], skipped: 0 })
+  await pullAll()
+  expect((await db.receipts.get('R1'))!.items_total).toBe(3500)
+})

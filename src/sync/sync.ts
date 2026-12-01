@@ -4,6 +4,7 @@ import { db } from '../db/db'
 import type { RecordOf, RecordTable } from '../db/records'
 import { toIqd } from '../domain/money'
 import type { Budget, Item, Receipt } from '../domain/types'
+import { itemsTotal } from '../domain/validate'
 import { saveSettings } from '../settings'
 
 // What the Sheet stores: the phone's records without their phone-only fields (spec §7.3).
@@ -257,12 +258,19 @@ async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[
   const pendingIds = new Set(local.filter((r) => r.sync_status === 'pending').map((r) => r.id))
   const serverIds = new Set(server.map((r) => r.id))
   await t.bulkDelete(local.filter((r) => r.sync_status === 'synced' && !serverIds.has(r.id)).map((r) => r.id))
-  await t.bulkPut(server.filter((r) => !pendingIds.has(r.id)).map((r) => ({ ...r, sync_status: 'synced' as const, deleted: false }) as AnyRecord))
+  // Money in and moves: amount_iqd is recalculated from the amount the Sheet holds (the owner may have edited it).
+  const fresh = (r: SheetRecord<RecordTable>) => {
+    if (table !== 'income' && table !== 'moves') return r
+    const m = r as unknown as SheetRecord<'income'>
+    return { ...r, amount_iqd: toIqd(m.amount, m.currency, m.fx_rate) }
+  }
+  await t.bulkPut(server.filter((r) => !pendingIds.has(r.id)).map((r) => ({ ...fresh(r), sync_status: 'synced' as const, deleted: false }) as AnyRecord))
 }
 
 /**
  * Copies the Sheet over the phone's synced records (spec §7.6): pending records stay, synced records the
- * Sheet no longer has are removed, and amount_iqd is recalculated. Runs in one transaction.
+ * Sheet no longer has are removed, and amount_iqd (items, income, moves) and each receipt's items_total are
+ * recalculated from what the Sheet holds. Runs in one transaction.
  */
 export async function pullAll(): Promise<{ skipped: number }> {
   const data = await callApi<PullData>('pull')
@@ -278,7 +286,11 @@ export async function pullAll(): Promise<{ skipped: number }> {
     const pendingIds = new Set(local.filter((r) => r.sync_status === 'pending').map((r) => r.id))
     const serverIds = new Set(data.receipts.map((r) => r.id))
     const gone = local.filter((r) => r.sync_status === 'synced' && !serverIds.has(r.id)).map((r) => r.id)
-    const incoming = data.receipts.filter((r) => !pendingIds.has(r.id)).map(receiptFromRecord)
+    const incoming = data.receipts.filter((r) => !pendingIds.has(r.id)).map((r) => {
+      const receipt = receiptFromRecord(r)
+      // The Sheet's items_total may be stale after an Items edit: balances use the total of the pulled items.
+      return { ...receipt, items_total: itemsTotal(itemsByReceipt.get(r.id) ?? [], r.currency) }
+    })
 
     await db.items.where('receipt_id').anyOf([...gone, ...incoming.map((r) => r.id)]).delete()
     await db.receipts.bulkDelete(gone)

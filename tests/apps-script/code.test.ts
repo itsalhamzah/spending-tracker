@@ -76,3 +76,12 @@ test('record actions only accept the record tabs', () => {
   expect(C.handleRequest(body({ token: 'secret', action: 'deleteRecords', data: { tab: 'Moves', ids: ['a'] } }), d)).toEqual({ ok: true, data: { deleted: 2 } })
   expect(C.handleRequest(body({ token: 'secret', action: 'deleteRecords', data: { tab: 'Moves', ids: 'a' } }), d)).toMatchObject({ code: 'BAD_REQUEST' })
 })
+
+test('a Recurring save still returns its count when the reminder sync fails', () => {
+  const R = createRequire(import.meta.url)('../../apps-script/Reminders.js')
+  const action = C.recordAction('save', (_tab: string, list: unknown[]) => {
+    R.withoutBlocking(() => { throw new Error('Calendar permission needed') })
+    return list.length
+  })
+  expect(action.run({ tab: 'Recurring', records: [{ id: 'r1' }] })).toEqual({ saved: 1 })
+})

@@ -79,14 +79,20 @@ function recordAction(kind, run) {
   }
 }
 
+/** After a Recurring write, keep the Money calendar in step. The count is returned even if the calendar fails. */
+function afterRecurringChange_(tab, count) {
+  if (tab === 'Recurring') withoutBlocking(syncReminders_)
+  return count
+}
+
 function apiActions_() {
   return {
     ping: { lock: false, run: ping_ },
     upsertReceipts: { lock: true, run: function (d) { return { saved: list_(d.receipts, 'receipts').map(function (b) { return upsertReceiptBundle(b) }) } } },
     deleteReceipts: { lock: true, run: function (d) { return { deleted: deleteReceiptsById(list_(d.ids, 'ids')) } } },
     saveBudgets: { lock: true, run: function (d) { return { saved: upsertBudgets(list_(d.budgets, 'budgets')) } } },
-    saveRecords: recordAction('save', upsertRecords),
-    deleteRecords: recordAction('delete', deleteRecordsById),
+    saveRecords: recordAction('save', function (tab, records) { return afterRecurringChange_(tab, upsertRecords(tab, records)) }),
+    deleteRecords: recordAction('delete', function (tab, ids) { return afterRecurringChange_(tab, deleteRecordsById(tab, ids)) }),
     // Reads take the lock too, so a pull never sees a receipt whose items are halfway through being replaced.
     pull: { lock: true, run: function () { return readAll() } },
   }
@@ -125,6 +131,7 @@ function setup() {
     // Later runs bring an existing Sheet up to date: missing tabs and new columns are added.
     Object.keys(HEADERS).forEach(function (tab) { sheet_(tab) })
     Logger.log('Up to date. Sheet: ' + SpreadsheetApp.openById(props.getProperty('SHEET_ID')).getUrl())
+    reminderSetupLogged_()
     return
   }
 
@@ -144,6 +151,12 @@ function setup() {
   props.setProperties({ SHEET_ID: ss.getId(), RECEIPTS_FOLDER_ID: folder.getId() })
   Logger.log('Sheet: ' + ss.getUrl())
   Logger.log('Receipts folder: ' + folder.getUrl())
+  reminderSetupLogged_()
+}
+
+function reminderSetupLogged_() {
+  const result = withoutBlocking(setupReminders_)
+  if (!result.ok) Logger.log('Reminders not set up (' + result.message + '). Run setup() again after allowing Calendar access.')
 }
 
 if (typeof module !== 'undefined') module.exports = { handleRequest, badRequest, recordAction }

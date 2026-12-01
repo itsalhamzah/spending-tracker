@@ -49,7 +49,8 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
 
   const save = () => run(() => saveRecord('recurring', {
     id: existing?.id, name: name.trim(), category, amount: amount!, varies, currency, every_months: every,
-    due_day: Number(nextDue.slice(8, 10)), next_due: nextDue, pay_from: payFrom, active: existing?.active ?? true,
+    // The due day is kept unless the date was changed here (a "31st" payment due 28 Feb is still a 31st payment).
+    due_day: existing && nextDue === existing.next_due ? existing.due_day : Number(nextDue.slice(8, 10)), next_due: nextDue, pay_from: payFrom, active: existing?.active ?? true,
   }))
 
   return (

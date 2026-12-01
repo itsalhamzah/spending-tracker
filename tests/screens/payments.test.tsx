@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
@@ -85,4 +85,25 @@ test('editing: pay from a savings place, skip, end, delete with confirmation', a
   await userEvent.click(screen.getByRole('button', { name: 'Delete payment' }))
   await waitFor(async () => expect((await db.recurring.get(r.id))!.deleted).toBe(true))
   expect(pushPending).toHaveBeenCalled()
+})
+
+test('editing only the name keeps the original due day', async () => {
+  const r = await saveRecord('recurring', { name: 'Rent', category: 'Bills', amount: 100000, varies: false, currency: 'IQD', every_months: 1, due_day: 31, next_due: '2027-02-28', pay_from: 'everyday', active: true })
+  renderAt('/payments')
+  await userEvent.click(await screen.findByRole('button', { name: /Rent/ }))
+  const name = screen.getByLabelText('Name')
+  await userEvent.clear(name)
+  await userEvent.type(name, 'Flat rent')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(async () => expect((await db.recurring.get(r.id))!.name).toBe('Flat rent'))
+  expect(await db.recurring.get(r.id)).toMatchObject({ due_day: 31, next_due: '2027-02-28' })
+})
+
+test('changing the next due date sets the due day from it', async () => {
+  const r = await saveRecord('recurring', { name: 'Rent', category: 'Bills', amount: 100000, varies: false, currency: 'IQD', every_months: 1, due_day: 31, next_due: '2027-02-28', pay_from: 'everyday', active: true })
+  renderAt('/payments')
+  await userEvent.click(await screen.findByRole('button', { name: /Rent/ }))
+  fireEvent.change(screen.getByLabelText('Next due'), { target: { value: '2027-03-10' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(async () => expect((await db.recurring.get(r.id))!.due_day).toBe(10))
 })

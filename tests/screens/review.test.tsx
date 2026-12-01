@@ -5,10 +5,12 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { getReceipt, saveReceipt } from '../../src/db/repo'
 import { completeDraft } from '../../src/domain/validate'
+import { compressImage } from '../../src/capture/image'
 import { saveSettings } from '../../src/settings'
 import { pushPending } from '../../src/sync/sync'
 import { renderAt, sampleDraft } from './helpers'
 
+vi.mock('../../src/capture/image', () => ({ compressImage: vi.fn(async () => new Blob(['small'], { type: 'image/jpeg' })) }))
 vi.mock('../../src/sync/sync', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   pushPending: vi.fn(async () => ({ pushed: 0, failed: 0 })),
@@ -19,6 +21,9 @@ beforeEach(async () => {
   await db.open()
   localStorage.clear()
   vi.mocked(pushPending).mockClear()
+  vi.mocked(compressImage).mockClear()
+  URL.createObjectURL = vi.fn(() => 'blob:test')
+  URL.revokeObjectURL = vi.fn()
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -96,3 +101,83 @@ test('editing a USD receipt keeps the rate it was saved with', async () => {
   expect((await getReceipt(original.id))!.items[0].amount_iqd).toBe(13000)
 })
 
+
+test('a draft from the quick box fills the form and saves with its source', async () => {
+  renderAt('/review', { draft: completeDraft(sampleDraft(), { today: '2026-11-30', currency: 'IQD', payment_method: 'cash' }), source: 'text' })
+  expect(await screen.findByDisplayValue('Corner Shop')).toBeInTheDocument()
+  expect(screen.getByLabelText('Item 1 name')).toHaveValue('Tomato')
+  expect(screen.getByLabelText('Item 2 line total')).toHaveValue('1,500')
+  await userEvent.click(saveButton())
+  await screen.findByRole('heading', { name: 'Home' })
+  expect((await db.receipts.toArray())[0].source).toBe('text')
+})
+
+test('items that do not match the receipt total show a warning', async () => {
+  renderAt('/review', { draft: sampleDraft({ receipt_total: 5000 }), source: 'text' })
+  expect(await screen.findByText(/Items add up to .* but the receipt says/)).toBeInTheDocument()
+})
+
+test('items that match the receipt total show a tick', async () => {
+  renderAt('/review', { draft: sampleDraft({ receipt_total: 3500 }), source: 'text' })
+  expect(await screen.findByText(/Items .* · Receipt .* ✓/)).toBeInTheDocument()
+  expect(screen.queryByText(/Items add up to/)).toBeNull()
+})
+
+test('Save is disabled when an item name is empty', async () => {
+  renderAt('/review', { draft: sampleDraft(), source: 'text' })
+  const name = await screen.findByLabelText('Item 1 name')
+  expect(saveButton()).toBeEnabled()
+  await userEvent.clear(name)
+  expect(saveButton()).toBeDisabled()
+})
+
+test('a USD draft with no rate cannot be saved', async () => {
+  renderAt('/review', { draft: sampleDraft({ currency: 'USD', receipt_total: null }), source: 'text' })
+  expect(await screen.findByText('Set the USD → IQD rate in Settings first')).toBeInTheDocument()
+  expect(saveButton()).toBeDisabled()
+})
+
+test('Review keeps an attached photo with the receipt', async () => {
+  renderAt('/review', { draft: sampleDraft(), source: 'text' })
+  const input = await screen.findByLabelText('Attach photo or PDF')
+  expect(input).toHaveAttribute('accept', 'image/*,application/pdf')
+  await userEvent.upload(input, new File(['raw'], 'r.png', { type: 'image/png' }))
+  expect(compressImage).toHaveBeenCalled()
+  expect(await screen.findByRole('button', { name: 'Show the receipt full size' })).toBeInTheDocument()
+  await userEvent.click(saveButton())
+  await screen.findByRole('heading', { name: 'Home' })
+  const [receipt] = await db.receipts.toArray()
+  expect(receipt.local_image?.type).toBe('image/jpeg')
+})
+
+test('a PDF is kept as it is, and a big one is refused', async () => {
+  renderAt('/review', { draft: sampleDraft(), source: 'text' })
+  const input = await screen.findByLabelText('Attach photo or PDF')
+  const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.pdf', { type: 'application/pdf' })
+  await userEvent.upload(input, big)
+  expect(await screen.findByRole('alert')).toHaveTextContent('PDF is larger than 10 MB')
+  await userEvent.upload(input, new File(['%PDF'], 'ok.pdf', { type: 'application/pdf' }))
+  expect(await screen.findByRole('link', { name: 'Open PDF' })).toBeInTheDocument()
+  expect(screen.queryByText('PDF is larger than 10 MB')).toBeNull()
+  await userEvent.click(saveButton())
+  await screen.findByRole('heading', { name: 'Home' })
+  expect((await db.receipts.toArray())[0].local_image?.type).toBe('application/pdf')
+  expect(compressImage).not.toHaveBeenCalled()
+})
+
+test("an image that cannot be read shows a message", async () => {
+  vi.mocked(compressImage).mockRejectedValueOnce(new Error('boom'))
+  renderAt('/review', { draft: sampleDraft(), source: 'text' })
+  await userEvent.upload(await screen.findByLabelText('Attach photo or PDF'), new File(['raw'], 'r.png', { type: 'image/png' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't read that image")
+})
+
+test('attaching to an edited receipt replaces its image', async () => {
+  const defaults = { today: '2026-11-30', currency: 'IQD', payment_method: 'cash' } as const
+  const original = await saveReceipt(completeDraft(sampleDraft(), defaults), { source: 'photo', fx_rate: 1, local_image: new Blob(['old'], { type: 'image/jpeg' }) })
+  renderAt(`/review?receipt=${original.id}`)
+  await userEvent.upload(await screen.findByLabelText('Attach photo or PDF'), new File(['raw'], 'r.png', { type: 'image/png' }))
+  await screen.findByRole('button', { name: 'Show the receipt full size' })
+  await userEvent.click(saveButton())
+  await waitFor(async () => expect((await db.receipts.get(original.id))!.local_image?.size).toBe(5))
+})

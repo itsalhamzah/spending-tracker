@@ -1,13 +1,14 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { AlertTriangle, CircleX, FileText, Image as ImageIcon, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, CircleX, FileText, Image as ImageIcon, Paperclip, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { compressImage } from '../capture/image'
 import { deleteReceipt, getReceipt, knownItemNames, knownStores, saveReceipt } from '../db/repo'
 import { localDate } from '../domain/dates'
 import { formatAmount, formatForInput, parseAmount, parseQuantity } from '../domain/money'
 import {
   CURRENCIES, type Currency, type Item, type ParsedDraft, PAYMENT_METHOD_LABELS, PAYMENT_METHODS,
-  type PaymentMethod, type Receipt,
+  type PaymentMethod, type Receipt, type Source as ReceiptSource,
 } from '../domain/types'
 import { completeDraft, draftErrors, draftWarnings, itemsTotal, totalsMatch } from '../domain/validate'
 import { useObjectUrl } from '../hooks/useObjectUrl'
@@ -49,6 +50,19 @@ function formFromReceipt(r: Receipt, items: Item[]): Form {
   }
 }
 
+function formFromDraft(d: ParsedDraft, today: string, settings: Settings): Form {
+  const currency = d.currency ?? settings.defaultCurrency
+  return {
+    store: d.store ?? '', date: d.date ?? today, currency, payment_method: d.payment_method ?? settings.defaultPayment,
+    receipt_total: d.receipt_total, warnings: d.warnings,
+    items: d.items.map((i) => ({
+      key: newKey(), item: i.item, original_text: i.original_text, quantity: i.quantity == null ? '1' : String(i.quantity), unit: i.unit,
+      unit_price: i.unit_price == null ? '' : formatForInput(i.unit_price, currency),
+      line_total: i.line_total == null ? '' : formatForInput(i.line_total, currency), category: i.category,
+    })),
+  }
+}
+
 function toDraft(f: Form): ParsedDraft {
   return {
     store: f.store.trim() || null,
@@ -67,12 +81,16 @@ function toDraft(f: Form): ParsedDraft {
 export function ReviewScreen() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const startState = location.state as { draft?: ParsedDraft; source?: ReceiptSource } | null
   const receiptId = params.get('receipt')
   const settings = useMemo(() => loadSettings(), [])
   const [source, setSource] = useState<Source | 'missing' | null>(null)
   const [form, setForm] = useState<Form | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [attached, setAttached] = useState<Blob | null>(null)
+  const [attachError, setAttachError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const itemNames = useLiveQuery(() => knownItemNames(), [], [])
   const stores = useLiveQuery(() => knownStores(), [], [])
@@ -89,7 +107,7 @@ export function ReviewScreen() {
         if (found) nextForm = formFromReceipt(found.receipt, found.items)
       } else {
         next = {}
-        nextForm = emptyForm(settings, today)
+        nextForm = startState?.draft && startState.draft.items.length > 0 ? formFromDraft(startState.draft, today, settings) : emptyForm(settings, today)
       }
       if (!cancelled) {
         setSource(next)
@@ -99,6 +117,8 @@ export function ReviewScreen() {
     return () => {
       cancelled = true
     }
+  // startState is the navigation state at arrival; it must not restart the form if the router re-renders
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [receiptId, settings])
 
   if (source === 'missing')
@@ -131,16 +151,30 @@ export function ReviewScreen() {
     try {
       await saveReceipt(completed, {
         id: existing?.id,
-        source: existing?.source ?? 'manual',
+        source: existing?.source ?? startState?.source ?? 'manual',
         fx_rate: currency === 'USD' ? usdRate! : 1,
         note: existing?.note,
-        local_image: existing ? undefined : null,
+        local_image: attached ?? (existing ? undefined : null),
       })
       pushPending().catch(() => {})
       navigate('/', { state: { toast: 'Saved' } })
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
       setSaving(false)
+    }
+  }
+
+  async function attach(file: File | undefined) {
+    if (!file) return
+    setAttachError(null)
+    if (file.type === 'application/pdf') {
+      if (file.size > 10 * 1024 * 1024) return setAttachError('PDF is larger than 10 MB')
+      return setAttached(file)
+    }
+    try {
+      setAttached(await compressImage(file))
+    } catch {
+      setAttachError("Couldn't read that image")
     }
   }
 
@@ -157,7 +191,13 @@ export function ReviewScreen() {
 
   return (
     <Screen title={existing ? 'Edit receipt' : 'Review'}>
-      <Attachment receipt={existing} />
+      <Attachment receipt={existing} attached={attached} />
+      <label className={`${smallButton} mb-4 cursor-pointer`}>
+        <Paperclip size={16} aria-hidden="true" /> Attach photo or PDF
+        <input type="file" accept="image/*,application/pdf" className="sr-only" aria-label="Attach photo or PDF"
+          onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = '' }} />
+      </label>
+      {attachError && <p role="alert" className="mb-3 text-sm text-red-300">{attachError}</p>}
 
       <div className="space-y-3">
         <Field label="Store">
@@ -251,14 +291,14 @@ export function ReviewScreen() {
 }
 
 /** The receipt image or PDF being reviewed. Tapping an image opens it full size. */
-function Attachment({ receipt }: { receipt?: Receipt }) {
-  const blob = receipt?.local_image ?? null
+function Attachment({ receipt, attached }: { receipt?: Receipt; attached: Blob | null }) {
+  const blob = attached ?? receipt?.local_image ?? null
   const mime = blob?.type ?? ''
   const url = useObjectUrl(blob)
   const [open, setOpen] = useState(false)
 
   if (!url) {
-    if (receipt?.receipt_image)
+    if (!attached && receipt?.receipt_image)
       return (
         <a href={receipt.receipt_image} target="_blank" rel="noreferrer" className={`${smallButton} mb-4`}>
           <ImageIcon size={16} aria-hidden="true" /> Receipt image

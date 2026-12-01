@@ -3,9 +3,10 @@ import { MemoryRouter } from 'react-router-dom'
 import { AppRoutes } from '../../src/App'
 import type { ParsedDraft } from '../../src/domain/types'
 
-export function renderAt(path: string) {
+export function renderAt(path: string, state?: unknown) {
+  const [pathname, search = ''] = path.split('?')
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[{ pathname, search: search ? `?${search}` : '', state }]}>
       <AppRoutes />
     </MemoryRouter>,
   )

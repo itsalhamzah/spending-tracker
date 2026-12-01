@@ -1,4 +1,4 @@
-import { Keyboard, Settings, WifiOff } from 'lucide-react'
+import { Settings, WifiOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useBalances } from '../hooks/useBalances'
@@ -7,10 +7,8 @@ import { usePendingCount } from '../hooks/usePendingCount'
 import { BalanceHeader } from './components/BalanceHeader'
 import { BudgetBanner } from './components/BudgetBanner'
 import { DueSoon } from './components/DueSoon'
+import { QuickEntry } from './components/QuickEntry'
 import { Screen } from './components/Screen'
-import { cardClass } from './components/ui'
-
-const bigButton = `${cardClass} mt-6 flex flex-col items-center justify-center gap-2 py-5 text-sm font-medium active:bg-line`
 
 export function HomeScreen() {
   const location = useLocation()
@@ -48,10 +46,7 @@ export function HomeScreen() {
       {balances && <BalanceHeader balances={balances} />}
       <DueSoon onMessage={setToast} />
 
-      <Link to="/review" className={bigButton}>
-        <Keyboard size={26} className="text-accent" aria-hidden="true" />
-        Type it
-      </Link>
+      <QuickEntry onMessage={setToast} />
 
       {toast && (
         <div role="status" className="toast fixed inset-x-0 z-40 mx-auto w-fit rounded-full bg-text px-4 py-2 text-sm font-semibold text-bg shadow-lg">

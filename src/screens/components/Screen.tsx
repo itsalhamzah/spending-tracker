@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react'
 
-export function Screen({ title, children }: { title: string; children?: ReactNode }) {
+export function Screen({ title, action, children }: { title: string; action?: ReactNode; children?: ReactNode }) {
   return (
     <section>
-      <h1 className="mb-4 text-2xl font-semibold tracking-tight">{title}</h1>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {action}
+      </div>
       {children}
     </section>
   )

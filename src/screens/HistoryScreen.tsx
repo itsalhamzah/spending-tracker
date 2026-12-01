@@ -33,7 +33,7 @@ export function HistoryScreen() {
     return (
       <Screen title="History">
         <p className="text-muted">No receipts yet.</p>
-        <Link to="/add" className={`${secondaryButton} mt-4`}>Add spending</Link>
+        <Link to="/review" className={`${secondaryButton} mt-4`}>Add spending</Link>
       </Screen>
     )
 

@@ -38,7 +38,7 @@ test('manual entry starts with one empty row and today', async () => {
   await userEvent.type(screen.getByLabelText('Item 1 line total'), '3,000')
   await userEvent.click(saveButton())
 
-  await screen.findByRole('heading', { name: 'Add spending' })
+  await screen.findByRole('heading', { name: 'Home' })
   const [receipt] = await db.receipts.toArray()
   expect(receipt).toMatchObject({ date: '2026-11-30', source: 'manual', currency: 'IQD', payment_method: 'cash', local_image: null })
   expect((await getReceipt(receipt.id))!.items).toEqual([expect.objectContaining({ item: 'Bread', quantity: 1, unit: 'pc', line_total: 3000, category: 'Other' })])
@@ -53,7 +53,7 @@ test('quantities keep their decimals and amounts are tidied when the field loses
   await userEvent.tab()
   expect(screen.getByLabelText('Item 1 unit price')).toHaveValue('3,000')
   await userEvent.click(saveButton())
-  await screen.findByRole('heading', { name: 'Add spending' })
+  await screen.findByRole('heading', { name: 'Home' })
   const [receipt] = await db.receipts.toArray()
   expect((await getReceipt(receipt.id))!.items[0]).toMatchObject({ quantity: 0.5, unit_price: 3000, line_total: 1500 })
 })

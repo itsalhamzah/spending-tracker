@@ -34,7 +34,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test('Add screen shows the banner', async () => {
+test('Home shows the budget banner', async () => {
   await setBudget('Groceries', 100_000)
   await setBudget('Café', 5_000)
   await setBudget('Food', 50_000)
@@ -42,7 +42,7 @@ test('Add screen shows the banner', async () => {
   await spend('Café', 5_600)
   await spend('Food', 1_000)
   await spend('Groceries', 90_000, '2026-10-15')
-  renderAt('/add')
+  renderAt('/')
   expect(await screen.findByText('Groceries: 85% of budget used')).toBeInTheDocument()
   expect(screen.getByText('Café: over budget (112%)')).toBeInTheDocument()
   expect(screen.queryByText(/Food:/)).toBeNull()

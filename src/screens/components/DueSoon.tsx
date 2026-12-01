@@ -1,0 +1,97 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useState } from 'react'
+import { listRecords } from '../../db/records'
+import { localDate } from '../../domain/dates'
+import { formatAmount, formatForInput, parseAmount } from '../../domain/money'
+import type { Recurring } from '../../domain/types'
+import { useSettings } from '../../hooks/useSettings'
+import { payRecurring, skipRecurring } from '../../money/payments'
+import { dueLabel, dueSoon } from '../../money/schedule'
+import { pushPending } from '../../sync/sync'
+import { Field, inputClass, primaryButton, secondaryButton, SectionTitle, smallButton } from './ui'
+
+const RATE_MESSAGE = 'Set the USD → IQD rate in Settings first'
+
+export function DueSoon({ onMessage }: { onMessage: (text: string) => void }) {
+  const { usdToIqd } = useSettings()
+  const recurring = useLiveQuery(() => listRecords('recurring'), [])
+  const [asking, setAsking] = useState<Recurring | null>(null)
+  if (!recurring) return null
+  const rows = dueSoon(recurring, localDate())
+  if (!rows.length) return null
+
+  async function pay(r: Recurring, amount: number): Promise<boolean> {
+    if (r.currency === 'USD' && !(usdToIqd !== null && usdToIqd > 0)) {
+      onMessage(RATE_MESSAGE)
+      return false
+    }
+    await payRecurring(r.id, { amount, date: localDate(), fxRate: r.currency === 'USD' ? usdToIqd! : 1 })
+    pushPending().catch(() => {})
+    onMessage('Paid')
+    return true
+  }
+
+  async function skip(r: Recurring) {
+    await skipRecurring(r.id)
+    pushPending().catch(() => {})
+    onMessage('Skipped')
+  }
+
+  return (
+    <section aria-label="Due soon">
+      <SectionTitle>Due soon</SectionTitle>
+      <ul className="space-y-2">
+        {rows.map(({ recurring: r, days }) => (
+          <li key={r.id} className="rounded-2xl border border-line bg-surface p-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{r.name}</span>
+                <span className={`block text-sm ${days < 0 ? 'text-red-400' : 'text-muted'}`}>{dueLabel(days)}</span>
+              </span>
+              <span className="shrink-0 tabular-nums">{r.varies ? '~' : ''}{formatAmount(r.amount, r.currency)}</span>
+            </div>
+            <div className="mt-2 flex justify-end gap-2">
+              <button type="button" className={smallButton} aria-label={`Skip ${r.name}`} onClick={() => void skip(r)}>Skip</button>
+              <button type="button" className={`${smallButton} border-accent text-accent`} onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {asking && <AmountDialog payment={asking} onClose={() => setAsking(null)} onPay={(amount) => pay(asking, amount)} />}
+    </section>
+  )
+}
+
+function AmountDialog({ payment, onClose, onPay }: { payment: Recurring; onClose: () => void; onPay: (amount: number) => Promise<boolean> }) {
+  const { usdToIqd } = useSettings()
+  const [text, setText] = useState(formatForInput(payment.amount, payment.currency))
+  const [busy, setBusy] = useState(false)
+  const amount = parseAmount(text, payment.currency)
+  const needsRate = payment.currency === 'USD' && !(usdToIqd !== null && usdToIqd > 0)
+  const valid = amount !== null && amount > 0 && !needsRate
+
+  async function save() {
+    setBusy(true)
+    try {
+      if (await onPay(amount!)) onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label={`Pay ${payment.name}`} className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
+      <div className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-4">
+        <h2 className="text-lg font-semibold">{payment.name}</h2>
+        <Field label={`Amount (${payment.currency})`}>
+          <input className={inputClass} inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} />
+        </Field>
+        {needsRate && <p role="alert" className="text-sm text-red-300">{RATE_MESSAGE}</p>}
+        <div className="flex gap-3">
+          <button type="button" className={`${primaryButton} flex-1`} disabled={!valid || busy} onClick={() => void save()}>Pay</button>
+          <button type="button" className={secondaryButton} onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  )
+}

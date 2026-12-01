@@ -1,12 +1,12 @@
-import { ChartPie, CirclePlus, History, Settings, Wallet } from 'lucide-react'
+import { CalendarClock, ChartPie, History, House, PiggyBank } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 
 const TABS = [
-  { to: '/add', label: 'Add', Icon: CirclePlus },
+  { to: '/', label: 'Home', Icon: House },
   { to: '/history', label: 'History', Icon: History },
+  { to: '/payments', label: 'Payments', Icon: CalendarClock },
+  { to: '/savings', label: 'Savings', Icon: PiggyBank },
   { to: '/insights', label: 'Insights', Icon: ChartPie },
-  { to: '/budgets', label: 'Budgets', Icon: Wallet },
-  { to: '/settings', label: 'Settings', Icon: Settings },
 ]
 
 export function TabBar() {
@@ -20,6 +20,7 @@ export function TabBar() {
           <li key={to} className="flex-1">
             <NavLink
               to={to}
+              end={to === '/'}
               className={({ isActive }) =>
                 `flex flex-col items-center gap-1 pt-2 pb-1.5 text-xs font-medium ${
                   isActive ? 'text-accent' : 'text-muted'

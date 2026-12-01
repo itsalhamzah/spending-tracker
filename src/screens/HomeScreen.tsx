@@ -1,18 +1,22 @@
-import { Keyboard, WifiOff } from 'lucide-react'
+import { Keyboard, Settings, WifiOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { useBalances } from '../hooks/useBalances'
 import { useOnline } from '../hooks/useOnline'
 import { usePendingCount } from '../hooks/usePendingCount'
+import { BalanceHeader } from './components/BalanceHeader'
 import { BudgetBanner } from './components/BudgetBanner'
+import { DueSoon } from './components/DueSoon'
 import { Screen } from './components/Screen'
 import { cardClass } from './components/ui'
 
-const bigButton = `${cardClass} flex flex-col items-center justify-center gap-2 py-5 text-sm font-medium active:bg-line`
+const bigButton = `${cardClass} mt-6 flex flex-col items-center justify-center gap-2 py-5 text-sm font-medium active:bg-line`
 
-export function AddScreen() {
+export function HomeScreen() {
   const location = useLocation()
   const online = useOnline()
   const waitingToSync = usePendingCount()
+  const balances = useBalances()
   const [toast, setToast] = useState<string | null>((location.state as { toast?: string } | null)?.toast ?? null)
 
   useEffect(() => {
@@ -21,8 +25,14 @@ export function AddScreen() {
     return () => clearTimeout(t)
   }, [toast])
 
+  const gear = (
+    <Link to="/settings" aria-label="Settings" className="rounded-lg p-2 text-muted active:bg-line">
+      <Settings size={22} aria-hidden="true" />
+    </Link>
+  )
+
   return (
-    <Screen title="Add spending">
+    <Screen title="Home" action={gear}>
       {(!online || waitingToSync > 0) && (
         <div className="-mt-2 mb-4 flex flex-wrap gap-2 text-xs">
           {!online && (
@@ -35,6 +45,8 @@ export function AddScreen() {
       )}
 
       <BudgetBanner />
+      {balances && <BalanceHeader balances={balances} />}
+      <DueSoon onMessage={setToast} />
 
       <Link to="/review" className={bigButton}>
         <Keyboard size={26} className="text-accent" aria-hidden="true" />

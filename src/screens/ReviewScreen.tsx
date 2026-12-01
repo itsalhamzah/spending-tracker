@@ -105,7 +105,7 @@ export function ReviewScreen() {
     return (
       <Screen title="Review">
         <p className="text-muted">This entry isn't here any more.</p>
-        <Link to="/add" className={`${secondaryButton} mt-4`}>Back to Add</Link>
+        <Link to="/" className={`${secondaryButton} mt-4`}>Back to Home</Link>
       </Screen>
     )
   if (!source || !form) return <Screen title="Review" />
@@ -137,7 +137,7 @@ export function ReviewScreen() {
         local_image: existing ? undefined : null,
       })
       pushPending().catch(() => {})
-      navigate('/add', { state: { toast: 'Saved' } })
+      navigate('/', { state: { toast: 'Saved' } })
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
       setSaving(false)
@@ -152,7 +152,7 @@ export function ReviewScreen() {
   }
 
   async function discard() {
-    navigate(existing ? '/history' : '/add')
+    navigate(existing ? '/history' : '/')
   }
 
   return (

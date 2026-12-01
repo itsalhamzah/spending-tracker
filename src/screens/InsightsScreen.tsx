@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
 import { itemsBetween, knownItemNames } from '../db/repo'
@@ -11,7 +12,7 @@ import { CATEGORY_COLORS, CHART, compactNumber } from '../insights/colors'
 import { type PricePoint, priceHistory } from '../insights/prices'
 import { monthlySummary } from '../insights/summary'
 import { Screen } from './components/Screen'
-import { cardClass, Field, inputClass, SectionTitle } from './components/ui'
+import { cardClass, Field, inputClass, SectionTitle, smallButton } from './components/ui'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
 const axisTick = { fill: CHART.tick, fontSize: 11 }
@@ -23,7 +24,7 @@ export function InsightsScreen() {
   const items = useLiveQuery(() => itemsBetween(`${month}-01`, `${month}-31`), [month])
 
   return (
-    <Screen title="Insights">
+    <Screen title="Insights" action={<Link to="/budgets" className={smallButton}>Budgets</Link>}>
       <div className="mb-4 flex items-center justify-between">
         <button type="button" aria-label="Previous month" className="rounded-lg p-2 text-muted active:bg-line" onClick={() => setMonth(addMonths(month, -1))}>
           <ChevronLeft size={22} aria-hidden="true" />

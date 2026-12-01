@@ -149,3 +149,25 @@ test('the total is shown on top', async () => {
   const total = await screen.findByLabelText('Savings total')
   await waitFor(() => expect(within(total).getByText('650,000 IQD')).toBeInTheDocument())
 })
+
+test('the Move panel closes after a successful move so a second tap cannot repeat it', async () => {
+  await place()
+  renderAt('/savings')
+  await userEvent.click(await screen.findByRole('button', { name: 'Move money' }))
+  await userEvent.type(screen.getByLabelText('Amount'), '25,000')
+  await userEvent.click(screen.getByRole('button', { name: 'Move' }))
+  await waitFor(() => expect(screen.queryByLabelText('Amount')).toBeNull())
+  expect(screen.queryByRole('button', { name: 'Move' })).toBeNull()
+  expect(await db.moves.count()).toBe(1)
+})
+
+test('the Update balance panel closes after a successful save', async () => {
+  const p = await place()
+  await update(p.id, 650000)
+  renderAt('/savings')
+  await userEvent.click(await screen.findByRole('button', { name: 'Update balance' }))
+  await userEvent.type(screen.getByLabelText('Actual balance'), '600,000')
+  await userEvent.click(screen.getByRole('button', { name: 'Save balance' }))
+  await waitFor(() => expect(screen.queryByLabelText('Actual balance')).toBeNull())
+  expect(await db.moves.count()).toBe(2)
+})

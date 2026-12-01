@@ -62,17 +62,17 @@ export function SavingsScreen() {
 
   const actions: PlaceActions = {
     busy,
-    updateBalance: (row: SavingsBalance, actual) => void guarded(async () => {
+    updateBalance: (row: SavingsBalance, actual) => guarded(async () => {
       const diff = roundMoney(actual - row.balance, row.place.currency)
       if (diff === 0) return 'No change'
       await recordMove({ type: 'update', place: row.place, amount: diff, note: 'Balance update', usdToIqd, date: today })
       return 'Saved'
     }),
-    move: (row, type, amount) => void guarded(async () => {
+    move: (row, type, amount) => guarded(async () => {
       await recordMove({ type, place: row.place, amount, note: '', usdToIqd, date: today })
       return 'Saved'
     }),
-    archive: (row) => void guarded(async () => {
+    archive: (row) => guarded(async () => {
       if (roundMoney(row.balance, row.place.currency) !== 0) throw new Error('Move the money out first')
       await saveRecord('savings', { ...row.place, archived: true })
       return 'Archived'

@@ -17,9 +17,9 @@ function isShort(row: SavingsBalance, payment: Recurring, usdToIqd: number | nul
 
 export interface PlaceActions {
   busy: boolean
-  updateBalance: (row: SavingsBalance, actual: number) => void
-  move: (row: SavingsBalance, type: MoveType, amount: number) => void
-  archive: (row: SavingsBalance) => void
+  updateBalance: (row: SavingsBalance, actual: number) => Promise<boolean>
+  move: (row: SavingsBalance, type: MoveType, amount: number) => Promise<boolean>
+  archive: (row: SavingsBalance) => Promise<boolean>
 }
 
 export function PlaceCard({ row, payments, usdToIqd, today, actions }: {
@@ -32,6 +32,8 @@ export function PlaceCard({ row, payments, usdToIqd, today, actions }: {
   const amount = parseAmount(text, place.currency)
 
   const open = (p: Panel) => { setPanel(panel === p ? null : p); setText('') }
+  /** After a successful save the panel closes, so a second tap cannot write the same move again. */
+  const submit = async (run: Promise<boolean>) => { if (await run) open(null) }
   const goal = place.goal && place.goal > 0 ? place.goal : null
   const shown = Math.min(Math.max(balance, 0), goal ?? 0)
   const mine = payments.filter((r) => r.pay_from === place.id && r.active && !r.deleted)
@@ -68,18 +70,18 @@ export function PlaceCard({ row, payments, usdToIqd, today, actions }: {
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={smallButton} onClick={() => open('update')}>Update balance</button>
         <button type="button" className={smallButton} onClick={() => open('move')}>Move money</button>
-        {empty && <button type="button" className={smallButton} disabled={actions.busy} onClick={() => actions.archive(row)}>Archive</button>}
+        {empty && <button type="button" className={smallButton} disabled={actions.busy} onClick={() => void actions.archive(row)}>Archive</button>}
       </div>
       {!empty && <p className="mt-2 text-xs text-muted">Move the money out first</p>}
 
       {panel === 'update' && (
-        <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); if (amount !== null && !actions.busy) actions.updateBalance(row, amount) }}>
+        <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); if (amount !== null && !actions.busy) void submit(actions.updateBalance(row, amount)) }}>
           <Field label="Actual balance"><input className={inputClass} inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} /></Field>
           <button type="submit" className={`${primaryButton} w-full`} disabled={amount === null || amount < 0 || actions.busy}>Save balance</button>
         </form>
       )}
       {panel === 'move' && (
-        <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); if (amount !== null && amount > 0 && !actions.busy) actions.move(row, direction, amount) }}>
+        <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); if (amount !== null && amount > 0 && !actions.busy) void submit(actions.move(row, direction, amount)) }}>
           <div role="radiogroup" aria-label="Direction" className="flex gap-1 rounded-xl bg-bg p-1">
             {(['to_savings', 'from_savings'] as const).map((d) => (
               <label key={d} className={`flex-1 cursor-pointer rounded-lg px-3 py-2 text-center text-sm font-medium ${direction === d ? 'bg-accent text-black' : 'text-muted'}`}>

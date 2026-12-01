@@ -159,12 +159,25 @@ function columnFormat(header) {
   return unformatted.indexOf(type) >= 0 ? null : '@'
 }
 
-/** The wanted header names that still need adding after the existing ones. Throws if the existing ones are not a prefix. */
+/** Header cells without the empty ones at the end. */
+function trimHeaders(headers) {
+  let n = headers.length
+  while (n > 0 && String(headers[n - 1]).trim() === '') n--
+  return headers.slice(0, n)
+}
+
+/**
+ * The wanted header names that still need adding after the existing ones. Columns the owner added after the
+ * app's own are left alone. Throws only when an app column is not where it belongs (an owner column is in the way).
+ */
 function missingColumns(existing, wanted, tab) {
-  for (let i = 0; i < existing.length; i++) {
-    if (existing[i] !== wanted[i]) throw new Error('Columns are out of order in ' + tab)
+  const have = trimHeaders(existing)
+  const common = Math.min(have.length, wanted.length)
+  for (let i = 0; i < common; i++) {
+    if (have[i] !== wanted[i])
+      throw new Error('Column ' + (i + 1) + ' of ' + tab + ' should be "' + wanted[i] + '" but is "' + have[i] + '". Move your own columns to the right of the app\'s columns.')
   }
-  return wanted.slice(existing.length)
+  return wanted.slice(have.length)
 }
 
 /* ---------- Apps Script wrappers (not unit-tested) ---------- */
@@ -203,7 +216,7 @@ function sheet_(tab) {
       sheet.deleteColumns(headers.length + 1, sheet.getMaxColumns() - headers.length)
   } else {
     const have = sheet.getLastColumn()
-    const existing = have > 0 ? sheet.getRange(1, 1, 1, have).getValues()[0].map(String) : []
+    const existing = trimHeaders(have > 0 ? sheet.getRange(1, 1, 1, have).getValues()[0].map(String) : [])
     const added = missingColumns(existing, headers, tab)
     if (added.length) {
       if (sheet.getMaxColumns() < headers.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), headers.length - sheet.getMaxColumns())

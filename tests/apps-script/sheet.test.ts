@@ -137,7 +137,21 @@ test('new tabs round-trip and reject bad cells', () => {
 test('missingColumns adds new columns only at the end', () => {
   expect(S.missingColumns(['id', 'date'], ['id', 'date', 'paid_from'])).toEqual(['paid_from'])
   expect(S.missingColumns(['id', 'date', 'paid_from'], ['id', 'date', 'paid_from'])).toEqual([])
-  expect(() => S.missingColumns(['date', 'id'], ['id', 'date'], 'Receipts')).toThrow('Columns are out of order in Receipts')
+  expect(() => S.missingColumns(['date', 'id'], ['id', 'date'], 'Receipts')).toThrow('Receipts')
+})
+
+test('missingColumns leaves the owner\'s extra columns after the app\'s alone', () => {
+  const wanted = S.HEADERS.Receipts
+  expect(S.missingColumns([...wanted, 'my notes'], wanted, 'Receipts')).toEqual([])
+  expect(S.missingColumns([...wanted, 'my notes', ''], wanted, 'Receipts')).toEqual([])
+  expect(S.missingColumns([...wanted, '', ''], wanted, 'Receipts')).toEqual([])
+  expect(S.missingColumns(['id', 'date', '', ''], ['id', 'date', 'paid_from'], 'Receipts')).toEqual(['paid_from'])
+})
+
+test('missingColumns names the expected column when the owner\'s column is in the way', () => {
+  expect(() => S.missingColumns(['id', 'date', 'my notes'], ['id', 'date', 'paid_from'], 'Receipts'))
+    .toThrow(/Receipts.*"paid_from".*right of/)
+  expect(() => S.missingColumns(['id', 'my notes'], ['id', 'date', 'paid_from'], 'Receipts')).toThrow(/"date"/)
 })
 
 test('next_due is formatted as a date, booleans need no format', () => {

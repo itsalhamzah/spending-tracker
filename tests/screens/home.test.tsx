@@ -6,6 +6,7 @@ import { db } from '../../src/db/db'
 import { saveRecord } from '../../src/db/records'
 import { saveReceipt } from '../../src/db/repo'
 import { completeDraft } from '../../src/domain/validate'
+import { payRecurring, skipRecurring } from '../../src/money/payments'
 import { saveSettings } from '../../src/settings'
 import { pushPending } from '../../src/sync/sync'
 import { renderAt, sampleDraft } from './helpers'
@@ -14,6 +15,11 @@ vi.mock('../../src/sync/sync', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   pushPending: vi.fn(async () => ({ pushed: 0, failed: 0 })),
 }))
+
+vi.mock('../../src/money/payments', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/money/payments')>()
+  return { ...actual, payRecurring: vi.fn(actual.payRecurring), skipRecurring: vi.fn(actual.skipRecurring) }
+})
 
 const online = (value: boolean) => Object.defineProperty(navigator, 'onLine', { value, configurable: true })
 
@@ -150,4 +156,37 @@ test('the old Add address opens Home', async () => {
 test('Settings opens from the gear', async () => {
   renderAt('/')
   expect(await screen.findByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
+})
+
+test('a double tap on Paid records one payment and moves one period', async () => {
+  const internet = await seed()
+  renderAt('/')
+  await userEvent.dblClick((await row('Internet')).getByRole('button', { name: 'Paid' }))
+  await waitFor(() => expect(screen.queryByText('Internet')).toBeNull())
+  expect((await db.receipts.toArray()).filter((r) => r.recurring_id === internet.id)).toHaveLength(1)
+  expect((await db.recurring.get(internet.id))!.next_due).toBe('2027-01-03')
+})
+
+test('a double tap on Skip moves one period', async () => {
+  const internet = await seed()
+  renderAt('/')
+  await userEvent.dblClick(await screen.findByRole('button', { name: 'Skip Internet' }))
+  await waitFor(() => expect(screen.queryByText('Internet')).toBeNull())
+  expect((await db.recurring.get(internet.id))!.next_due).toBe('2027-01-03')
+})
+
+test('a failed payment shows the error instead of failing silently', async () => {
+  await seed()
+  vi.mocked(payRecurring).mockRejectedValueOnce(new Error('Payment not found'))
+  renderAt('/')
+  await userEvent.click((await row('Internet')).getByRole('button', { name: 'Paid' }))
+  expect(await screen.findByText('Payment not found', { selector: '[role=status]' })).toBeInTheDocument()
+})
+
+test('a failed skip shows the error instead of failing silently', async () => {
+  await seed()
+  vi.mocked(skipRecurring).mockRejectedValueOnce(new Error('Payment not found'))
+  renderAt('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Skip Internet' }))
+  expect(await screen.findByText('Payment not found', { selector: '[role=status]' })).toBeInTheDocument()
 })

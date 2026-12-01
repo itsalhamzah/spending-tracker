@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { listRecords } from '../../db/records'
 import { localDate } from '../../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../../domain/money'
@@ -16,25 +16,48 @@ export function DueSoon({ onMessage }: { onMessage: (text: string) => void }) {
   const { usdToIqd } = useSettings()
   const recurring = useLiveQuery(() => listRecords('recurring'), [])
   const [asking, setAsking] = useState<Recurring | null>(null)
+  const inFlight = useRef(new Set<string>())
+  const [busyIds, setBusyIds] = useState<string[]>([])
   if (!recurring) return null
   const rows = dueSoon(recurring, localDate())
   if (!rows.length) return null
+
+  /** Runs one write for a payment; a second tap while it runs is ignored, and a failure is reported. */
+  async function guarded(id: string, action: () => Promise<void>): Promise<boolean> {
+    if (inFlight.current.has(id)) return false
+    inFlight.current.add(id)
+    setBusyIds([...inFlight.current])
+    try {
+      await action()
+      return true
+    } catch (e) {
+      onMessage(e instanceof Error ? e.message : 'Something went wrong')
+      return false
+    } finally {
+      inFlight.current.delete(id)
+      setBusyIds([...inFlight.current])
+    }
+  }
 
   async function pay(r: Recurring, amount: number): Promise<boolean> {
     if (r.currency === 'USD' && !(usdToIqd !== null && usdToIqd > 0)) {
       onMessage(RATE_MESSAGE)
       return false
     }
-    await payRecurring(r.id, { amount, date: localDate(), fxRate: r.currency === 'USD' ? usdToIqd! : 1 })
-    pushPending().catch(() => {})
-    onMessage('Paid')
-    return true
+    const ok = await guarded(r.id, async () => {
+      await payRecurring(r.id, { amount, date: localDate(), fxRate: r.currency === 'USD' ? usdToIqd! : 1 })
+      pushPending().catch(() => {})
+    })
+    if (ok) onMessage('Paid')
+    return ok
   }
 
   async function skip(r: Recurring) {
-    await skipRecurring(r.id)
-    pushPending().catch(() => {})
-    onMessage('Skipped')
+    const ok = await guarded(r.id, async () => {
+      await skipRecurring(r.id)
+      pushPending().catch(() => {})
+    })
+    if (ok) onMessage('Skipped')
   }
 
   return (
@@ -51,8 +74,8 @@ export function DueSoon({ onMessage }: { onMessage: (text: string) => void }) {
               <span className="shrink-0 tabular-nums">{r.varies ? '~' : ''}{formatAmount(r.amount, r.currency)}</span>
             </div>
             <div className="mt-2 flex justify-end gap-2">
-              <button type="button" className={smallButton} aria-label={`Skip ${r.name}`} onClick={() => void skip(r)}>Skip</button>
-              <button type="button" className={`${smallButton} border-accent text-accent`} onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
+              <button type="button" className={smallButton} aria-label={`Skip ${r.name}`} disabled={busyIds.includes(r.id)} onClick={() => void skip(r)}>Skip</button>
+              <button type="button" className={`${smallButton} border-accent text-accent`} disabled={busyIds.includes(r.id)} onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
             </div>
           </li>
         ))}

@@ -32,3 +32,13 @@ test('lines it cannot read are reported, not guessed', () => {
   expect(read('tomato\n3000\ntaxi 5000')).toMatchObject({ problems: ['tomato', '3000'], draft: { items: [expect.objectContaining({ item: 'Taxi' })] } })
   expect(read('   ')).toMatchObject({ problems: [], draft: { items: [] } })
 })
+test('the last payment or date word in the text wins', () => {
+  expect(read('taxi 5000 qi cash').draft.payment_method).toBe('cash')
+  expect(read('taxi 5000 cash qi').draft.payment_method).toBe('qi')
+  expect(read('taxi 5000 today yesterday').draft.date).toBe('2026-11-30')
+  expect(read('taxi 5000 yesterday today').draft.date).toBe('2026-12-01')
+  expect(read('taxi 5000 card, tea 1000 cash').draft.payment_method).toBe('cash')
+})
+test('original_text is null for typed entries', () => {
+  expect(read('2 kg tomato 3000').draft.items[0].original_text).toBeNull()
+})

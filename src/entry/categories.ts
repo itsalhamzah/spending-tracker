@@ -16,6 +16,6 @@ export function guessCategory(name: string, history: Map<string, Category>): Cat
   const key = name.trim().toLowerCase()
   const known = history.get(key)
   if (known) return known
-  for (const [category, words] of WORDS) if (words.some((w) => key.includes(w))) return category
+  for (const [category, words] of WORDS) if (words.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w}(?![\\p{L}\\p{N}])`, 'u').test(key))) return category
   return 'Other'
 }

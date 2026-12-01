@@ -51,9 +51,21 @@ export function parseEntryText(text: string, opts: { today: string; categoryFor:
     const original = typed.trim()
     if (!original) continue
     let seg = original
-    for (const [re, method] of PAYMENTS) if (re.test(seg)) { draft.payment_method = method; seg = seg.replace(re, ' ') }
-    if (/\byesterday\b/i.test(seg)) { draft.date = addDays(opts.today, -1); seg = seg.replace(/\byesterday\b/gi, ' ') }
-    if (/\btoday\b/i.test(seg)) { draft.date = opts.today; seg = seg.replace(/\btoday\b/gi, ' ') }
+    let payment: PaymentMethod = 'other'
+    let masked = seg
+    let bestPay = -1
+    for (const [re, method] of PAYMENTS) {
+      const found = [...masked.matchAll(re)]
+      if (found.length === 0) continue
+      const last = found[found.length - 1]
+      if (last.index > bestPay) { bestPay = last.index; payment = method }
+      masked = masked.replace(re, (m) => ' '.repeat(m.length)) // so "zain cash" is not also "cash"
+    }
+    if (bestPay >= 0) draft.payment_method = payment
+    const yes = [...seg.matchAll(/\byesterday\b/gi)].pop(), tod = [...seg.matchAll(/\btoday\b/gi)].pop()
+    if (yes || tod) draft.date = (yes?.index ?? -1) > (tod?.index ?? -1) ? addDays(opts.today, -1) : opts.today
+    for (const [re] of PAYMENTS) seg = seg.replace(re, ' ')
+    seg = seg.replace(/\b(yesterday|today)\b/gi, ' ')
     const at = /^(.*)\bat\s+(.+)$/is.exec(seg)
     if (at) {
       draft.store = at[2].trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
@@ -62,7 +74,7 @@ export function parseEntryText(text: string, opts: { today: string; categoryFor:
     if (!seg.trim()) continue
 
     const item = readItem(tokenize(seg), amount, quantity)
-    if (item) draft.items.push({ ...item, original_text: original, category: opts.categoryFor(item.item) })
+    if (item) draft.items.push({ ...item, original_text: null, category: opts.categoryFor(item.item) })
     else problems.push(original)
   }
   return { draft, problems }

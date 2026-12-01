@@ -6,3 +6,8 @@ test('guessCategory prefers his own history', () => {
   expect(guessCategory('Tea', new Map())).toBe('Café')
   expect(guessCategory('Socks', new Map())).toBe('Other')
 })
+test('guessCategory matches whole words only', () => {
+  for (const n of ['Steak', 'Toilet Paper', 'Cabbage', 'Headphones']) expect(guessCategory(n, new Map())).toBe('Other')
+  expect(guessCategory('Water Bill', new Map())).toBe('Bills')
+  expect(guessCategory('Café Latte', new Map())).toBe('Café')
+})

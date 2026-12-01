@@ -1,9 +1,109 @@
-import { ComingSoon, Screen } from './components/Screen'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useEffect, useRef, useState } from 'react'
+import { listRecords, saveRecord } from '../db/records'
+import { localDate } from '../domain/dates'
+import { formatAmount, roundMoney } from '../domain/money'
+import type { Recurring } from '../domain/types'
+import { useBalances } from '../hooks/useBalances'
+import { useSettings } from '../hooks/useSettings'
+import type { SavingsBalance } from '../money/balances'
+import { RATE_MESSAGE, recordMove } from '../money/moves'
+import { pushPending } from '../sync/sync'
+import { PlaceCard, type PlaceActions } from './components/PlaceCard'
+import { Screen } from './components/Screen'
+import { type NewPlace, SavingsForm } from './components/SavingsForm'
+import { primaryButton } from './components/ui'
+
+const NO_PAYMENTS: Recurring[] = []
 
 export function SavingsScreen() {
+  const balances = useBalances()
+  const { usdToIqd } = useSettings()
+  const payments = useLiveQuery(() => listRecords('recurring'), [], NO_PAYMENTS)
+  const [adding, setAdding] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+  const inFlight = useRef(false)
+  const today = localDate()
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 2500)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  /** Runs one save; a second tap while it runs is ignored. Success starts a sync, failure shows the message. */
+  async function guarded(action: () => Promise<string>) {
+    if (inFlight.current) return false
+    inFlight.current = true
+    setBusy(true)
+    try {
+      setToast(await action())
+      pushPending().catch(() => {})
+      return true
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : 'Something went wrong')
+      return false
+    } finally {
+      inFlight.current = false
+      setBusy(false)
+    }
+  }
+
+  async function addPlace(p: NewPlace) {
+    const ok = await guarded(async () => {
+      if (p.currency === 'USD' && p.start > 0 && (usdToIqd === null || usdToIqd <= 0)) throw new Error(RATE_MESSAGE)
+      const place = await saveRecord('savings', { name: p.name, currency: p.currency, goal: p.goal, archived: false })
+      if (p.start > 0) await recordMove({ type: 'update', place, amount: p.start, note: 'Starting balance', usdToIqd, date: today })
+      return 'Saved'
+    })
+    if (ok) setAdding(false)
+  }
+
+  const actions: PlaceActions = {
+    busy,
+    updateBalance: (row: SavingsBalance, actual) => void guarded(async () => {
+      const diff = roundMoney(actual - row.balance, row.place.currency)
+      if (diff === 0) return 'No change'
+      await recordMove({ type: 'update', place: row.place, amount: diff, note: 'Balance update', usdToIqd, date: today })
+      return 'Saved'
+    }),
+    move: (row, type, amount) => void guarded(async () => {
+      await recordMove({ type, place: row.place, amount, note: '', usdToIqd, date: today })
+      return 'Saved'
+    }),
+    archive: (row) => void guarded(async () => {
+      if (roundMoney(row.balance, row.place.currency) !== 0) throw new Error('Move the money out first')
+      await saveRecord('savings', { ...row.place, archived: true })
+      return 'Archived'
+    }),
+  }
+
   return (
     <Screen title="Savings">
-      <ComingSoon />
+      <section aria-label="Savings total" className="rounded-2xl border border-line bg-surface p-4 text-center">
+        <p className="text-xs font-medium text-muted">Total savings</p>
+        <p className="mt-1 text-2xl font-semibold tabular-nums">{formatAmount(balances?.savingsTotal ?? 0, 'IQD')}</p>
+      </section>
+
+      {balances && balances.savings.length === 0 && <p className="mt-4 text-sm text-muted">No savings places yet.</p>}
+      <ul className="mt-4 space-y-3">
+        {balances?.savings.map((row) => (
+          <PlaceCard key={row.place.id} row={row} payments={payments} usdToIqd={usdToIqd} today={today} actions={actions} />
+        ))}
+      </ul>
+
+      {adding ? (
+        <SavingsForm busy={busy} onSave={(p) => void addPlace(p)} onCancel={() => setAdding(false)} />
+      ) : (
+        <button type="button" className={`${primaryButton} mt-4 w-full`} onClick={() => setAdding(true)}>Add savings place</button>
+      )}
+
+      {toast && (
+        <div role="status" className="toast fixed inset-x-0 z-40 mx-auto w-fit rounded-full bg-text px-4 py-2 text-sm font-semibold text-bg shadow-lg">
+          {toast}
+        </div>
+      )}
     </Screen>
   )
 }

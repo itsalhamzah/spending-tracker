@@ -4,16 +4,16 @@ import { Link, useNavigate } from 'react-router-dom'
 import { listRecords, saveRecord } from '../../db/records'
 import { categoryHistory, saveReceipt } from '../../db/repo'
 import { localDate } from '../../domain/dates'
-import { formatAmount, parseAmount, toIqd } from '../../domain/money'
+import { formatAmount, parseAmount } from '../../domain/money'
 import type { Category, Currency, MoveType } from '../../domain/types'
 import { completeDraft, draftErrors } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { parseEntryText } from '../../entry/parseText'
 import { useSettings } from '../../hooks/useSettings'
+import { RATE_MESSAGE, recordMove } from '../../money/moves'
 import { pushPending } from '../../sync/sync'
 import { Field, inputClass, primaryButton, secondaryButton } from './ui'
 
-const RATE_MESSAGE = 'Set the USD → IQD rate in Settings first'
 const MODES = ['Spent', 'Received', 'Move'] as const
 type Mode = (typeof MODES)[number]
 const EMPTY_HISTORY = new Map<string, Category>()
@@ -92,13 +92,7 @@ export function QuickEntry({ onMessage }: { onMessage: (text: string) => void })
         setNote('')
       } else {
         if (!place || amount === null || amount <= 0) throw new Error('Check the amount')
-        const rate = settings.usdToIqd
-        if (place.currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
-        const fx = place.currency === 'USD' ? (rate ?? 1) : 1
-        await saveRecord('moves', {
-          date: today, type: direction, savings_id: place.id, amount, currency: place.currency, fx_rate: fx,
-          amount_iqd: toIqd(amount, place.currency, fx), note: note.trim(),
-        })
+        await recordMove({ type: direction, place, amount, note, usdToIqd: settings.usdToIqd, date: today })
         setAmountText('')
         setNote('')
       }

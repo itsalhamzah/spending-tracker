@@ -105,4 +105,39 @@ describe('computeBalances', () => {
     expect(b.savings[1].balance).toBe(1000) // no rate: receipt reduces by 0
     expect(b.savings[1].balance_iqd).toBe(0)
   })
+
+  test('moves to an archived place still left everyday money', () => {
+    const b = computeBalances({
+      receipts: [],
+      income: [],
+      moves: [
+        move('update', null, 500000),
+        move('update', 'A', 200000),
+        move('to_savings', 'A', 200000),
+      ],
+      savings: [place('A', 'IQD', { archived: true })],
+      recurring: [],
+      today: '2026-12-01',
+      usdToIqd: null,
+    })
+    expect(b.everyday).toBe(300000)
+    expect(b.savings).toEqual([])
+    expect(b.savingsTotal).toBe(0)
+    expect(b.total).toBe(300000)
+  })
+
+  test('moves from a deleted place still add to everyday money', () => {
+    const b = computeBalances({
+      receipts: [],
+      income: [],
+      moves: [move('update', null, 100000), move('from_savings', 'D', 40000)],
+      savings: [place('D', 'IQD', { deleted: true })],
+      recurring: [],
+      today: '2026-12-01',
+      usdToIqd: null,
+    })
+    expect(b.everyday).toBe(140000)
+    expect(b.savings).toEqual([])
+    expect(b.total).toBe(140000)
+  })
 })

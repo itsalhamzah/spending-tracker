@@ -52,6 +52,7 @@ export function computeBalances(input: {
   const moves = input.moves.filter((m) => !m.deleted)
 
   let everyday = input.income.filter((i) => !i.deleted).reduce((s, i) => s + i.amount_iqd, 0)
+  // The everyday side of a move always counts, whatever later happens to the place.
   for (const m of moves) {
     if (m.type === 'update' && m.savings_id === null) everyday += m.amount_iqd
     else if (m.type === 'to_savings') everyday -= m.amount_iqd

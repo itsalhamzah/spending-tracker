@@ -1,9 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 
-/** Receipts (including deletions) and budgets saved on the phone but not yet in the Sheet. */
+/** Everything saved on the phone but not yet in the Sheet: receipts, budgets and the four record tables, deletions included. */
 export function usePendingCount(): number {
-  return useLiveQuery(
-    async () => (await db.receipts.where('sync_status').equals('pending').count()) + (await db.budgets.where('sync_status').equals('pending').count()),
-    [], 0)
+  return useLiveQuery(async () => {
+    const counts = await Promise.all(
+      [db.receipts, db.budgets, db.income, db.savings, db.moves, db.recurring].map((t) => t.where('sync_status').equals('pending').count()),
+    )
+    return counts.reduce((a, b) => a + b, 0)
+  }, [], 0)
 }

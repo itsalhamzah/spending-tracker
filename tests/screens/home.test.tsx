@@ -142,6 +142,17 @@ test('Home shows how many entries wait to sync', async () => {
   expect(await screen.findByText('1 waiting to sync')).toBeInTheDocument()
 })
 
+test('the waiting count includes money in, savings, moves and payments, deletions too', async () => {
+  await saveRecord('income', { date: '2026-11-01', amount: 5, currency: 'IQD', fx_rate: 1, amount_iqd: 5, note: '' })
+  await saveRecord('savings', { name: 'Gold', currency: 'IQD', goal: null, archived: false })
+  await move('update', null, 10)
+  await saveRecord('recurring', { name: 'Rent', category: 'Other', amount: 1, varies: false, currency: 'IQD', every_months: 1, due_day: 1, next_due: '2027-01-01', pay_from: 'everyday', active: true })
+  const gone = await saveRecord('recurring', { name: 'Old', category: 'Other', amount: 1, varies: false, currency: 'IQD', every_months: 1, due_day: 1, next_due: '2027-01-01', pay_from: 'everyday', active: true })
+  await db.recurring.update(gone.id, { deleted: true })
+  renderAt('/')
+  expect(await screen.findByText('5 waiting to sync')).toBeInTheDocument()
+})
+
 test('an Offline badge shows when there is no connection', async () => {
   online(false)
   renderAt('/')

@@ -134,3 +134,50 @@ Decisions made while building the app from [the plan](spending-tracker-plan.md),
 ## Final review
 
 - Self-review of the whole branch (no separate reviewer agent was used). No critical or important findings; the five Review Focus items in the plan are each pinned by tests and were traced through the code.
+
+## Money system build (December 2026)
+
+### What changed
+
+- The Gemini capture is gone: no API key, no scan, upload or voice recording, no waiting queue. You type what you spent in one box on Home (use the iPhone keyboard's mic for voice). The phone reads the text on the spot, with no network.
+- Home has three modes: Spent, Received and Move. It shows Safe to spend, what is due soon and your budget banner.
+- New tabs: Payments (recurring payments with Paid, Skip and End) and Savings (named places with goals and balances). Budgets moved inside Insights. Settings opens from the gear on Home.
+- Safe to spend is everyday money minus the money set aside for upcoming payments.
+- A "Money" Google Calendar gets one event per active payment, with alerts 3 days before and on the day at 09:00. A daily check at 08:00 Baghdad time fixes anything out of step and emails you when something is due within 3 days or overdue.
+- The Sheet has new tabs (Income, Savings, Moves, Recurring) and two new Receipts columns. `setup` adds what is missing and touches nothing existing.
+- History and Insights now include money in, payments and moves.
+- The phone database moved to version 2; existing receipts count as paid from everyday money.
+
+### Decisions taken during the build
+
+- Every task was pushed to the working branch only. The live app (`main`) updates at the very end, so you never see a half-built system.
+- The first screen-test file for Add was trimmed, not deleted, and its two badge tests moved to Home. The old Add tab test was rewritten for Home.
+- A recurring payment keeps a `due_day` column so a payment on the 31st returns to the 31st after a short month. The calendar event is found by a tag, so the phone never overwrites a server-owned column. This differs slightly from the spec's column list.
+- In the text reader, payment words (cash, card) and date words (yesterday) are removed from a line before it looks for `at <store>`, so "tea 1000 at corner shop card yesterday" gives the store "Corner Shop".
+- Once an entry is in dollars (`$`), its amounts are read as dollars: "$12.50" is 12.5.
+- The backend deploy was moved from Task 6 to the end: the new code needs Calendar and email permissions, and until you approve them the web app rejects every request. Deploying early would have broken sync.
+- The reminder scan covers the earliest and latest due dates of active payments, not only one year back and two years ahead, so no payment can be missed.
+- The everyday side of a move always counts, even if the savings place is later archived; ignoring it would overstate Safe to spend.
+- The Insights Budgets link is added on Home's side of the work and only tested later.
+- The Home "Type it" button is gone. **Edit before saving** (shown in Spent mode) is the way to the Review screen; with nothing typed it opens a blank form.
+- A Move amount is in the chosen place's currency. A dollar place uses the Settings rate, and the move is blocked with "Set the USD → IQD rate in Settings first" if there is none.
+- The preview hides "1 pc" and shows amounts like "3,000 IQD".
+- A savings place can be archived only at balance 0; otherwise it says "Move the money out first". Archived places are not listed.
+- Money moves are written by one shared helper used by Home and Savings, so the dollar rules live in one place.
+- "Not enough yet" compares like with like: the same currency directly, otherwise both in IQD at today's rate (no warning without a rate).
+- An empty or 0 starting balance saves nothing; an Update balance with no difference says "No change".
+- History rows: a payment shows its name and "Paid"; money in shows its note or "Money in"; moves show "To <place>" or "From <place>"; updates show "Balance update". Newest first within a day.
+- In and Out on Insights are plain grouped numbers. The "plain" number formatter moved to the shared money helpers.
+
+### Known small issues (not fixed)
+
+- Text reader: unit words inside a name ("tea pack 1500") cause a problem; "milk 1 l 2000" is not understood; a store name with "and" splits; the Arabic comma is not a separator; words ending in -ches/-shes become "Sandwiche"/"Peache" when made singular.
+- A dollar savings place's balance is not rounded to cents, so its IQD figure can differ by 1 IQD from the dollars shown.
+- You can type a past due date for a new payment, and a payment's amount is not re-checked when you tap Paid.
+- Dialogs have no Escape key or focus handling, and Skip has no undo.
+- Home's balances keep yesterday's "today" until something in the data changes after midnight.
+- A parsed Move amount keeps its number if the place's currency is changed after typing.
+- If saving a move fails after a new savings place was saved, the form stays open and retrying would add the place twice.
+- The calendar scan misses events of payments that were ended long ago and fall outside the window; the daily check reads the Recurring tab twice.
+- A place archived on another device at the very same moment can still receive a move.
+- Several tests are missing for edge cases (cross-currency shortage, dollar payments with a rate, History ordering, sync partial failures). The behaviour was checked by hand.

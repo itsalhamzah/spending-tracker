@@ -74,6 +74,7 @@ export function SavingsScreen() {
     }),
     archive: (row) => guarded(async () => {
       if (roundMoney(row.balance, row.place.currency) !== 0) throw new Error('Move the money out first')
+      if (payments.some((r) => r.pay_from === row.place.id && r.active && !r.deleted)) throw new Error('A payment is paid from here')
       await saveRecord('savings', { ...row.place, archived: true })
       return 'Archived'
     }),

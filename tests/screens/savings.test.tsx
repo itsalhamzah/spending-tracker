@@ -171,3 +171,20 @@ test('the Update balance panel closes after a successful save', async () => {
   await waitFor(() => expect(screen.queryByLabelText('Actual balance')).toBeNull())
   expect(await db.moves.count()).toBe(2)
 })
+
+test('a place that an active payment is paid from cannot be archived', async () => {
+  const p = await place()
+  await payment({ pay_from: p.id })
+  renderAt('/savings')
+  await userEvent.click(await screen.findByRole('button', { name: 'Archive' }))
+  expect(await screen.findByText('A payment is paid from here')).toBeInTheDocument()
+  expect((await db.savings.get(p.id))!.archived).toBe(false)
+})
+
+test('an ended payment does not block archiving', async () => {
+  const p = await place()
+  await payment({ pay_from: p.id, active: false })
+  renderAt('/savings')
+  await userEvent.click(await screen.findByRole('button', { name: 'Archive' }))
+  await waitFor(async () => expect((await db.savings.get(p.id))!.archived).toBe(true))
+})

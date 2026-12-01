@@ -1,0 +1,52 @@
+import { db } from '../db/db'
+import { saveRecord } from '../db/records'
+import { saveReceipt } from '../db/repo'
+import type { Receipt, Recurring } from '../domain/types'
+import { completeDraft } from '../domain/validate'
+import { loadSettings } from '../settings'
+import { nextDueAfter } from './schedule'
+
+const tables = () => [db.receipts, db.items, db.recurring]
+
+async function load(id: string): Promise<Recurring> {
+  const r = await db.recurring.get(id)
+  if (!r || r.deleted) throw new Error('Payment not found')
+  return r
+}
+
+/** Saves the recurring record again with its next due date moved on (a one-time payment ends instead). */
+function advance(r: Recurring) {
+  const next = nextDueAfter(r)
+  return saveRecord('recurring', { ...r, next_due: next ?? r.next_due, active: next !== null && r.active })
+}
+
+/** Records one payment as a receipt and moves the due date on, together. */
+export async function payRecurring(id: string, opts: { amount: number; date: string; fxRate: number }): Promise<Receipt> {
+  return db.transaction('rw', tables(), async () => {
+    const r = await load(id)
+    const settings = loadSettings()
+    const draft = completeDraft({
+      store: r.name, date: opts.date, currency: r.currency, payment_method: settings.defaultPayment,
+      receipt_total: null, warnings: [],
+      items: [{ item: r.name, original_text: null, quantity: 1, unit: 'pc', unit_price: opts.amount, line_total: opts.amount, category: r.category }],
+    }, { today: opts.date, currency: r.currency, payment_method: settings.defaultPayment })
+    const receipt = await saveReceipt(draft, {
+      source: 'recurring', fx_rate: r.currency === 'IQD' ? 1 : opts.fxRate, recurring_id: r.id, paid_from: r.pay_from,
+    })
+    await advance(r)
+    return receipt
+  })
+}
+
+/** Moves the due date on without recording anything. */
+export async function skipRecurring(id: string): Promise<void> {
+  await db.transaction('rw', db.recurring, async () => {
+    await advance(await load(id))
+  })
+}
+
+export async function endRecurring(id: string): Promise<void> {
+  await db.transaction('rw', db.recurring, async () => {
+    await saveRecord('recurring', { ...(await load(id)), active: false })
+  })
+}

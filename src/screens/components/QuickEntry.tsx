@@ -80,18 +80,24 @@ export function QuickEntry({ onMessage }: { onMessage: (text: string) => void })
     if (!canAdd) return
     await guarded(async () => {
       if (mode === 'Spent') {
-        const currency: Currency = completed.currency!
-        await saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? settings.usdToIqd! : 1, paid_from: 'everyday' })
+        const currency: Currency = completed.currency ?? settings.defaultCurrency
+        const rate = settings.usdToIqd
+        if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
+        await saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' })
         setText('')
       } else if (mode === 'Received') {
-        await saveRecord('income', { date: today, amount: amount!, currency: 'IQD', fx_rate: 1, amount_iqd: amount!, note: note.trim() })
+        if (amount === null || amount <= 0) throw new Error('Check the amount')
+        await saveRecord('income', { date: today, amount, currency: 'IQD', fx_rate: 1, amount_iqd: amount, note: note.trim() })
         setAmountText('')
         setNote('')
       } else {
-        const fx = place!.currency === 'USD' ? settings.usdToIqd! : 1
+        if (!place || amount === null || amount <= 0) throw new Error('Check the amount')
+        const rate = settings.usdToIqd
+        if (place.currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
+        const fx = place.currency === 'USD' ? (rate ?? 1) : 1
         await saveRecord('moves', {
-          date: today, type: direction, savings_id: place!.id, amount: amount!, currency: place!.currency, fx_rate: fx,
-          amount_iqd: toIqd(amount!, place!.currency, fx), note: note.trim(),
+          date: today, type: direction, savings_id: place.id, amount, currency: place.currency, fx_rate: fx,
+          amount_iqd: toIqd(amount, place.currency, fx), note: note.trim(),
         })
         setAmountText('')
         setNote('')

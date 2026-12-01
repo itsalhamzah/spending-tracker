@@ -16,7 +16,7 @@ He wants entry to be **simple and instant**, done on the phone, with **no API ke
 - **G1 Quick entry.** Typing `2 kg tomato 3000, bread 500 at Mazi` and tapping Add records a purchase in a few seconds, read on the phone with no network. The iPhone keyboard's dictation key gives voice entry through the same box.
 - **G2 Money in.** Income is recorded whenever it arrives: amount and a short note. There is no monthly income to set up.
 - **G3 Recurring payments.** Subscriptions, bills and tuition are listed once with their amount and schedule. The app shows what is due soon, and one tap on **Paid** records the payment as spending and moves the due date forward.
-- **G4 Reminders.** Every upcoming payment appears in his Google Calendar with an alert, so his iPhone reminds him even when the app is closed.
+- **G4 Reminders.** Every upcoming payment appears in his Google Calendar with an alert, so his iPhone reminds him even when the app is closed, and an email backup arrives a few days before each due date.
 - **G5 Everyday money and Safe to spend.** One running total for everyday money. The headline number is **Safe to spend**: everyday money minus what is set aside for upcoming payments.
 - **G6 Savings.** Named savings places (a bank account, saved dollars, a tuition fund) with their own balances, kept apart from everyday money, plus a grand total.
 - **G7 Where it went.** History, monthly totals by category, price history per item and optional category limits continue to work, now including paid bills and money in.
@@ -30,7 +30,7 @@ He wants entry to be **simple and instant**, done on the phone, with **no API ke
 - bank or card connections, investments, prices of gold or stocks
 - loans and debts between people
 - more than one user
-- push notifications from the app itself (Calendar does the reminding)
+- push notifications from the app itself (Calendar and email do the reminding)
 
 ## 4. Anti-goals (failures even if it technically works)
 
@@ -44,8 +44,8 @@ He wants entry to be **simple and instant**, done on the phone, with **no API ke
 
 - Everything in the original spec's constraints still applies: free to run, GitHub Pages, Apps Script running as the user, iPhone home-screen web app first, works offline, IQD amounts are whole numbers, no secrets in the repo, the phone's IndexedDB is the working copy and the Sheet is the cloud copy.
 - The app cannot run while closed on iOS, so reminders must live outside it.
-- Reminders reach the iPhone only if the Google account's calendar is visible there. Alhamzah confirmed his iPhone already shows his Google calendar, and chose Calendar reminders only (no email backup).
-- Apps Script will ask once for a new permission (Calendar) after the change.
+- Reminders reach the iPhone only if the Google account's calendar is visible there. Alhamzah confirmed his iPhone already shows his Google calendar, and asked for an email backup as well.
+- Apps Script will ask once for new permissions (Calendar, and sending email as him) after the change.
 - USD stays possible but is out of the way: every currency picker defaults to IQD.
 
 ## 6. Approaches considered
@@ -123,6 +123,8 @@ Each recurring payment has: name, category, usual amount, whether the amount var
 
 Apps Script keeps one event in a dedicated Google Calendar called **Money** for each active recurring payment, on its next due date: title `Pay Internet — 25,000 IQD`, an alert 3 days before at 9:00 and one at 9:00 on the day. Events are created, moved or removed whenever a payment is saved, paid, skipped or ended, and a daily check (time-driven trigger) repairs anything out of step. *(Reminder times: builder's default, see §9.)*
 
+**Email backup** (Alhamzah's choice): the same daily check sends him one email, from and to his own Google account, when any payment is due within 3 days or overdue, listing each with its amount and due date (subject like `Due soon: Internet 25,000 IQD in 3 days`). Days with nothing due send nothing. Gmail on his iPhone shows it as a notification. It uses Apps Script's built-in mail service: free, no key.
+
 ### 7.5 Balances and Safe to spend (G5, G6)
 
 Amounts are converted to IQD at the receipt's or entry's rate, as today.
@@ -164,7 +166,7 @@ Phone (Dexie version 2) and Sheet use the same names. New tabs get frozen header
 
 1. Type `2 kg tomato 3000, bread 3 x 250, taxi 5000 at Mazi` with Airplane mode on: the preview shows three correct lines, Add saves at once, and it syncs when back online.
 2. Dictate a purchase with the keyboard mic: same result.
-3. Add Internet 25,000 monthly and tuition 1,500,000 every 6 months: both appear in the Money calendar with alerts, Due soon and Safe to spend update.
+3. Add Internet 25,000 monthly and tuition 1,500,000 every 6 months: both appear in the Money calendar with alerts, Due soon and Safe to spend update. A payment due within 3 days produces the backup email on the next daily check.
 4. Mark Internet paid: a spending entry appears in History and the Sheet, the due date moves a month, the calendar event moves.
 5. Record money in, move some to a savings place, update a balance: everyday, savings and total match the Sheet.
 6. Edit a row in the Sheet and reopen the app: the change shows.

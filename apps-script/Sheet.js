@@ -159,6 +159,16 @@ function columnFormat(header) {
   return unformatted.indexOf(type) >= 0 ? null : '@'
 }
 
+/**
+ * Which image link a receipt ends up with. An image sent with the receipt is always uploaded, even when the Sheet
+ * already has one (the owner attached a new photo; a retry after a timeout may leave a spare file in Drive).
+ * Without an image the receipt keeps its own link, or else the one the Sheet already holds.
+ */
+function receiptImagePlan(phoneUrl, sheetUrl, hasNewImage) {
+  if (hasNewImage) return { url: null, upload: true }
+  return { url: phoneUrl || sheetUrl || null, upload: false }
+}
+
 /** Header cells without the empty ones at the end. */
 function trimHeaders(headers) {
   let n = headers.length
@@ -307,9 +317,9 @@ function upsertReceiptBundle(bundle) {
   const receipt = pickColumns_('Receipts', bundle.receipt)
   const items = (bundle.items || []).map(function (i) { return pickColumns_('Items', i) })
 
-  // A retry after a timeout may resend an image the server already saved: reuse that file.
-  if (!receipt.receipt_image) receipt.receipt_image = existingReceiptImage_(receipt.id)
-  if (!receipt.receipt_image && bundle.image) receipt.receipt_image = saveReceiptFile(receipt, bundle.image)
+  const hasImage = !!bundle.image
+  const plan = receiptImagePlan(receipt.receipt_image, hasImage ? null : existingReceiptImage_(receipt.id), hasImage)
+  receipt.receipt_image = plan.upload ? saveReceiptFile(receipt, bundle.image) : plan.url
   items.forEach(function (i) {
     i.receipt_id = receipt.id
     i.receipt_image = receipt.receipt_image
@@ -368,4 +378,4 @@ function readAll() {
   return { receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, skipped: skipped }
 }
 
-if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns }
+if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan }

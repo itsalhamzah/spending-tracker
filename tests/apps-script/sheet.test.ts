@@ -160,3 +160,11 @@ test('next_due is formatted as a date, booleans need no format', () => {
   for (const h of ['id', 'created_at', 'name', 'pay_from']) expect(S.columnFormat(h)).toBe('@')
   expect(S.RECORD_TABS).toEqual(['Income', 'Savings', 'Moves', 'Recurring'])
 })
+
+test('receiptImagePlan uploads a newly attached image even when the Sheet already has one', () => {
+  expect(S.receiptImagePlan(null, 'https://drive/old', true)).toEqual({ url: null, upload: true })
+  expect(S.receiptImagePlan(null, null, true)).toEqual({ url: null, upload: true })
+  expect(S.receiptImagePlan(null, 'https://drive/old', false)).toEqual({ url: 'https://drive/old', upload: false })
+  expect(S.receiptImagePlan('https://drive/new', 'https://drive/old', false)).toEqual({ url: 'https://drive/new', upload: false })
+  expect(S.receiptImagePlan(null, null, false)).toEqual({ url: null, upload: false })
+})

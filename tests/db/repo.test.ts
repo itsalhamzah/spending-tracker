@@ -165,3 +165,21 @@ test('categoryHistory uses the most recent category for a name', async () => {
   await saveReceipt(draftWith([{ item: 'Tea', category: 'Food' }], { date: '2026-11-05' }), { source: 'manual', fx_rate: 1 })
   expect((await categoryHistory()).get('tea')).toBe('Groceries')
 })
+
+test('attaching a new photo to a receipt that already has a Drive image clears the old link', async () => {
+  const r = await saveReceipt(iqdDraft(1), { source: 'photo', fx_rate: 1 })
+  await db.receipts.update(r.id, { receipt_image: 'https://drive/old', sync_status: 'synced' })
+  await db.items.where('receipt_id').equals(r.id).modify({ receipt_image: 'https://drive/old' })
+  const photo = new Blob(['new'])
+  await saveReceipt(iqdDraft(1), { id: r.id, source: 'photo', fx_rate: 1, local_image: photo })
+  expect(await db.receipts.get(r.id)).toMatchObject({ receipt_image: null, sync_status: 'pending' })
+  expect((await db.receipts.get(r.id))!.local_image).not.toBeNull()
+  expect((await db.items.where('receipt_id').equals(r.id).toArray()).map((i) => i.receipt_image)).toEqual([null])
+})
+
+test('saving an existing receipt without a new photo keeps its Drive image', async () => {
+  const r = await saveReceipt(iqdDraft(1), { source: 'photo', fx_rate: 1 })
+  await db.receipts.update(r.id, { receipt_image: 'https://drive/old', sync_status: 'synced' })
+  await saveReceipt(iqdDraft(1), { id: r.id, source: 'photo', fx_rate: 1 })
+  expect((await db.receipts.get(r.id))!.receipt_image).toBe('https://drive/old')
+})

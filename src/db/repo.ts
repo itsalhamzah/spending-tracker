@@ -39,7 +39,8 @@ export async function saveReceipt(draft: ParsedDraft, meta: SaveMeta): Promise<R
       items_total: itemsTotal(draft.items, currency),
       receipt_total: draft.receipt_total,
       source: meta.source,
-      receipt_image: existing?.receipt_image ?? null,
+      // A newly attached file replaces the Drive image: clear the old link so the upload is not skipped.
+      receipt_image: meta.local_image ? null : (existing?.receipt_image ?? null),
       note: meta.note ?? existing?.note ?? '',
       paid_from: meta.paid_from ?? existing?.paid_from ?? 'everyday',
       recurring_id: meta.recurring_id !== undefined ? meta.recurring_id : (existing?.recurring_id ?? null),

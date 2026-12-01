@@ -3,6 +3,7 @@ import { Blob as NodeBlob } from 'node:buffer'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { deleteReceipt, saveReceipt, setBudget } from '../../src/db/repo'
+import { deleteRecord, saveRecord } from '../../src/db/records'
 import type { DraftItem, ParsedDraft } from '../../src/domain/types'
 import { completeDraft } from '../../src/domain/validate'
 import { loadSettings, saveSettings } from '../../src/settings'
@@ -45,7 +46,9 @@ const confirmAll = ({ action, data }: Call) => {
   if (action === 'upsertReceipts') return ok({ saved: data.receipts.map((b: any) => ({ id: b.receipt.id, receipt_image: b.image ? 'https://drive/x' : b.receipt.receipt_image })) })
   if (action === 'deleteReceipts') return ok({ deleted: data.ids.length })
   if (action === 'saveBudgets') return ok({ saved: data.budgets.length })
-  if (action === 'pull') return ok({ receipts: [], items: [], budgets: [], skipped: 0 })
+  if (action === 'saveRecords') return ok({ saved: data.records.length })
+  if (action === 'deleteRecords') return ok({ deleted: data.ids.length })
+  if (action === 'pull') return ok({ receipts: [], items: [], budgets: [], income: [], savings: [], moves: [], recurring: [], skipped: 0 })
   throw new Error('unexpected ' + action)
 }
 
@@ -107,6 +110,100 @@ test('pending budgets are sent with saveBudgets and marked synced', async () => 
   await expect(pushPending()).resolves.toEqual({ pushed: 1, failed: 0 })
   expect(calls[0]).toEqual({ action: 'saveBudgets', data: { budgets: [{ category: 'Groceries', monthly_limit_iqd: 300000, updated_at: expect.any(String) }] } })
   expect((await db.budgets.get('Groceries'))!.sync_status).toBe('synced')
+})
+
+const income50k = { date: '2026-11-01', amount: 50000, currency: 'IQD', fx_rate: 1, amount_iqd: 50000, note: 'Salary' } as const
+const internet = { name: 'Internet', category: 'Bills', amount: 35000, varies: false, currency: 'IQD', every_months: 1, due_day: 5,
+  next_due: '2026-12-05', pay_from: 'everyday', active: true } as const
+const place = { name: 'Gold', currency: 'IQD', goal: null, archived: false } as const
+
+test('new records are sent with saveRecords and marked synced', async () => {
+  await saveRecord('income', income50k)
+  await saveRecord('recurring', internet)
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 2, failed: 0 })
+  expect(calls.map((c) => [c.action, c.data.tab])).toEqual([['saveRecords', 'Income'], ['saveRecords', 'Recurring']])
+  expect(Object.keys(calls[0].data.records[0])).not.toContain('sync_status')
+  expect(Object.keys(calls[0].data.records[0])).not.toContain('deleted')
+  expect((await db.income.toArray())[0].sync_status).toBe('synced')
+  expect((await db.recurring.toArray())[0].sync_status).toBe('synced')
+})
+
+test('record tables go after receipts and budgets, in order, deletions first, saves in batches of 50', async () => {
+  await saveOne()
+  await setBudget('Groceries', 1000)
+  await saveRecord('moves', { date: '2026-11-02', type: 'update', savings_id: null, amount: 1, currency: 'IQD', fx_rate: 1, amount_iqd: 1, note: '' })
+  await saveRecord('savings', place)
+  const old = await saveRecord('savings', { ...place, name: 'Old' })
+  await db.savings.update(old.id, { sync_status: 'synced' })
+  await deleteRecord('savings', old.id)
+  for (let i = 0; i < 51; i++) await saveRecord('income', income50k)
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 1 + 1 + 51 + 2 + 1, failed: 0 })
+  expect(calls.map((c) => [c.action, c.data.tab])).toEqual([
+    ['upsertReceipts', undefined], ['saveBudgets', undefined],
+    ['saveRecords', 'Income'], ['saveRecords', 'Income'],
+    ['deleteRecords', 'Savings'], ['saveRecords', 'Savings'], ['saveRecords', 'Moves'],
+  ])
+  expect([calls[2].data.records.length, calls[3].data.records.length]).toEqual([50, 1])
+  expect(calls[4].data).toEqual({ tab: 'Savings', ids: [old.id] })
+  expect(await db.savings.get(old.id)).toBeUndefined()
+})
+
+test('deleted records go out with deleteRecords and are removed', async () => {
+  const r = await saveRecord('income', income50k)
+  await db.income.update(r.id, { sync_status: 'synced' })
+  await deleteRecord('income', r.id)
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 1, failed: 0 })
+  expect(calls.map((c) => c.action)).toEqual(['deleteRecords'])
+  expect(calls[0].data).toEqual({ tab: 'Income', ids: [r.id] })
+  expect(await db.income.get(r.id)).toBeUndefined()
+})
+
+test('an edit during the push keeps a record pending', async () => {
+  const r = await saveRecord('income', income50k)
+  handler = async (call) => {
+    await db.income.update(r.id, { updated_at: '2099-01-01T00:00:00.000Z' })
+    return confirmAll(call)
+  }
+  await expect(pushPending()).resolves.toEqual({ pushed: 0, failed: 0 })
+  expect((await db.income.get(r.id))!.sync_status).toBe('pending')
+})
+
+test('receipts still sync when the record actions fail', async () => {
+  const r = await saveOne()
+  await saveRecord('income', income50k)
+  await saveRecord('savings', place)
+  handler = (call) => (call.action === 'saveRecords' ? { ok: false, code: 'BAD_REQUEST', message: 'Unknown action' } : confirmAll(call))
+  await expect(pushPending()).resolves.toEqual({ pushed: 1, failed: 2 })
+  expect(calls.filter((c) => c.action === 'saveRecords')).toHaveLength(1)
+  expect((await db.receipts.get(r.id))!.sync_status).toBe('synced')
+  expect((await db.income.toArray())[0].sync_status).toBe('pending')
+  expect((await db.savings.toArray())[0].sync_status).toBe('pending')
+})
+
+test('pullAll merges every record table', async () => {
+  const a = await saveRecord('income', income50k)
+  const b = await saveRecord('income', income50k)
+  const c = await saveRecord('savings', place)
+  await db.income.update(b.id, { sync_status: 'synced' })
+  await db.savings.update(c.id, { sync_status: 'synced' })
+  const row = (id: string, amount: number) => ({ ...income50k, id, amount, amount_iqd: amount, created_at: '2026-11-01T00:00:00.000Z', updated_at: '2026-11-02T00:00:00.000Z' })
+  handler = () => ok({ receipts: [], items: [], budgets: [], income: [row(a.id, 1), row(b.id, 2), row('D', 3)], savings: [], moves: [], recurring: [], skipped: 0 })
+  await pullAll()
+  expect(await db.income.get(a.id)).toEqual(a)
+  expect(await db.income.get(b.id)).toMatchObject({ amount: 2, sync_status: 'synced', deleted: false })
+  expect(await db.income.get('D')).toMatchObject({ amount: 3, sync_status: 'synced', deleted: false })
+  expect(await db.savings.get(c.id)).toBeUndefined()
+})
+
+test('pullAll leaves a record table alone when the server does not send it', async () => {
+  const c = await saveRecord('savings', place)
+  await db.savings.update(c.id, { sync_status: 'synced' })
+  handler = () => ok({ receipts: [], items: [], budgets: [], skipped: 0 })
+  await pullAll()
+  expect(await db.savings.get(c.id)).toBeDefined()
 })
 
 test('pushPending sends at most 10 receipts and 3 images per request', async () => {

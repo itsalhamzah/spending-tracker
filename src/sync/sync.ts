@@ -1,6 +1,7 @@
 import { blobToBase64 } from '../api/base64'
 import { ApiError, callApi } from '../api/client'
 import { db } from '../db/db'
+import type { RecordOf, RecordTable } from '../db/records'
 import { toIqd } from '../domain/money'
 import type { Budget, Item, Receipt } from '../domain/types'
 import { saveSettings } from '../settings'
@@ -9,6 +10,19 @@ import { saveSettings } from '../settings'
 export type ReceiptRecord = Omit<Receipt, 'sync_status' | 'deleted' | 'local_image'>
 export type ItemRecord = Omit<Item, 'line'>
 export type BudgetRecord = Omit<Budget, 'sync_status'>
+
+export type SheetRecord<T extends RecordTable> = Omit<RecordOf<T>, 'sync_status' | 'deleted'>
+
+// Record tables in push order, with the Sheet tab each one lives in.
+const RECORD_TABLES: ReadonlyArray<{ table: RecordTable; tab: string }> = [
+  { table: 'income', tab: 'Income' },
+  { table: 'savings', tab: 'Savings' },
+  { table: 'moves', tab: 'Moves' },
+  { table: 'recurring', tab: 'Recurring' },
+]
+const RECORDS_PER_REQUEST = 50
+type AnyRecord = RecordOf<RecordTable>
+const recordTable = (table: RecordTable) => db.table<AnyRecord, string>(table)
 
 export interface PushResult {
   pushed: number
@@ -21,6 +35,11 @@ interface PullData {
   receipts: ReceiptRecord[]
   items: ItemRecord[]
   budgets: BudgetRecord[]
+  // Missing from an older backend: then that table is left as it is.
+  income?: SheetRecord<'income'>[]
+  savings?: SheetRecord<'savings'>[]
+  moves?: SheetRecord<'moves'>[]
+  recurring?: SheetRecord<'recurring'>[]
   skipped: number
 }
 interface Bundle {
@@ -43,6 +62,11 @@ function toItemRecord(i: Item): ItemRecord {
 }
 function toBudgetRecord(b: Budget): BudgetRecord {
   const { sync_status: _s, ...record } = b
+  return record
+}
+
+function toSheetRecord(r: AnyRecord): SheetRecord<RecordTable> {
+  const { sync_status: _s, deleted: _d, ...record } = r
   return record
 }
 
@@ -95,6 +119,11 @@ async function pushOnce(): Promise<PushResult> {
   const deletions = pending.filter((r) => r.deleted)
   const batches = makeBatches(pending.filter((r) => !r.deleted))
   const budgets = await db.budgets.where('sync_status').equals('pending').toArray()
+  const recordWork = await Promise.all(RECORD_TABLES.map(async ({ table, tab }) => {
+    const rows = await recordTable(table).where('sync_status').equals('pending').toArray()
+    return { table, tab, deletions: rows.filter((r) => r.deleted), saves: rows.filter((r) => !r.deleted) }
+  }))
+  const recordCount = recordWork.reduce((n, w) => n + w.deletions.length + w.saves.length, 0)
   let pushed = 0
   // When a request fails, the rest would fail the same way (no connection, wrong token): stop and count it.
   const stop = (remaining: number) => ({ pushed, failed: remaining })
@@ -104,7 +133,7 @@ async function pushOnce(): Promise<PushResult> {
       await callApi('deleteReceipts', { ids: deletions.map((r) => r.id) })
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      return stop(deletions.length + batches.flat().length + budgets.length)
+      return stop(deletions.length + batches.flat().length + budgets.length + recordCount)
     }
     await db.transaction('rw', db.receipts, async () => {
       for (const r of deletions) {
@@ -122,7 +151,7 @@ async function pushOnce(): Promise<PushResult> {
       saved = (await callApi<{ saved: typeof saved }>('upsertReceipts', { receipts })).saved
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      return stop(batches.slice(b).flat().length + budgets.length)
+      return stop(batches.slice(b).flat().length + budgets.length + recordCount)
     }
     pushed += await markReceiptsSynced(batches[b], saved)
   }
@@ -132,7 +161,7 @@ async function pushOnce(): Promise<PushResult> {
       await callApi('saveBudgets', { budgets: budgets.map(toBudgetRecord) })
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      return stop(budgets.length)
+      return stop(budgets.length + recordCount)
     }
     await db.transaction('rw', db.budgets, async () => {
       for (const b of budgets) {
@@ -142,13 +171,44 @@ async function pushOnce(): Promise<PushResult> {
     })
     pushed += budgets.length
   }
+
+  // Record tables: deletions first, then saves in batches. `sent` counts records whose request succeeded.
+  let sent = 0
+  for (const { table, tab, deletions, saves } of recordWork) {
+    const t = recordTable(table)
+    const requests: Array<{ action: string; rows: AnyRecord[]; payload: object }> = []
+    if (deletions.length) requests.push({ action: 'deleteRecords', rows: deletions, payload: { tab, ids: deletions.map((r) => r.id) } })
+    for (let i = 0; i < saves.length; i += RECORDS_PER_REQUEST) {
+      const rows = saves.slice(i, i + RECORDS_PER_REQUEST)
+      requests.push({ action: 'saveRecords', rows, payload: { tab, records: rows.map(toSheetRecord) } })
+    }
+    for (const { action, rows, payload } of requests) {
+      try {
+        await callApi(action, payload)
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e
+        return stop(recordCount - sent)
+      }
+      sent += rows.length
+      await db.transaction('rw', t, async () => {
+        for (const r of rows) {
+          const current = await t.get(r.id)
+          if (!current || current.updated_at !== r.updated_at) continue
+          if (action === 'deleteRecords' ? !current.deleted : current.deleted) continue
+          if (action === 'deleteRecords') await t.delete(r.id)
+          else await t.update(r.id, { sync_status: 'synced' })
+          pushed++
+        }
+      })
+    }
+  }
   return { pushed, failed: 0 }
 }
 
 let pushRun: Promise<PushResult> | null = null
 let pushAgain = false
 
-/** Sends deletions, pending receipts and budgets. A call made while a push runs makes it run once more. */
+/** Sends deletions, pending receipts, budgets and records. A call made while a push runs makes it run once more. */
 export function pushPending(): Promise<PushResult> {
   if (pushRun) {
     pushAgain = true
@@ -189,6 +249,17 @@ function itemFromRecord(i: ItemRecord, receipt: Receipt, line: number): Item {
   }
 }
 
+/** Same rules as receipts: pending records stay, synced ones the Sheet no longer has go, the rest is put as synced. */
+async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[] | undefined): Promise<void> {
+  if (!server) return
+  const t = recordTable(table)
+  const local = await t.toArray()
+  const pendingIds = new Set(local.filter((r) => r.sync_status === 'pending').map((r) => r.id))
+  const serverIds = new Set(server.map((r) => r.id))
+  await t.bulkDelete(local.filter((r) => r.sync_status === 'synced' && !serverIds.has(r.id)).map((r) => r.id))
+  await t.bulkPut(server.filter((r) => !pendingIds.has(r.id)).map((r) => ({ ...r, sync_status: 'synced' as const, deleted: false }) as AnyRecord))
+}
+
 /**
  * Copies the Sheet over the phone's synced records (spec §7.6): pending records stay, synced records the
  * Sheet no longer has are removed, and amount_iqd is recalculated. Runs in one transaction.
@@ -202,7 +273,7 @@ export async function pullAll(): Promise<{ skipped: number }> {
     else itemsByReceipt.set(item.receipt_id, [item])
   }
 
-  await db.transaction('rw', db.receipts, db.items, db.budgets, async () => {
+  await db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring], async () => {
     const local = await db.receipts.toArray()
     const pendingIds = new Set(local.filter((r) => r.sync_status === 'pending').map((r) => r.id))
     const serverIds = new Set(data.receipts.map((r) => r.id))
@@ -221,6 +292,8 @@ export async function pullAll(): Promise<{ skipped: number }> {
     await db.budgets.bulkPut(data.budgets.filter((b) => !pendingCategories.has(b.category)).map((b) => ({
       category: b.category, monthly_limit_iqd: b.monthly_limit_iqd, updated_at: b.updated_at, sync_status: 'synced' as const,
     })))
+
+    for (const { table } of RECORD_TABLES) await pullRecords(table, data[table])
   })
 
   saveSettings({ skippedRows: data.skipped })

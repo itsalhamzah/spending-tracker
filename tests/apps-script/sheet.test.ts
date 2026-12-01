@@ -137,10 +137,12 @@ test('new tabs round-trip and reject bad cells', () => {
 test('missingColumns adds new columns only at the end', () => {
   expect(S.missingColumns(['id', 'date'], ['id', 'date', 'paid_from'])).toEqual(['paid_from'])
   expect(S.missingColumns(['id', 'date', 'paid_from'], ['id', 'date', 'paid_from'])).toEqual([])
-  expect(() => S.missingColumns(['date', 'id'], ['id', 'date'])).toThrow('out of order')
+  expect(() => S.missingColumns(['date', 'id'], ['id', 'date'], 'Receipts')).toThrow('Columns are out of order in Receipts')
 })
 
 test('next_due is formatted as a date, booleans need no format', () => {
   expect(S.columnFormat('next_due')).toBe('yyyy-mm-dd')
+  for (const h of ['varies', 'active', 'archived', 'every_months', 'due_day', 'amount', 'goal']) expect(S.columnFormat(h)).toBeNull()
+  for (const h of ['id', 'created_at', 'name', 'pay_from']) expect(S.columnFormat(h)).toBe('@')
   expect(S.RECORD_TABS).toEqual(['Income', 'Savings', 'Moves', 'Recurring'])
 })

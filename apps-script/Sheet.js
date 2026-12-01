@@ -155,13 +155,14 @@ function rowsToDeleteForReceipt(receiptIdColumn, receiptId) {
 function columnFormat(header) {
   const type = FIELD_TYPES[header]
   if (type === 'date') return 'yyyy-mm-dd'
-  return type === 'number' || type === 'nullableNumber' ? null : '@'
+  const unformatted = ['number', 'nullableNumber', 'boolean', 'optionalBoolean', 'everyMonths', 'dueDay']
+  return unformatted.indexOf(type) >= 0 ? null : '@'
 }
 
 /** The wanted header names that still need adding after the existing ones. Throws if the existing ones are not a prefix. */
-function missingColumns(existing, wanted) {
+function missingColumns(existing, wanted, tab) {
   for (let i = 0; i < existing.length; i++) {
-    if (existing[i] !== wanted[i]) throw new Error('Columns are out of order')
+    if (existing[i] !== wanted[i]) throw new Error('Columns are out of order in ' + tab)
   }
   return wanted.slice(existing.length)
 }
@@ -203,7 +204,7 @@ function sheet_(tab) {
   } else {
     const have = sheet.getLastColumn()
     const existing = have > 0 ? sheet.getRange(1, 1, 1, have).getValues()[0].map(String) : []
-    const added = missingColumns(existing, headers)
+    const added = missingColumns(existing, headers, tab)
     if (added.length) {
       if (sheet.getMaxColumns() < headers.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), headers.length - sheet.getMaxColumns())
       sheet.getRange(1, existing.length + 1, 1, added.length).setValues([added]).setFontWeight('bold')

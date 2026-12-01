@@ -26,6 +26,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
   const [moreOpen, setMoreOpen] = useState(existing?.currency === 'USD')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
 
   const amount = parseAmount(amountText, currency)
   const errors: string[] = []
@@ -38,10 +39,13 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true)
+    setFailure(null)
     try {
       await action()
       pushPending().catch(() => {})
       onClose()
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : 'Something went wrong')
     } finally {
       setBusy(false)
     }
@@ -95,6 +99,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
         </details>
 
         {errors.length > 0 && <ul role="alert" className="space-y-1 text-sm text-red-300">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+        {failure && <p role="alert" className="text-sm text-red-300">{failure}</p>}
         <div className="flex gap-3">
           <button type="button" className={`${primaryButton} flex-1`} disabled={errors.length > 0 || busy} onClick={() => void save()}>Save</button>
           <button type="button" className={secondaryButton} onClick={onClose}>Cancel</button>
@@ -114,7 +119,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
           <div className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-4">
             <p>Delete this payment? Its past payments stay in History.</p>
             <div className="flex gap-3">
-              <button type="button" className={`${primaryButton} flex-1`} disabled={busy} onClick={() => void run(() => deleteRecord('recurring', existing.id))}>Delete payment</button>
+              <button type="button" className={`${primaryButton} flex-1`} disabled={busy} onClick={() => { setConfirmDelete(false); void run(() => deleteRecord('recurring', existing.id)) }}>Delete payment</button>
               <button type="button" className={secondaryButton} onClick={() => setConfirmDelete(false)}>Keep it</button>
             </div>
           </div>

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { saveRecord } from '../../src/db/records'
+import { skipRecurring } from '../../src/money/payments'
 import { pushPending } from '../../src/sync/sync'
 import { renderAt } from './helpers'
 
@@ -11,6 +12,11 @@ vi.mock('../../src/sync/sync', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   pushPending: vi.fn(async () => ({ pushed: 0, failed: 0 })),
 }))
+
+vi.mock('../../src/money/payments', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/money/payments')>()
+  return { ...actual, skipRecurring: vi.fn(actual.skipRecurring) }
+})
 
 beforeEach(async () => {
   await db.delete()
@@ -106,4 +112,15 @@ test('changing the next due date sets the due day from it', async () => {
   fireEvent.change(screen.getByLabelText('Next due'), { target: { value: '2027-03-10' } })
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(async () => expect((await db.recurring.get(r.id))!.due_day).toBe(10))
+})
+
+test('a failed skip shows the error and keeps the form open', async () => {
+  await saveRecord('recurring', { name: 'Rent', category: 'Bills', amount: 100000, varies: false, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true })
+  vi.mocked(skipRecurring).mockRejectedValueOnce(new Error('Disk is full'))
+  renderAt('/payments')
+  await userEvent.click(await screen.findByRole('button', { name: /Rent/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Skip this one' }))
+  expect(await screen.findByText('Disk is full')).toBeInTheDocument()
+  expect(screen.getByRole('dialog', { name: 'Edit payment' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
 })

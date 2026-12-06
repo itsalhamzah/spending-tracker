@@ -169,7 +169,7 @@ Decisions made while building the app from [the plan](spending-tracker-plan.md),
 
 ### Known small issues (not fixed)
 
-- You can type a past due date when editing a payment (a new one starts at today).
+- You can type a past due date for a payment (the date picker suggests today or later for a new one, but nothing checks it on Save).
 - Dialogs have no Escape key or focus handling, and Skip has no undo. "Skip this one" in the payment form doesn't ask first.
 - A parsed Move amount keeps its number if the place's currency is changed after typing.
 - The calendar scan misses events of payments that were ended long ago and fall outside the window; the daily check reads the Recurring tab twice.

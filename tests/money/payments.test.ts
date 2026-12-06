@@ -59,3 +59,15 @@ test('unknown or deleted payments throw', async () => {
   await expect(skipRecurring(r.id)).rejects.toThrow('Payment not found')
   await expect(endRecurring(r.id)).rejects.toThrow('Payment not found')
 })
+
+test('payRecurring refuses an amount that is not above zero, and changes nothing', async () => {
+  const r = await saveRecord('recurring', rec())
+  for (const amount of [0, -5000, Number.NaN]) {
+    await expect(payRecurring(r.id, { amount, date: '2027-01-30', fxRate: 1 })).rejects.toThrow('Check the amount')
+  }
+  await expect(payRecurring(r.id, { amount: 10, date: '2027-01-30', fxRate: 0 }).then(() => 'ok')).resolves.toBe('ok')
+  const usd = await saveRecord('recurring', rec({ currency: 'USD', amount: 12.5 }))
+  await expect(payRecurring(usd.id, { amount: 12.5, date: '2027-01-30', fxRate: 0 })).rejects.toThrow('Set the USD')
+  expect(await db.receipts.count()).toBe(1)
+  expect((await db.recurring.get(usd.id))!.next_due).toBe('2027-01-31')
+})

@@ -4,6 +4,7 @@ import { saveReceipt } from '../db/repo'
 import type { Receipt, Recurring } from '../domain/types'
 import { completeDraft } from '../domain/validate'
 import { loadSettings } from '../settings'
+import { RATE_MESSAGE } from './moves'
 import { nextDueAfter } from './schedule'
 
 const tables = () => [db.receipts, db.items, db.recurring]
@@ -22,8 +23,10 @@ function advance(r: Recurring) {
 
 /** Records one payment as a receipt and moves the due date on, together. */
 export async function payRecurring(id: string, opts: { amount: number; date: string; fxRate: number }): Promise<Receipt> {
+  if (!Number.isFinite(opts.amount) || opts.amount <= 0) throw new Error('Check the amount')
   return db.transaction('rw', tables(), async () => {
     const r = await load(id)
+    if (r.currency === 'USD' && !(Number.isFinite(opts.fxRate) && opts.fxRate > 0)) throw new Error(RATE_MESSAGE)
     const settings = loadSettings()
     const draft = completeDraft({
       store: r.name, date: opts.date, currency: r.currency, payment_method: settings.defaultPayment,

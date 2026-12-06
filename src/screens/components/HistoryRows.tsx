@@ -11,7 +11,7 @@ export interface Stats {
 }
 
 /** "Taxi", "Tomato, Bread" or "Tomato, Bread +3": what a receipt with no store bought. */
-export function itemsSummary(names: string[]): string {
+function itemsSummary(names: string[]): string {
   if (names.length <= 2) return names.join(', ')
   return `${names.slice(0, 2).join(', ')} +${names.length - 2}`
 }

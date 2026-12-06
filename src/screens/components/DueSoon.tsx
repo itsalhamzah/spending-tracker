@@ -8,7 +8,7 @@ import { useSettings } from '../../hooks/useSettings'
 import { payRecurring, skipRecurring } from '../../money/payments'
 import { dueLabel, dueSoon, nextDueAfter } from '../../money/schedule'
 import { pushPending } from '../../sync/sync'
-import { cardClass, Field, inputClass, primaryButton, secondaryButton, SectionTitle, smallButton } from './ui'
+import { cardClass, Field, inputClass, primaryButton, secondaryButton, SectionTitle } from './ui'
 import { useToday } from '../../hooks/useToday'
 
 const RATE_MESSAGE = 'Set the USD → IQD rate in Settings first'
@@ -78,7 +78,7 @@ export function DueSoon({ onMessage }: { onMessage: (text: string) => void }) {
             </span>
             <button type="button" className="shrink-0 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted active:bg-line disabled:opacity-50"
               aria-label={`Skip ${r.name}`} disabled={busyIds.includes(r.id)} onClick={() => setSkipping(r)}>Skip</button>
-            <button type="button" className={`${smallButton} shrink-0 border-accent text-accent`} disabled={busyIds.includes(r.id)}
+            <button type="button" className="shrink-0 rounded-lg border border-accent/70 px-3 py-1.5 text-sm font-semibold text-accent active:bg-accent/15 disabled:opacity-50" disabled={busyIds.includes(r.id)}
               onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
           </li>
         ))}

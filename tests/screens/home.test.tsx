@@ -218,3 +218,9 @@ test('Cancel in the skip question leaves the due date alone', async () => {
   expect(skipRecurring).not.toHaveBeenCalled()
   expect((await db.recurring.get(internet.id))!.next_due).toBe('2026-12-03')
 })
+
+test('a fresh start offers to enter the money you have now', async () => {
+  renderAt('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Enter the money you have now' }))
+  expect(screen.getByRole('dialog', { name: 'Update everyday money' })).toBeInTheDocument()
+})

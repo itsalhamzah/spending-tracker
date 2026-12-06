@@ -21,6 +21,11 @@ export function BalanceHeader({ balances }: { balances: Balances }) {
       </p>
       {short && <p className="text-sm text-red-400">short by {iqd(-safeToSpend)}</p>}
       <SplitBar everyday={everyday} setAside={setAside} />
+      {everyday === 0 && setAside === 0 && balances.savingsTotal === 0 && (
+        <button type="button" className={`${secondaryButton} mt-3 w-full`} onClick={() => setUpdating(true)}>
+          Enter the money you have now
+        </button>
+      )}
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
         <div aria-label="Everyday and set aside" className="contents">
           <Figure label={

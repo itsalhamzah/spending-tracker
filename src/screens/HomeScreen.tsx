@@ -1,6 +1,6 @@
 import { Settings, WifiOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useBalances } from '../hooks/useBalances'
 import { useOnline } from '../hooks/useOnline'
 import { usePendingCount } from '../hooks/usePendingCount'
@@ -12,10 +12,16 @@ import { Screen } from './components/Screen'
 
 export function HomeScreen() {
   const location = useLocation()
+  const navigate = useNavigate()
   const online = useOnline()
   const waitingToSync = usePendingCount()
   const balances = useBalances()
   const [toast, setToast] = useState<string | null>((location.state as { toast?: string } | null)?.toast ?? null)
+
+  // The message rides the history entry: clear it there, so Back to Home doesn't show it again.
+  useEffect(() => {
+    if ((location.state as { toast?: string } | null)?.toast) navigate(location.pathname, { replace: true, state: null })
+  }, [location.state, location.pathname, navigate])
 
   useEffect(() => {
     if (!toast) return

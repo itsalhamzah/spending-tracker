@@ -18,6 +18,9 @@ import { useToday } from '../hooks/useToday'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
 const axisTick = { fill: CHART.tick, fontSize: 11 }
+// Whole days since 1970 for a time axis, so ticks land on dates and not between them.
+const dayNumber = (date: string) => Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) / 86_400_000
+const fromDayNumber = (n: number) => new Date(Math.round(n) * 86_400_000).toISOString().slice(0, 10)
 
 export function InsightsScreen() {
   const today = useToday()
@@ -139,10 +142,12 @@ function PriceHistorySection({ today }: { today: string }) {
       {history.last && (
         <div className={`${cardClass} mt-3 p-3`}>
           <ResponsiveContainer width="100%" height={150} initialDimension={{ width: 320, height: 150 }}>
-            <LineChart data={history.points.map((p, i) => ({ ...p, i }))} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+            <LineChart data={history.points.map((p) => ({ ...p, t: dayNumber(p.date) }))} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke={CHART.grid} />
-              <XAxis dataKey="i" type="category" tickLine={false} axisLine={{ stroke: CHART.baseline }} tick={axisTick} minTickGap={28}
-                tickFormatter={(i: number) => (history.points[i] ? shortDate(history.points[i].date, today) : '')} />
+              {/* Purchases sit at their real dates, so a long gap between them shows as a long gap. */}
+              <XAxis dataKey="t" type="number" domain={['dataMin', 'dataMax']} padding={{ left: 12, right: 12 }} tickLine={false}
+                axisLine={{ stroke: CHART.baseline }} tick={axisTick} minTickGap={28} allowDecimals={false}
+                tickFormatter={(t: number) => shortDate(fromDayNumber(t), today)} />
               <YAxis width={44} tickLine={false} axisLine={false} tick={axisTick} tickFormatter={compactNumber} domain={['auto', 'auto']} />
               <Tooltip cursor={{ stroke: CHART.baseline, strokeWidth: 1 }} content={({ active, payload }) => {
                 const p = payload?.[0]?.payload as PricePoint | undefined

@@ -9,6 +9,7 @@ import { payRecurring, skipRecurring } from '../../money/payments'
 import { dueLabel, dueSoon, nextDueAfter } from '../../money/schedule'
 import { pushPending } from '../../sync/sync'
 import { Field, inputClass, primaryButton, secondaryButton, SectionTitle, smallButton } from './ui'
+import { useToday } from '../../hooks/useToday'
 
 const RATE_MESSAGE = 'Set the USD → IQD rate in Settings first'
 
@@ -19,8 +20,9 @@ export function DueSoon({ onMessage }: { onMessage: (text: string) => void }) {
   const [skipping, setSkipping] = useState<Recurring | null>(null)
   const inFlight = useRef(new Set<string>())
   const [busyIds, setBusyIds] = useState<string[]>([])
+  const today = useToday()
   if (!recurring) return null
-  const rows = dueSoon(recurring, localDate())
+  const rows = dueSoon(recurring, today)
   if (!rows.length) return null
 
   /** Runs one write for a payment; a second tap while it runs is ignored, and a failure is reported. */

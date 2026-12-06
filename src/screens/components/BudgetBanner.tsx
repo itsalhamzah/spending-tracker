@@ -1,12 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, CircleAlert } from 'lucide-react'
 import { itemsBetween, listBudgets } from '../../db/repo'
-import { localDate } from '../../domain/dates'
 import { budgetAlert, monthBudgets } from '../../insights/budgets'
+import { useToday } from '../../hooks/useToday'
 
 /** One line per category at 80% of its monthly limit or over it (spec §7.7). */
 export function BudgetBanner() {
-  const month = localDate().slice(0, 7)
+  const month = useToday().slice(0, 7)
   const budgets = useLiveQuery(
     async () => monthBudgets(await itemsBetween(`${month}-01`, `${month}-31`), await listBudgets(), month).filter((b) => b.level !== 'ok'),
     [month], [])

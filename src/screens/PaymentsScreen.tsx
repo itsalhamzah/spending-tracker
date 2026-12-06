@@ -2,16 +2,16 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { listRecords } from '../db/records'
-import { localDate } from '../domain/dates'
 import { formatAmount } from '../domain/money'
 import type { Recurring } from '../domain/types'
 import { daysUntil, dueLabel, scheduleLabel } from '../money/schedule'
 import { PaymentForm } from './components/PaymentForm'
 import { Screen } from './components/Screen'
 import { cardClass, primaryButton } from './components/ui'
+import { useToday } from '../hooks/useToday'
 
 export function PaymentsScreen() {
-  const today = localDate()
+  const today = useToday()
   const payments = useLiveQuery(() => listRecords('recurring'), [])
   // `undefined` = closed, `null` = adding, a record = editing.
   const [showEnded, setShowEnded] = useState(false)

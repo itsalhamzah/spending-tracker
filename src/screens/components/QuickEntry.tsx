@@ -3,7 +3,6 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { listRecords, saveRecord } from '../../db/records'
 import { categoryHistory, saveReceipt } from '../../db/repo'
-import { localDate } from '../../domain/dates'
 import { formatAmount, parseAmount } from '../../domain/money'
 import type { Category, Currency, MoveType } from '../../domain/types'
 import { completeDraft, draftErrors } from '../../domain/validate'
@@ -13,6 +12,7 @@ import { useSettings } from '../../hooks/useSettings'
 import { RATE_MESSAGE, recordMove } from '../../money/moves'
 import { pushPending } from '../../sync/sync'
 import { Field, inputClass, primaryButton, secondaryButton } from './ui'
+import { useToday } from '../../hooks/useToday'
 
 const MODES = ['Spent', 'Received', 'Move'] as const
 type Mode = (typeof MODES)[number]
@@ -42,7 +42,7 @@ export function QuickEntry({ onMessage }: { onMessage: (text: string) => void })
   const inFlight = useRef(false)
 
   const usdRateSet = settings.usdToIqd !== null && settings.usdToIqd > 0
-  const today = localDate()
+  const today = useToday()
   const defaults = { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment }
   const entry = parseEntryText(text, { today, categoryFor: (name) => guessCategory(name, history) })
   const completed = completeDraft(entry.draft, defaults)

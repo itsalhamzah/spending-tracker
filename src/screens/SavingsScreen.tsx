@@ -1,7 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
 import { listRecords, saveRecord } from '../db/records'
-import { localDate } from '../domain/dates'
 import { formatAmount, roundMoney } from '../domain/money'
 import type { Recurring } from '../domain/types'
 import { useBalances } from '../hooks/useBalances'
@@ -13,6 +12,7 @@ import { PlaceCard, type PlaceActions } from './components/PlaceCard'
 import { Screen } from './components/Screen'
 import { type NewPlace, SavingsForm } from './components/SavingsForm'
 import { primaryButton } from './components/ui'
+import { useToday } from '../hooks/useToday'
 
 const NO_PAYMENTS: Recurring[] = []
 
@@ -24,7 +24,7 @@ export function SavingsScreen() {
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const inFlight = useRef(false)
-  const today = localDate()
+  const today = useToday()
 
   useEffect(() => {
     if (!toast) return

@@ -4,13 +4,15 @@ import { Link } from 'react-router-dom'
 import { db } from '../db/db'
 import { listReceipts } from '../db/repo'
 import { listRecords } from '../db/records'
-import { dayLabel, localDate } from '../domain/dates'
+import { dayLabel } from '../domain/dates'
 import { type Entry, IncomeRow, MoveRow, ReceiptRow, type Stats } from './components/HistoryRows'
 import { RecordSheet, type Target } from './components/RecordSheet'
 import { Screen } from './components/Screen'
 import { secondaryButton } from './components/ui'
+import { useToday } from '../hooks/useToday'
 
 export function HistoryScreen() {
+  const today = useToday()
   const data = useLiveQuery(async () => {
     const [receipts, income, moves, places] = await Promise.all([
       listReceipts(), listRecords('income'), listRecords('moves'), listRecords('savings'),
@@ -54,7 +56,6 @@ export function HistoryScreen() {
     if (last?.date === e.date) last.entries.push(e)
     else groups.push({ date: e.date, entries: [e] })
   }
-  const today = localDate()
   const placeName = (id: string | null) => (id === null ? 'Everyday' : (data.names.get(id) ?? 'Savings'))
 
   return (

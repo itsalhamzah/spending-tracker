@@ -6,7 +6,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, Res
 import { db } from '../db/db'
 import { listRecords } from '../db/records'
 import { itemsBetween, knownItemNames } from '../db/repo'
-import { addMonths, localDate, monthLabel, shortDate, weekdayDate } from '../domain/dates'
+import { addMonths, monthLabel, shortDate, weekdayDate } from '../domain/dates'
 import { formatAmount, formatPlain } from '../domain/money'
 import { CATEGORIES } from '../domain/types'
 import { CATEGORY_COLORS, CHART, compactNumber } from '../insights/colors'
@@ -14,12 +14,13 @@ import { type PricePoint, priceHistory } from '../insights/prices'
 import { monthlySummary } from '../insights/summary'
 import { Screen } from './components/Screen'
 import { cardClass, Field, inputClass, SectionTitle, smallButton } from './components/ui'
+import { useToday } from '../hooks/useToday'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
 const axisTick = { fill: CHART.tick, fontSize: 11 }
 
 export function InsightsScreen() {
-  const today = localDate()
+  const today = useToday()
   const thisMonth = today.slice(0, 7)
   const [month, setMonth] = useState(thisMonth)
   const items = useLiveQuery(() => itemsBetween(`${month}-01`, `${month}-31`), [month])

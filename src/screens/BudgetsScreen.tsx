@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, CircleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { itemsBetween, listBudgets, setBudget } from '../db/repo'
-import { localDate, monthLabel } from '../domain/dates'
+import { monthLabel } from '../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../domain/money'
 import { CATEGORIES, type Category } from '../domain/types'
 import { type BudgetLevel, monthBudgets } from '../insights/budgets'
@@ -10,12 +10,13 @@ import { CATEGORY_COLORS } from '../insights/colors'
 import { pushPending } from '../sync/sync'
 import { Screen } from './components/Screen'
 import { cardClass, inputClass } from './components/ui'
+import { useToday } from '../hooks/useToday'
 
 // Status colours (good / warning / critical); each state also has a text label, never colour alone.
 const LEVEL_COLOR: Record<BudgetLevel, string> = { ok: '#0aac23', warn: '#f59e0b', over: '#dc3c3d' }
 
 export function BudgetsScreen() {
-  const month = localDate().slice(0, 7)
+  const month = useToday().slice(0, 7)
   const data = useLiveQuery(async () => {
     const budgets = await listBudgets()
     return { budgets, status: monthBudgets(await itemsBetween(`${month}-01`, `${month}-31`), budgets, month) }

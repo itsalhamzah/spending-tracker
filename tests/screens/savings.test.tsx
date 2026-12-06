@@ -5,8 +5,14 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { saveRecord } from '../../src/db/records'
 import { saveSettings } from '../../src/settings'
+import { recordMove } from '../../src/money/moves'
 import { pushPending } from '../../src/sync/sync'
 import { renderAt } from './helpers'
+
+vi.mock('../../src/money/moves', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/money/moves')>()
+  return { ...actual, recordMove: vi.fn(actual.recordMove) }
+})
 
 vi.mock('../../src/sync/sync', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -187,4 +193,18 @@ test('an ended payment does not block archiving', async () => {
   renderAt('/savings')
   await userEvent.click(await screen.findByRole('button', { name: 'Archive' }))
   await waitFor(async () => expect((await db.savings.get(p.id))!.archived).toBe(true))
+})
+
+test('if the starting balance fails to save, the place is not saved either, so Save can be tapped again', async () => {
+  vi.mocked(recordMove).mockRejectedValueOnce(new Error('Disk full'))
+  renderAt('/savings')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add savings place' }))
+  await userEvent.type(screen.getByLabelText('Name'), 'Tuition fund')
+  await userEvent.type(screen.getByLabelText('Starting balance (optional)'), '650,000')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Disk full')).toBeInTheDocument()
+  expect(await db.savings.count()).toBe(0)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(async () => expect(await db.moves.count()).toBe(1))
+  expect(await db.savings.count()).toBe(1)
 })

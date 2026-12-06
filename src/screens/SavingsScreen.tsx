@@ -13,6 +13,7 @@ import { Screen } from './components/Screen'
 import { type NewPlace, SavingsForm } from './components/SavingsForm'
 import { primaryButton } from './components/ui'
 import { useToday } from '../hooks/useToday'
+import { db } from '../db/db'
 
 const NO_PAYMENTS: Recurring[] = []
 
@@ -53,8 +54,11 @@ export function SavingsScreen() {
   async function addPlace(p: NewPlace) {
     const ok = await guarded(async () => {
       if (p.currency === 'USD' && p.start > 0 && (usdToIqd === null || usdToIqd <= 0)) throw new Error(RATE_MESSAGE)
-      const place = await saveRecord('savings', { name: p.name, currency: p.currency, goal: p.goal, archived: false })
-      if (p.start > 0) await recordMove({ type: 'update', place, amount: p.start, note: 'Starting balance', usdToIqd, date: today })
+      // One transaction: if the starting balance can't be saved, the place isn't either, so a retry doesn't add it twice.
+      await db.transaction('rw', db.savings, db.moves, async () => {
+        const place = await saveRecord('savings', { name: p.name, currency: p.currency, goal: p.goal, archived: false })
+        if (p.start > 0) await recordMove({ type: 'update', place, amount: p.start, note: 'Starting balance', usdToIqd, date: today })
+      })
       return 'Saved'
     })
     if (ok) setAdding(false)

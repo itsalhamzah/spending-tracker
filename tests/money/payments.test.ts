@@ -71,3 +71,11 @@ test('payRecurring refuses an amount that is not above zero, and changes nothing
   expect(await db.receipts.count()).toBe(1)
   expect((await db.recurring.get(usd.id))!.next_due).toBe('2027-01-31')
 })
+
+test('a dollar payment is recorded in dollars at the rate given, and counts in IQD', async () => {
+  const r = await saveRecord('recurring', rec({ name: 'Netflix', currency: 'USD', amount: 12.5, category: 'Bills' }))
+  const receipt = await payRecurring(r.id, { amount: 12.5, date: '2027-01-30', fxRate: 1310 })
+  expect(receipt).toMatchObject({ currency: 'USD', fx_rate: 1310, items_total: 12.5 })
+  const [item] = await db.items.where('receipt_id').equals(receipt.id).toArray()
+  expect(item).toMatchObject({ currency: 'USD', line_total: 12.5, amount_iqd: 16375 })
+})

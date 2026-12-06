@@ -332,3 +332,20 @@ test('pull recomputes a receipt items_total from its pulled items', async () => 
   await pullAll()
   expect((await db.receipts.get('R1'))!.items_total).toBe(3500)
 })
+
+test('a record request failing part way keeps what went out synced and the rest pending, and a retry sends only the rest', async () => {
+  await saveRecord('income', income50k)
+  await saveRecord('savings', place)
+  await saveRecord('recurring', internet)
+  handler = (call) => (call.data.tab === 'Savings' ? { ok: false, code: 'SERVER', message: 'Sheet busy' } : confirmAll(call))
+  await expect(pushPending()).resolves.toEqual({ pushed: 1, failed: 2 })
+  expect(calls.map((c) => c.data.tab)).toEqual(['Income', 'Savings'])
+  expect((await db.income.toArray())[0].sync_status).toBe('synced')
+  expect((await db.savings.toArray())[0].sync_status).toBe('pending')
+  expect((await db.recurring.toArray())[0].sync_status).toBe('pending')
+
+  calls = []
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 2, failed: 0 })
+  expect(calls.map((c) => c.data.tab)).toEqual(['Savings', 'Recurring'])
+})

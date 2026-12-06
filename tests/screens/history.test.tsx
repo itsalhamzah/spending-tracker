@@ -57,15 +57,16 @@ test('a card shows the store, item count, total and a dot while waiting to sync'
   expect(within(usdCard).getByText('16,250 IQD')).toBeInTheDocument()
   expect(within(usdCard).getByLabelText('Waiting to sync')).toBeInTheDocument()
 
-  const noStore = screen.getByRole('link', { name: /No store/ })
-  expect(within(noStore).getByText('1 item')).toBeInTheDocument()
+  // With no store, the item names the purchase.
+  const noStore = screen.getByRole('link', { name: /^Tomato/ })
+  expect(within(noStore).queryByText('1 item')).toBeNull()
   expect(within(noStore).getByText('1,000 IQD')).toBeInTheDocument()
   expect(within(noStore).queryByLabelText('Waiting to sync')).toBeNull()
 })
 
 test('an empty history says so and links Home', async () => {
   renderAt('/history')
-  expect(await screen.findByText('Nothing yet.')).toBeInTheDocument()
+  expect(await screen.findByText(/^Nothing yet\./)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')
 })
 
@@ -165,4 +166,15 @@ test('Delete is only offered for saved receipts', async () => {
   renderAt('/review')
   await screen.findByLabelText('Item 1 name')
   expect(screen.queryByRole('button', { name: 'Delete receipt' })).toBeNull()
+})
+
+test('a day shows what was spent, and a store with one item names the item', async () => {
+  await save({ store: 'Mazi' }, [{ item: 'Pepsi', line_total: 4500, unit_price: 4500 }])
+  await save({ store: '' }, [{ item: 'Taxi', line_total: 5000, unit_price: 5000 }])
+  await save({ store: '' }, [{ item: 'Tomato' }, { item: 'Bread' }, { item: 'Rice' }])
+  renderAt('/history')
+  expect(await screen.findByLabelText('Spent this day')).toHaveTextContent('12,500 IQD spent')
+  expect(within(screen.getByRole('link', { name: /^Mazi/ })).getByText('Pepsi')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /^Taxi/ })).toBeInTheDocument()
+  expect(within(screen.getByRole('link', { name: /^Tomato, Bread \+1/ })).getByText('3 items')).toBeInTheDocument()
 })

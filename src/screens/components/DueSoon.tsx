@@ -8,7 +8,7 @@ import { useSettings } from '../../hooks/useSettings'
 import { payRecurring, skipRecurring } from '../../money/payments'
 import { dueLabel, dueSoon, nextDueAfter } from '../../money/schedule'
 import { pushPending } from '../../sync/sync'
-import { Field, inputClass, primaryButton, secondaryButton, SectionTitle, smallButton } from './ui'
+import { cardClass, Field, inputClass, primaryButton, secondaryButton, SectionTitle, smallButton } from './ui'
 import { useToday } from '../../hooks/useToday'
 
 const RATE_MESSAGE = 'Set the USD → IQD rate in Settings first'
@@ -66,20 +66,20 @@ export function DueSoon({ onMessage }: { onMessage: (text: string) => void }) {
   return (
     <section aria-label="Due soon">
       <SectionTitle>Due soon</SectionTitle>
-      <ul className="space-y-2">
+      <ul className={`${cardClass} divide-y divide-line`}>
         {rows.map(({ recurring: r, days }) => (
-          <li key={r.id} className="rounded-2xl border border-line bg-surface p-3">
-            <div className="flex items-center justify-between gap-3">
-              <span className="min-w-0">
-                <span className="block truncate font-medium">{r.name}</span>
-                <span className={`block text-sm ${days < 0 ? 'text-red-400' : 'text-muted'}`}>{dueLabel(days)}</span>
+          <li key={r.id} className="flex items-center gap-3 py-2.5 pl-3 pr-2">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{r.name}</span>
+              <span className="block text-sm tabular-nums text-muted">
+                <span className={days < 0 ? 'text-red-400' : days <= 1 ? 'text-accent' : ''}>{dueLabel(days)}</span>
+                {' · '}<span>{`${r.varies ? '~' : ''}${formatAmount(r.amount, r.currency)}`}</span>
               </span>
-              <span className="shrink-0 tabular-nums">{r.varies ? '~' : ''}{formatAmount(r.amount, r.currency)}</span>
-            </div>
-            <div className="mt-2 flex justify-end gap-2">
-              <button type="button" className={smallButton} aria-label={`Skip ${r.name}`} disabled={busyIds.includes(r.id)} onClick={() => setSkipping(r)}>Skip</button>
-              <button type="button" className={`${smallButton} border-accent text-accent`} disabled={busyIds.includes(r.id)} onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
-            </div>
+            </span>
+            <button type="button" className="shrink-0 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted active:bg-line disabled:opacity-50"
+              aria-label={`Skip ${r.name}`} disabled={busyIds.includes(r.id)} onClick={() => setSkipping(r)}>Skip</button>
+            <button type="button" className={`${smallButton} shrink-0 border-accent text-accent`} disabled={busyIds.includes(r.id)}
+              onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
           </li>
         ))}
       </ul>

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { Pencil } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 import { saveRecord } from '../../db/records'
 import { localDate } from '../../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../../domain/money'
@@ -10,22 +11,61 @@ const iqd = (n: number) => formatAmount(n, 'IQD')
 
 export function BalanceHeader({ balances }: { balances: Balances }) {
   const [updating, setUpdating] = useState(false)
-  const short = balances.safeToSpend < 0
+  const { everyday, setAside, safeToSpend } = balances
+  const short = safeToSpend < 0
   return (
-    <div className="mb-2">
+    <div className="mb-1">
       <p className="text-sm font-medium text-muted">Safe to spend</p>
-      <p aria-label="Safe to spend amount" className={`text-[40px] font-semibold leading-tight tracking-tight tabular-nums ${short ? 'text-red-400' : ''}`}>
-        {iqd(balances.safeToSpend)}
+      <p aria-label="Safe to spend amount" className={`text-[44px] font-semibold leading-[1.1] tracking-tight tabular-nums ${short ? 'text-red-400' : ''}`}>
+        {iqd(safeToSpend)}
       </p>
-      {short && <p className="text-sm text-red-400">short by {iqd(-balances.safeToSpend)}</p>}
-      <p aria-label="Everyday and set aside" className="mt-1 text-sm text-muted">
-        <button type="button" className="underline decoration-dotted underline-offset-4" onClick={() => setUpdating(true)}>
-          Everyday {iqd(balances.everyday)}
-        </button>
-        {' · '}set aside {iqd(balances.setAside)}
-      </p>
-      <p aria-label="Savings and total" className="text-sm text-muted">Savings {iqd(balances.savingsTotal)} · Total {iqd(balances.total)}</p>
-      {updating && <UpdateEveryday everyday={balances.everyday} onClose={() => setUpdating(false)} />}
+      {short && <p className="text-sm text-red-400">short by {iqd(-safeToSpend)}</p>}
+      <SplitBar everyday={everyday} setAside={setAside} />
+      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+        <div aria-label="Everyday and set aside" className="contents">
+          <Figure label={
+            <button type="button" className="inline-flex items-center gap-1 text-muted active:text-text" onClick={() => setUpdating(true)}
+              aria-label={`Everyday ${iqd(everyday)}. Tap to correct it`}>
+              Everyday<Pencil size={12} aria-hidden="true" />
+            </button>
+          } value={iqd(everyday)} />
+          <Figure label={<span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="set-aside-swatch h-2.5 w-2.5 rounded-sm" />Set aside</span>} value={iqd(setAside)} />
+        </div>
+        <div aria-label="Savings and total" className="contents">
+          <Figure label="Savings" value={iqd(balances.savingsTotal)} />
+          <Figure label="Total" value={iqd(balances.total)} />
+        </div>
+      </dl>
+      {updating && <UpdateEveryday everyday={everyday} onClose={() => setUpdating(false)} />}
+    </div>
+  )
+}
+
+function Figure({ label, value }: { label: ReactNode; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-muted">{label}</dt>
+      <dd className="truncate font-medium tabular-nums">{value}</dd>
+    </div>
+  )
+}
+
+/**
+ * Everyday money as one bar: the amber part is safe to spend, the striped part is held back for payments.
+ * When more is held back than there is, the bar is all stripes with a red end.
+ */
+function SplitBar({ everyday, setAside }: { everyday: number; setAside: number }) {
+  if (everyday <= 0 && setAside <= 0) return null
+  const whole = Math.max(everyday, setAside, 1)
+  const safe = Math.max(0, everyday - setAside)
+  const held = Math.min(setAside, Math.max(everyday, 0))
+  const missing = Math.max(0, setAside - Math.max(everyday, 0))
+  const pct = (n: number) => `${(n / whole) * 100}%`
+  return (
+    <div aria-hidden="true" className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-line">
+      {safe > 0 && <div className="h-full bg-accent" style={{ width: pct(safe) }} />}
+      {held > 0 && <div className="set-aside-swatch h-full" style={{ width: pct(held) }} />}
+      {missing > 0 && <div className="h-full bg-red-500/70" style={{ width: pct(missing) }} />}
     </div>
   )
 }

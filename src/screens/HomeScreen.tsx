@@ -50,9 +50,9 @@ export function HomeScreen() {
 
       <BudgetBanner />
       {balances && <BalanceHeader balances={balances} />}
-      <DueSoon onMessage={setToast} />
-
+      {/* Logging a purchase is the most common job, so the entry box comes before the list of payments. */}
       <QuickEntry onMessage={setToast} />
+      <DueSoon onMessage={setToast} />
 
       {toast && (
         <div role="status" className="toast fixed inset-x-0 z-40 mx-auto w-fit rounded-full bg-text px-4 py-2 text-sm font-semibold text-bg shadow-lg">

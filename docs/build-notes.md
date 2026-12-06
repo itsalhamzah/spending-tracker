@@ -191,3 +191,14 @@ Branch `claude/overnight-fixes`. Each fix has a test that failed first.
 - New tests: a record-table request failing part way through a push, then the retry; a dollar payment at a rate.
 - Checked in a headless browser on the built app: the Home preview and the price chart.
 - Nothing in `apps-script/` changed, so no `clasp push` or redeploy is needed.
+
+## UI polish (7 December 2026)
+
+Branch `claude/ui-polish`, on top of `claude/overnight-fixes`. Same look (dark, amber, Outfit); the changes are about order, density and feedback.
+
+- Home: quick entry comes right after Safe to spend (logging is the most common job); Due soon follows as one compact list with Skip and Paid on each row. Everyday money is drawn as a bar: amber = safe to spend, amber stripes = set aside, red = what is missing. The four figures sit in a grid; a pencil marks Everyday as tappable. An empty Home offers "Enter the money you have now".
+- History: one card per day, with the day's spending in the header. A receipt without a store is named by its items ("Taxi", "Tomato, Bread +1"); a store with one item shows the item under it. Money in is green.
+- Payments: one list, "About N IQD a month" for repeating payments (yearly ÷ 12, every 6 months ÷ 6; one-time left out), overdue in red, today/tomorrow in amber, "Show ended (n)".
+- Forms: a new payment or a blank Review form no longer opens with a list of errors; they show once something is typed. Save stays disabled until the form is complete.
+- Buttons: disabled buttons are grey, not a dim amber. Section titles are sentence case. Keyboard focus is visible.
+- Checked with screenshots of every screen at iPhone size (390 × 844) before and after.

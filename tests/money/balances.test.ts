@@ -141,3 +141,14 @@ describe('computeBalances', () => {
     expect(b.total).toBe(140000)
   })
 })
+
+test('a dollar place balance is in whole cents, and its IQD figure matches it', () => {
+  // A 10,000 IQD receipt paid from a dollar place at 1,310 IQD per dollar is $7.633…
+  const b = computeBalances({
+    receipts: [receipt({ items_total: 10000, paid_from: 'usd' })],
+    income: [], moves: [move('update', 'usd', 100, { currency: 'USD', fx_rate: 1310, amount_iqd: 131000 })],
+    savings: [place('usd', 'USD')], recurring: [], today: '2026-12-01', usdToIqd: 1310,
+  })
+  expect(b.savings[0].balance).toBe(92.37)
+  expect(b.savings[0].balance_iqd).toBe(Math.round(92.37 * 1310))
+})

@@ -1,5 +1,5 @@
 import { addDays } from '../domain/dates'
-import { toIqd } from '../domain/money'
+import { roundMoney, toIqd } from '../domain/money'
 import type { Income, Move, Receipt, Recurring, SavingsPlace } from '../domain/types'
 import { addMonthsKeepingDay, daysUntil } from './schedule'
 
@@ -74,6 +74,7 @@ export function computeBalances(input: {
       const iqd = toIqd(r.items_total, r.currency, r.fx_rate)
       balance -= place.currency === 'IQD' ? iqd : usdToIqd ? iqd / usdToIqd : 0
     }
+    balance = roundMoney(balance, place.currency) // whole dinars or cents, so the IQD figure matches what is shown
     const balance_iqd = place.currency === 'IQD' ? balance : usdToIqd ? Math.round(balance * usdToIqd) : 0
     return { place, balance, balance_iqd }
   })

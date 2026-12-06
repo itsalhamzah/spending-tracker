@@ -125,11 +125,9 @@ Decisions made while building the app from [the plan](spending-tracker-plan.md),
 
 ## Known small issues (not fixed)
 
-- the "Saved" toast can show again on browser Back (it rides location.state).
-- captures taken before Settings has a URL/token fail with "Check Settings…" and need a Retry each once connected.
 - there is no UI for a receipt's `note` (the column exists and is kept on edit; the spec lists no note field on Review).
-- the price chart spaces purchases evenly instead of by time.
 - deleting a receipt leaves its image file in Drive.
+- (fixed in December: the "Saved" toast on Back, and the price chart spacing. The capture queue is gone.)
 
 ## Final review
 
@@ -171,13 +169,25 @@ Decisions made while building the app from [the plan](spending-tracker-plan.md),
 
 ### Known small issues (not fixed)
 
-- Text reader: unit words inside a name ("tea pack 1500") cause a problem; "milk 1 l 2000" is not understood; a store name with "and" splits; the Arabic comma is not a separator; words ending in -ches/-shes become "Sandwiche"/"Peache" when made singular.
-- A dollar savings place's balance is not rounded to cents, so its IQD figure can differ by 1 IQD from the dollars shown.
-- You can type a past due date for a new payment, and a payment's amount is not re-checked when you tap Paid.
-- Dialogs have no Escape key or focus handling, and Skip has no undo.
-- Home's balances keep yesterday's "today" until something in the data changes after midnight.
+- You can type a past due date when editing a payment (a new one starts at today).
+- Dialogs have no Escape key or focus handling, and Skip has no undo. "Skip this one" in the payment form doesn't ask first.
 - A parsed Move amount keeps its number if the place's currency is changed after typing.
-- If saving a move fails after a new savings place was saved, the form stays open and retrying would add the place twice.
 - The calendar scan misses events of payments that were ended long ago and fall outside the window; the daily check reads the Recurring tab twice.
 - A place archived on another device at the very same moment can still receive a move.
-- Several tests are missing for edge cases (cross-currency shortage, dollar payments with a rate, History ordering, sync partial failures). The behaviour was checked by hand.
+- Several tests are missing for edge cases (cross-currency shortage, History ordering). The behaviour was checked by hand.
+
+## Overnight fixes (7 December 2026)
+
+Branch `claude/overnight-fixes`. Each fix has a test that failed first.
+
+- Text reader: the Arabic comma (،) separates items; a comma between Arabic digits is a thousands separator ("coffee ٣,٠٠٠" was read as 3 IQD); plurals like sandwiches, peaches, boxes become Sandwich, Peach, Box, while fries, chips, jeans stay plural; "tea pack 1500" is one pack; "at Mazi and Sons" keeps the whole store; "fish and chips 7000" is one item. A part before "and" joins the next only when it has no number, so a bad amount is still reported, never swallowed.
+- Category guesses: Pepsi, Indomie, sauces, fries, tissues, wipes, toilet paper and similar go to Groceries. His own earlier choice still wins.
+- `useToday` re-renders screens at local midnight and when the home-screen app comes back from the background (iOS freezes timers while it is hidden). Safe to spend, Due soon, Payments, History, Savings, Insights and the budget banner use it.
+- Home clears the "Saved" message from the history entry after showing it.
+- A new savings place and its starting balance are saved in one transaction.
+- Dollar savings balances are rounded to cents before the IQD figure is worked out.
+- `payRecurring` refuses an amount that isn't above 0 and a dollar payment without a rate, before writing anything.
+- Price history uses a time axis (whole days), so gaps between purchases show.
+- New tests: a record-table request failing part way through a push, then the retry; a dollar payment at a rate.
+- Checked in a headless browser on the built app: the Home preview and the price chart.
+- Nothing in `apps-script/` changed, so no `clasp push` or redeploy is needed.

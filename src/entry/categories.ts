@@ -8,7 +8,8 @@ const WORDS: [Category, string[]][] = [
   ['Food', ['restaurant', 'lunch', 'dinner', 'breakfast', 'sandwich', 'shawarma', 'pizza', 'burger', 'falafel']],
   ['Shopping', ['clothes', 'shoes', 'shirt', 'bag', 'gift']],
   ['Groceries', ['tomato', 'bread', 'milk', 'egg', 'rice', 'sugar', 'oil', 'cheese', 'chicken', 'meat', 'fruit', 'vegetable',
-    'potato', 'onion', 'cucumber', 'yogurt', 'flour']],
+    'potato', 'onion', 'cucumber', 'yogurt', 'flour', 'pepsi', 'cola', 'ketchup', 'mayo', 'mayonnaise', 'sauce', 'indomie',
+    'noodle', 'pasta', 'fries', 'tissue', 'wipe', 'toilet paper', 'soap', 'shampoo', 'detergent']],
 ]
 
 /** His own earlier choice for this name wins; otherwise the first word list that matches; otherwise Other. */

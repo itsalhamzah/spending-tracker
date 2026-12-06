@@ -58,3 +58,33 @@ test('numbers that are not against a unit word are left alone', () => {
   expect(lines('tomato 3,000').map((l) => l[4])).toEqual([3000])
   expect(lines('5star hotel 20000')).toEqual([['5star Hotel', 1, 'pc', null, 20000, expect.any(String)]])
 })
+test('the Arabic comma separates items', () => {
+  expect(lines('bread 500، tea 1000').map((l) => [l[0], l[4]])).toEqual([['Bread', 500], ['Tea', 1000]])
+})
+test('a comma between Arabic digits is a thousands separator, not a new item', () => {
+  expect(lines('coffee ٣,٠٠٠').map((l) => l[4])).toEqual([3000])
+  expect(read('coffee ٣,٠٠٠').problems).toEqual([])
+})
+test('plural names become singular without a stray e', () => {
+  expect(['sandwiches 1', 'peaches 1', 'dishes 1', 'boxes 1', 'glasses 1', 'buses 1', 'fries 1', 'tomatoes 1', 'batteries 1', 'tissues 1']
+    .map((t) => lines(t)[0][0])).toEqual(['Sandwich', 'Peach', 'Dish', 'Box', 'Glasses', 'Bus', 'Fries', 'Tomato', 'Battery', 'Tissue'])
+})
+test('a unit with no quantity means one of it', () => {
+  expect(lines('tea pack 1500')).toEqual([['Tea', 1, 'pack', null, 1500, 'Café']])
+  expect(lines('chicken kg 8000')).toEqual([['Chicken', 1, 'kg', null, 8000, 'Groceries']])
+})
+test('"and" inside a store name or an item name does not split it', () => {
+  const e = read('bread 500 at mazi and sons')
+  expect(e).toMatchObject({ problems: [], draft: { store: 'Mazi And Sons' } })
+  expect(lines('fish and chips 7000').map((l) => [l[0], l[4]])).toEqual([['Fish And Chips', 7000]])
+  expect(lines('bread 500 and tea 1000').map((l) => [l[0], l[4]])).toEqual([['Bread', 500], ['Tea', 1000]])
+})
+test('a line that is only a name with no price is still reported', () => {
+  expect(read('tomato\ntaxi 5000').problems).toEqual(['tomato'])
+})
+test('-ie words and words that stay plural', () => {
+  expect(['cookies 1', 'jeans 1', 'chips 1', 'houses 1', 'taxes 1'].map((t) => lines(t)[0][0])).toEqual(['Cookie', 'Jeans', 'Chips', 'House', 'Tax'])
+})
+test('a part with an unreadable number is reported, not joined into the next item', () => {
+  expect(read('3000 and taxi 5000')).toMatchObject({ problems: ['3000'], draft: { items: [expect.objectContaining({ item: 'Taxi', line_total: 5000 })] } })
+})

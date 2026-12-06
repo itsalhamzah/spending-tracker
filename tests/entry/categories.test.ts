@@ -7,7 +7,12 @@ test('guessCategory prefers his own history', () => {
   expect(guessCategory('Socks', new Map())).toBe('Other')
 })
 test('guessCategory matches whole words only', () => {
-  for (const n of ['Steak', 'Toilet Paper', 'Cabbage', 'Headphones']) expect(guessCategory(n, new Map())).toBe('Other')
+  for (const n of ['Steak', 'Toilet Brush', 'Cabbage', 'Headphones']) expect(guessCategory(n, new Map())).toBe('Other')
   expect(guessCategory('Water Bill', new Map())).toBe('Bills')
   expect(guessCategory('Café Latte', new Map())).toBe('Café')
+})
+test('everyday shop items land in Groceries', () => {
+  for (const name of ['Pepsi', 'Indomie', 'Ketchup', 'Mayo Sauce', 'Fries', 'Tissue', 'Wipe', 'Toilet Paper'])
+    expect(guessCategory(name, new Map())).toBe('Groceries')
+  expect(guessCategory('Sandwich', new Map())).toBe('Food')
 })

@@ -51,7 +51,8 @@ export function parseEntryText(text: string, opts: { today: string; categoryFor:
     return n == null ? null : n * t.mult
   }
 
-  for (const typed of text.split(/\n|(?<!\d),|,(?!\d)|\band\b/i)) {
+  // Hard breaks: new lines and commas (English or Arabic). A comma between two digits is a thousands separator.
+  for (const typed of text.split(/\n|،|(?<![\d٠-٩۰-۹]),|,(?![\d٠-٩۰-۹])/)) {
     const original = typed.trim()
     if (!original) continue
     let seg = original
@@ -70,6 +71,7 @@ export function parseEntryText(text: string, opts: { today: string; categoryFor:
     if (yes || tod) draft.date = (yes?.index ?? -1) > (tod?.index ?? -1) ? addDays(opts.today, -1) : opts.today
     for (const [re] of PAYMENTS) seg = seg.replace(re, ' ')
     seg = seg.replace(/\b(yesterday|today)\b/gi, ' ')
+    // The store is read before "and" splits items, so "at Mazi and Sons" stays one name.
     const at = /^(.*)\bat\s+(.+)$/is.exec(seg)
     if (at) {
       draft.store = at[2].trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
@@ -77,9 +79,24 @@ export function parseEntryText(text: string, opts: { today: string; categoryFor:
     }
     if (!seg.trim()) continue
 
-    const item = readItem(tokenize(seg), amount, quantity)
-    if (item) draft.items.push({ ...item, original_text: null, category: opts.categoryFor(item.item) })
-    else problems.push(original)
+    // "and" separates items, unless the part before it has no number at all: then it is part of a name
+    // ("fish and chips 7000"). A part with a number that can't be read is reported, never joined.
+    const parts = seg.split(/\band\b/i).map((p) => p.trim()).filter(Boolean)
+    let carry = ''
+    for (let i = 0; i < parts.length; i++) {
+      const part = carry ? `${carry} and ${parts[i]}` : parts[i]
+      const toks = tokenize(part)
+      const item = readItem(toks, amount, quantity)
+      if (item) {
+        draft.items.push({ ...item, original_text: null, category: opts.categoryFor(item.item) })
+        carry = ''
+      } else if (i < parts.length - 1 && !toks.some((t) => t.k === 'num')) {
+        carry = part
+      } else {
+        problems.push(parts.length === 1 ? original : part)
+        carry = ''
+      }
+    }
   }
   return { draft, problems }
 }
@@ -111,6 +128,11 @@ function readItem(t: Tok[], amount: (t: Tok) => number | null, quantity: (t: Tok
   if (n >= 4 && isNum(t[n - 1]) && t[n - 2].k === 'unit' && isNum(t[n - 3])) {
     const name = nameOf(t.slice(0, n - 3)), qty = quantity(t[n - 3]), total = amount(t[n - 1])
     return name && qty != null && total != null ? { ...base, item: name, quantity: qty, unit: (t[n - 2] as { unit: DraftItem['unit'] }).unit, line_total: total } : null
+  }
+  // <name> <unit> <amount>: one of the unit ("tea pack 1500")
+  if (n >= 3 && isNum(t[n - 1]) && t[n - 2].k === 'unit' && !isNum(t[n - 3])) {
+    const name = nameOf(t.slice(0, n - 2)), total = amount(t[n - 1])
+    return name && total != null ? { ...base, item: name, unit: (t[n - 2] as { unit: DraftItem['unit'] }).unit, line_total: total } : null
   }
   // <name> <amount>   and   <amount> <name>
   const nameFirst = isNum(t[n - 1])

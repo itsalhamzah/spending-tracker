@@ -135,7 +135,7 @@ test('a place with money cannot be archived', async () => {
   const p = await place()
   await update(p.id, 1000)
   renderAt('/savings')
-  expect(await screen.findByText('Move the money out first')).toBeInTheDocument()
+  expect(await screen.findByText('To archive this place, move the money out first.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull()
 })
 

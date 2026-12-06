@@ -72,7 +72,7 @@ export function PlaceCard({ row, payments, usdToIqd, today, actions }: {
         <button type="button" className={smallButton} onClick={() => open('move')}>Move money</button>
         {empty && <button type="button" className={smallButton} disabled={actions.busy} onClick={() => void actions.archive(row)}>Archive</button>}
       </div>
-      {!empty && <p className="mt-2 text-xs text-muted">Move the money out first</p>}
+      {!empty && <p className="mt-2 text-xs text-muted">To archive this place, move the money out first.</p>}
 
       {panel === 'update' && (
         <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); if (amount !== null && !actions.busy) void submit(actions.updateBalance(row, amount)) }}>

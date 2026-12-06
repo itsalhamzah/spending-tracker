@@ -89,6 +89,8 @@ export function ReviewScreen() {
   const [form, setForm] = useState<Form | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  // A blank form doesn't open with a list of errors: they show once something has been typed.
+  const [touched, setTouched] = useState(false)
   const [attached, setAttached] = useState<Blob | null>(null)
   const [attachError, setAttachError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -140,7 +142,7 @@ export function ReviewScreen() {
   const total = itemsTotal(completed.items, currency)
   const totalsOk = form.receipt_total !== null && totalsMatch(total, form.receipt_total, currency)
 
-  const update = (patch: Partial<Form>) => setForm({ ...form, ...patch })
+  const update = (patch: Partial<Form>) => { setTouched(true); setForm({ ...form, ...patch }) }
   const updateItem = (index: number, patch: Partial<FormItem>) =>
     update({ items: form.items.map((it, i) => (i === index ? { ...it, ...patch } : it)) })
 
@@ -248,7 +250,7 @@ export function ReviewScreen() {
           ))}
         </section>
       )}
-      {errors.length > 0 && (
+      {errors.length > 0 && (touched || !!existing || !!startState?.draft) && (
         <section aria-label="Before you can save" className="mt-3 space-y-1 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
           {errors.map((e) => (
             <p key={e} className="flex gap-2"><CircleX size={16} className="mt-0.5 shrink-0 text-red-400" aria-hidden="true" />{e}</p>

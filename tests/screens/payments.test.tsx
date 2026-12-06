@@ -55,7 +55,7 @@ test('a varying payment shows ~ and ended ones are collapsed', async () => {
   renderAt('/payments')
   expect(await screen.findByText('~25,000 IQD')).toBeInTheDocument()
   expect(screen.queryByText('Old gym')).toBeNull()
-  await userEvent.click(screen.getByText(/Ended/))
+  await userEvent.click(screen.getByRole('button', { name: 'Show ended (1)' }))
   expect(screen.getByText('Old gym')).toBeInTheDocument()
 })
 
@@ -123,4 +123,22 @@ test('a failed skip shows the error and keeps the form open', async () => {
   expect(await screen.findByText('Disk is full')).toBeInTheDocument()
   expect(screen.getByRole('dialog', { name: 'Edit payment' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+})
+
+test('the list shows what repeating payments cost a month on average', async () => {
+  const base = { category: 'Bills', varies: false, currency: 'IQD', due_day: 5, next_due: '2026-12-20', pay_from: 'everyday', active: true } as const
+  await saveRecord('recurring', { ...base, name: 'Internet', amount: 35000, every_months: 1 })
+  await saveRecord('recurring', { ...base, name: 'Tuition', amount: 1200000, every_months: 6 })
+  await saveRecord('recurring', { ...base, name: 'Visa fee', amount: 90000, every_months: 0 })
+  renderAt('/payments')
+  expect(await screen.findByLabelText('Monthly cost')).toHaveTextContent('About 235,000 IQD a month')
+})
+
+test('a new payment form opens without errors; they appear once you start filling it', async () => {
+  renderAt('/payments')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add payment' }))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await userEvent.type(screen.getByLabelText('Name'), 'Gym')
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter an amount above 0')
 })

@@ -27,6 +27,8 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  // A new, empty form doesn't open with a list of errors: they show once something has been changed.
+  const [touched, setTouched] = useState(!!existing)
 
   const amount = parseAmount(amountText, currency)
   const errors: string[] = []
@@ -59,7 +61,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
 
   return (
     <div role="dialog" aria-modal="true" aria-label={existing ? 'Edit payment' : 'Add payment'} className="fixed inset-0 z-40 overflow-y-auto bg-bg">
-      <div className="mx-auto max-w-[480px] space-y-4 px-4 pb-8 pt-4">
+      <div className="mx-auto max-w-[480px] space-y-4 px-4 pb-8 pt-4" onChange={() => setTouched(true)}>
         <h2 className="text-xl font-semibold">{existing ? 'Edit payment' : 'Add payment'}</h2>
         <Field label="Name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Amount">
@@ -98,7 +100,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
           </Field>
         </details>
 
-        {errors.length > 0 && <ul role="alert" className="space-y-1 text-sm text-red-300">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+        {errors.length > 0 && touched && <ul role="alert" className="space-y-1 text-sm text-red-300">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
         {failure && <p role="alert" className="text-sm text-red-300">{failure}</p>}
         <div className="flex gap-3">
           <button type="button" className={`${primaryButton} flex-1`} disabled={errors.length > 0 || busy} onClick={() => void save()}>Save</button>

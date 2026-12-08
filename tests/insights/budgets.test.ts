@@ -51,6 +51,17 @@ test('budgetStatus compares spending with how much of the month has passed', () 
   expect(budgetStatus(0, 100_000, 0).level).toBe('ok')
 })
 
+test('no pace warning in the first 3 days of the month unless half the limit is used', () => {
+  const level = (spent: number, today: string) =>
+    monthBudgets([item({ date: today, category: 'Food', amount_iqd: spent })], [budget('Food', 100_000)], '2026-11', today)[0].level
+  expect(level(30_000, '2026-11-01')).toBe('ahead') // a start-of-month stock-up
+  expect(level(30_000, '2026-11-03')).toBe('ahead')
+  expect(level(50_000, '2026-11-03')).toBe('warn') // half the limit in 3 days is worth a warning
+  expect(level(30_000, '2026-11-04')).toBe('warn') // from day 4 the pace rule applies
+  expect(level(100_000, '2026-11-01')).toBe('over') // going over always warns
+  expect(level(80_000, '2026-11-01')).toBe('warn')
+})
+
 test('monthProgress counts days passed and left, today included', () => {
   expect(monthProgress('2026-11', '2026-11-10')).toEqual({ day_share: 10 / 30, days_left: 21, day: 10, days: 30 })
   expect(monthProgress('2026-10', '2026-11-10')).toMatchObject({ day_share: 1, days_left: 0 })

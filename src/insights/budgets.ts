@@ -22,17 +22,20 @@ const WARN_AT = 0.8
 const OVER_AT = 1
 const AHEAD_BY = 1.2 // more than 20% ahead of pace is a warning
 const MIN_PACE_RATIO = 0.2 // early in the month, a single purchase shouldn't raise a pace warning
+const EARLY_DAYS = 3 // in a month's first days a pace warning needs at least half the limit used
+const EARLY_MIN_RATIO = 0.5
 
 /**
  * Spending against a monthly limit. `dayShare` is how much of the month has passed (default: all of it), so
- * 50% used on day 10 of 30 is ahead of pace. No limit counts as fine.
+ * 50% used on day 10 of 30 is ahead of pace. No limit counts as fine. `day` (1-based, when known) lets the first
+ * 3 days of a month skip the pace warning unless at least half the limit is used; 80% and over always warn.
  */
-export function budgetStatus(spentIqd: number, limitIqd: number, dayShare = 1): { ratio: number; level: BudgetLevel } {
+export function budgetStatus(spentIqd: number, limitIqd: number, dayShare = 1, day = Infinity): { ratio: number; level: BudgetLevel } {
   const ratio = limitIqd > 0 ? spentIqd / limitIqd : 0
   const share = Math.min(1, Math.max(0, dayShare))
   let level: BudgetLevel = 'ok'
   if (ratio >= OVER_AT) level = 'over'
-  else if (ratio >= WARN_AT || (ratio >= MIN_PACE_RATIO && ratio > share * AHEAD_BY)) level = 'warn'
+  else if (ratio >= WARN_AT || (ratio >= (day <= EARLY_DAYS ? EARLY_MIN_RATIO : MIN_PACE_RATIO) && ratio > share * AHEAD_BY)) level = 'warn'
   else if (ratio > 0 && ratio > share) level = 'ahead'
   return { ratio, level }
 }
@@ -57,11 +60,11 @@ export function monthBudgets(items: Item[], budgets: Budget[], month: string, to
   const spent = new Map<Category, number>()
   for (const i of items) if (i.date.slice(0, 7) === month) spent.set(i.category, (spent.get(i.category) ?? 0) + i.amount_iqd)
   const limits = new Map(budgets.map((b) => [b.category, b.monthly_limit_iqd]))
-  const { day_share, days_left } = today ? monthProgress(month, today) : { day_share: 1, days_left: 0 }
+  const { day_share, days_left, day } = today ? monthProgress(month, today) : { day_share: 1, days_left: 0, day: Infinity }
   return CATEGORIES.filter((c) => (limits.get(c) ?? 0) > 0).map((category) => {
     const spent_iqd = spent.get(category) ?? 0
     const limit_iqd = limits.get(category)!
-    return { category, spent_iqd, limit_iqd, ...budgetStatus(spent_iqd, limit_iqd, day_share), day_share, days_left }
+    return { category, spent_iqd, limit_iqd, ...budgetStatus(spent_iqd, limit_iqd, day_share, day), day_share, days_left }
   })
 }
 

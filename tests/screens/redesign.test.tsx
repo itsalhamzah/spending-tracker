@@ -8,6 +8,9 @@ import type { Category, Unit } from '../../src/domain/types'
 import { completeDraft } from '../../src/domain/validate'
 import { saveSettings } from '../../src/settings'
 import { pushPending } from '../../src/sync/sync'
+import { render } from '@testing-library/react'
+import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { AppRoutes } from '../../src/App'
 import { renderAt } from './helpers'
 
 vi.mock('../../src/sync/sync', async (importOriginal) => ({
@@ -79,6 +82,30 @@ test('the + button adds from another screen without leaving it', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(screen.getByRole('heading', { name: 'History' })).toBeInTheDocument()
   expect(await screen.findByRole('link', { name: /Taxi/ })).toBeInTheDocument()
+})
+
+function GoTo({ to }: { to: string }) {
+  const navigate = useNavigate()
+  return <button type="button" onClick={() => navigate(to)}>{`go ${to}`}</button>
+}
+
+test('the + sheet stays closed after leaving the screen it was opened on', async () => {
+  render(
+    <MemoryRouter initialEntries={['/history']}>
+      <AppRoutes />
+      <GoTo to="/history" /><GoTo to="/" />
+    </MemoryRouter>,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: 'Add spending' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Add spending' })
+  await userEvent.type(within(sheet).getByLabelText('What did you buy?'), 'taxi 5000')
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Edit before saving' }))
+  expect(await screen.findByRole('heading', { name: 'Review' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'go /' }))
+  await screen.findByRole('heading', { name: 'Home' })
+  await userEvent.click(screen.getByRole('button', { name: 'go /history' }))
+  await screen.findByRole('heading', { name: 'History' })
+  expect(screen.queryByRole('dialog', { name: 'Add spending' })).toBeNull()
 })
 
 test('there is no + button on Home, which has the entry box already', async () => {

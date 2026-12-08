@@ -9,10 +9,10 @@ const HIDDEN_ON = new Set(['/', '/add', '/review'])
 /** The + button: add a purchase from any screen, in a sheet over it, without leaving the screen. */
 export function AddButton() {
   const { pathname } = useLocation()
-  // Open only on the screen it was opened on, so moving to another screen closes it.
-  const [openOn, setOpenOn] = useState<string | null>(null)
-  const open = openOn === pathname
-  const setOpen = (on: boolean) => setOpenOn(on ? pathname : null)
+  // Open only on the screen it was opened on: any change of screen closes it for good (this component never unmounts).
+  const [open, setOpen] = useState(false)
+  const [seen, setSeen] = useState(pathname)
+  if (seen !== pathname) { setSeen(pathname); setOpen(false) }
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }

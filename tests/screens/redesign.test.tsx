@@ -151,8 +151,8 @@ test('Budgets shows the day of the month and what is left per day', async () => 
   await buy('Lunch', 30_000, '2026-12-02', 'Food')
   renderAt('/budgets')
   expect(await screen.findByText(/day 8 of 31/)).toBeInTheDocument()
-  // 210,000 left over 24 days is 8,750, rounded to 9,000.
-  expect(await screen.findByText('About 9,000 IQD a day for the rest of the month')).toBeInTheDocument()
+  // 210,000 left over 24 days is 8,750, a multiple of 250.
+  expect(await screen.findByText('About 8,750 IQD a day for the rest of the month')).toBeInTheDocument()
 })
 
 test('Home compares this month with the same point last month', async () => {

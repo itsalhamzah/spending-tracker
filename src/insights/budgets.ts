@@ -79,12 +79,15 @@ export function budgetAlert(b: MonthBudget): string | null {
 }
 
 /**
- * What is left to spend per day for the rest of the month, rounded to the nearest 1,000 IQD, or null when there
+ * What is left to spend per day for the rest of the month, rounded down to the nearest 250 IQD (the exact whole figure when that
+ * would be 0 and money is left), or null when there
  * is nothing left or the month is over. A rounded figure, not an exact one: exact "money left" figures tend to
  * invite spending up to them.
  */
 export function perDayLeft(b: Pick<MonthBudget, 'spent_iqd' | 'limit_iqd' | 'days_left'>): number | null {
   const left = b.limit_iqd - b.spent_iqd
   if (left <= 0 || b.days_left <= 0) return null
-  return Math.round(left / b.days_left / 1000) * 1000
+  const perDay = left / b.days_left
+  const rounded = Math.floor(perDay / 250) * 250
+  return rounded > 0 ? rounded : Math.max(1, Math.round(perDay))
 }

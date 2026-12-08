@@ -75,8 +75,12 @@ test('monthBudgets with today uses the pace', () => {
   expect(budgetAlert(food)).toBe('Food: 50% used, ahead of pace')
 })
 
-test('perDayLeft rounds to the nearest 1,000 IQD', () => {
+test('perDayLeft rounds down to 250 IQD, and is exact when that would be 0', () => {
   expect(perDayLeft({ spent_iqd: 40_000, limit_iqd: 150_000, days_left: 21 })).toBe(5_000) // 5,238
+  expect(perDayLeft({ spent_iqd: 0, limit_iqd: 150_000, days_left: 21 })).toBe(7_000) // 7,142
+  expect(perDayLeft({ spent_iqd: 98_600, limit_iqd: 100_000, days_left: 3 })).toBe(250) // 1,400 left: 466 a day, never "0"
+  expect(perDayLeft({ spent_iqd: 99_500, limit_iqd: 100_000, days_left: 3 })).toBe(167) // under 250 a day: the exact figure
+  expect(perDayLeft({ spent_iqd: 99_999, limit_iqd: 100_000, days_left: 3 })).toBe(1) // never 0 while money is left
   expect(perDayLeft({ spent_iqd: 150_000, limit_iqd: 150_000, days_left: 21 })).toBeNull()
   expect(perDayLeft({ spent_iqd: 0, limit_iqd: 150_000, days_left: 0 })).toBeNull()
 })

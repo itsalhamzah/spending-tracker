@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
+import { HIDDEN_ON } from './AddButton'
 import { clearToast, currentToast, showToast, subscribeToast } from './toast-store'
 
 /** The one place toasts appear. A message with an action stays longer, so there is time to tap it. */
@@ -18,7 +19,7 @@ export function ToastHost() {
 
   if (!toast) return null
   return (
-    <div className="toast fixed inset-x-0 z-50 mx-auto flex w-fit max-w-[calc(100%-32px)] items-center gap-3 rounded-full bg-text py-2 pl-4 pr-2 text-sm text-bg shadow-lg">
+    <div className={`toast ${HIDDEN_ON.has(pathname) ? '' : 'toast-above-fab'} fixed inset-x-0 z-50 mx-auto flex w-fit max-w-[calc(100%-32px)] items-center gap-3 rounded-full bg-text py-2 pl-4 pr-2 text-sm text-bg shadow-lg`}>
       <span role="status" className="min-w-0 truncate font-semibold">
         {toast.text}
         {toast.detail && <span className="font-normal text-bg/70">{` · ${toast.detail}`}</span>}

@@ -46,6 +46,10 @@ body {
 .toast {
   bottom: calc(env(safe-area-inset-bottom) + 76px);
 }
+/* Where the + button is, the toast sits above it, so Undo is never under it. */
+.toast-above-fab {
+  bottom: calc(env(safe-area-inset-bottom) + 136px);
+}
 
 /* Money held back for upcoming payments: amber stripes, so it reads as "yours, but spoken for". */
 .set-aside-swatch {
@@ -100,6 +104,9 @@ body {
   }
   .toast {
     bottom: 32px;
+  }
+  .toast-above-fab {
+    bottom: 104px;
   }
   .action-bar {
     bottom: 0;

@@ -4,7 +4,7 @@ import { useLocation } from 'react-router-dom'
 import { QuickEntry } from './QuickEntry'
 
 // Home has the entry box on the page itself, and Review is already an entry form.
-const HIDDEN_ON = new Set(['/', '/add', '/review'])
+export const HIDDEN_ON = new Set(['/', '/add', '/review'])
 
 /** The + button: add a purchase from any screen, in a sheet over it, without leaving the screen. */
 export function AddButton() {

@@ -227,3 +227,4 @@ Changes from [the UX research](ux-research.md), recommendations 1–4, 6–8, 11
 - review fixes: a failed Undo shows the error as a toast.
 - review fixes: on screens with the + button the toast sits above it; the duplicate `navigator.storage.persist()` call in main.tsx is gone (useBackgroundWork has it).
 - not done here: one overall budget (5), evening reminder and push (9), per-item review card for photo and voice (10), weekly review (13) — each needs a design decision or the Apps Script side.
+- undo for money in and moves: Saved toasts with Undo now also follow Received, Move (Home and Savings), Update balance and the Everyday update on Home; Undo marks the record deleted and syncs — cost if wrong: Undo can only be tapped for about 6 seconds, and "Add savings place" still has none.

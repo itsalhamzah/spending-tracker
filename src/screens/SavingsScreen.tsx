@@ -10,7 +10,8 @@ import { RATE_MESSAGE, recordMove } from '../money/moves'
 import { pushPending } from '../sync/sync'
 import { PlaceCard, type PlaceActions } from './components/PlaceCard'
 import { Screen } from './components/Screen'
-import { showToast } from './components/toast-store'
+import { savedRecordWithUndo, signedAmount } from './components/saved-toast'
+import { type ToastMessage, showToast } from './components/toast-store'
 import { type NewPlace, SavingsForm } from './components/SavingsForm'
 import { primaryButton } from './components/ui'
 import { useToday } from '../hooks/useToday'
@@ -28,7 +29,7 @@ export function SavingsScreen() {
   const today = useToday()
 
   /** Runs one save; a second tap while it runs is ignored. Success starts a sync, failure shows the message. */
-  async function guarded(action: () => Promise<string>) {
+  async function guarded(action: () => Promise<string | ToastMessage>) {
     if (inFlight.current) return false
     inFlight.current = true
     setBusy(true)
@@ -63,12 +64,12 @@ export function SavingsScreen() {
     updateBalance: (row: SavingsBalance, actual) => guarded(async () => {
       const diff = roundMoney(actual - row.balance, row.place.currency)
       if (diff === 0) return 'No change'
-      await recordMove({ type: 'update', place: row.place, amount: diff, note: 'Balance update', usdToIqd, date: today })
-      return 'Saved'
+      const saved = await recordMove({ type: 'update', place: row.place, amount: diff, note: 'Balance update', usdToIqd, date: today })
+      return savedRecordWithUndo('moves', saved.id, `${row.place.name} balance · ${signedAmount(diff, row.place.currency)}`)
     }),
     move: (row, type, amount) => guarded(async () => {
-      await recordMove({ type, place: row.place, amount, note: '', usdToIqd, date: today })
-      return 'Saved'
+      const saved = await recordMove({ type, place: row.place, amount, note: '', usdToIqd, date: today })
+      return savedRecordWithUndo('moves', saved.id, `${type === 'to_savings' ? 'To' : 'From'} ${row.place.name} · ${formatAmount(amount, row.place.currency)}`)
     }),
     archive: (row) => guarded(async () => {
       if (roundMoney(row.balance, row.place.currency) !== 0) throw new Error('Move the money out first')

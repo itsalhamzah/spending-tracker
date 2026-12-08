@@ -1,0 +1,29 @@
+import { deleteRecord } from '../../db/records'
+import { formatAmount } from '../../domain/money'
+import type { Currency } from '../../domain/types'
+import { pushPending } from '../../sync/sync'
+import { type ToastMessage, showToast } from './toast-store'
+
+/** "+50,000 IQD" or "-$20.00": an amount with its sign, for a change. */
+export const signedAmount = (value: number, currency: Currency) =>
+  `${value < 0 ? '-' : '+'}${formatAmount(Math.abs(value), currency)}`
+
+/** The "Saved · <detail>" message with Undo. Undo runs `undo`, starts a sync so the Sheet follows, and says Removed. */
+export function savedWithUndo(detail: string, undo: () => Promise<void>): ToastMessage {
+  return {
+    text: 'Saved',
+    detail,
+    action: {
+      label: 'Undo',
+      run: async () => {
+        await undo()
+        pushPending().catch(() => {})
+        showToast('Removed')
+      },
+    },
+  }
+}
+
+/** Same, for a money-in or move record: Undo marks it deleted. */
+export const savedRecordWithUndo = (table: 'income' | 'moves', id: string, detail: string) =>
+  savedWithUndo(detail, () => deleteRecord(table, id))

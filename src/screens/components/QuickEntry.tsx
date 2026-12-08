@@ -13,6 +13,7 @@ import { useSettings } from '../../hooks/useSettings'
 import { RATE_MESSAGE, recordMove } from '../../money/moves'
 import { pushPending } from '../../sync/sync'
 import { type LastPrice, lastPrices, priceChange, usualItems } from '../../insights/habits'
+import { savedRecordWithUndo, savedWithUndo, signedAmount } from './saved-toast'
 import { showToast } from './toast-store'
 import { Field, inputClass, primaryButton, secondaryButton } from './ui'
 import { useToday } from '../../hooks/useToday'
@@ -119,28 +120,21 @@ export function QuickEntry({ onSaved, autoFocus = false }: { onSaved?: () => voi
         const receipt = await saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' })
         setText('')
         const count = completed.items.length
-        showToast({
-          text: 'Saved',
-          detail: `${count === 1 ? completed.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
-          action: {
-            label: 'Undo',
-            run: async () => {
-              await deleteReceipt(receipt.id)
-              pushPending().catch(() => {})
-              showToast('Removed')
-            },
-          },
-        })
+        showToast(savedWithUndo(
+          `${count === 1 ? completed.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
+          () => deleteReceipt(receipt.id),
+        ))
       } else if (mode === 'Received') {
         if (amount === null || amount <= 0) throw new Error('Check the amount')
-        await saveRecord('income', { date: today, amount, currency: 'IQD', fx_rate: 1, amount_iqd: amount, note: note.trim() })
-        showToast('Saved')
+        const saved = await saveRecord('income', { date: today, amount, currency: 'IQD', fx_rate: 1, amount_iqd: amount, note: note.trim() })
+        showToast(savedRecordWithUndo('income', saved.id, `${note.trim() || 'Money in'} · ${signedAmount(amount, 'IQD')}`))
         setAmountText('')
         setNote('')
       } else {
         if (!place || amount === null || amount <= 0) throw new Error('Check the amount')
-        await recordMove({ type: direction, place, amount, note, usdToIqd: settings.usdToIqd, date: today })
-        showToast('Saved')
+        const saved = await recordMove({ type: direction, place, amount, note, usdToIqd: settings.usdToIqd, date: today })
+        showToast(savedRecordWithUndo('moves', saved.id,
+          `${direction === 'to_savings' ? 'To' : 'From'} ${place.name} · ${formatAmount(amount, place.currency)}`))
         setAmountText('')
         setNote('')
       }

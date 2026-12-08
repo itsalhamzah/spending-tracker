@@ -5,6 +5,8 @@ import { localDate } from '../../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../../domain/money'
 import type { Balances } from '../../money/balances'
 import { pushPending } from '../../sync/sync'
+import { savedRecordWithUndo, signedAmount } from './saved-toast'
+import { showToast } from './toast-store'
 import { Field, inputClass, primaryButton, secondaryButton } from './ui'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
@@ -86,10 +88,11 @@ function UpdateEveryday({ everyday, onClose }: { everyday: number; onClose: () =
     try {
       const diff = actual - everyday
       if (diff !== 0) {
-        await saveRecord('moves', {
+        const saved = await saveRecord('moves', {
           date: localDate(), type: 'update', savings_id: null, amount: diff, currency: 'IQD', fx_rate: 1, amount_iqd: diff, note: 'Balance update',
         })
         pushPending().catch(() => {})
+        showToast(savedRecordWithUndo('moves', saved.id, `Everyday balance · ${signedAmount(diff, 'IQD')}`))
       }
       onClose()
     } finally {

@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { listRecords, saveRecord } from '../db/records'
 import { formatAmount, roundMoney } from '../domain/money'
 import type { Recurring } from '../domain/types'
@@ -10,6 +10,7 @@ import { RATE_MESSAGE, recordMove } from '../money/moves'
 import { pushPending } from '../sync/sync'
 import { PlaceCard, type PlaceActions } from './components/PlaceCard'
 import { Screen } from './components/Screen'
+import { showToast } from './components/toast-store'
 import { type NewPlace, SavingsForm } from './components/SavingsForm'
 import { primaryButton } from './components/ui'
 import { useToday } from '../hooks/useToday'
@@ -23,15 +24,8 @@ export function SavingsScreen() {
   const payments = useLiveQuery(() => listRecords('recurring'), [], NO_PAYMENTS)
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
   const inFlight = useRef(false)
   const today = useToday()
-
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), 2500)
-    return () => clearTimeout(t)
-  }, [toast])
 
   /** Runs one save; a second tap while it runs is ignored. Success starts a sync, failure shows the message. */
   async function guarded(action: () => Promise<string>) {
@@ -39,11 +33,11 @@ export function SavingsScreen() {
     inFlight.current = true
     setBusy(true)
     try {
-      setToast(await action())
+      showToast(await action())
       pushPending().catch(() => {})
       return true
     } catch (e) {
-      setToast(e instanceof Error ? e.message : 'Something went wrong')
+      showToast(e instanceof Error ? e.message : 'Something went wrong')
       return false
     } finally {
       inFlight.current = false
@@ -102,12 +96,6 @@ export function SavingsScreen() {
         <SavingsForm busy={busy} onSave={(p) => void addPlace(p)} onCancel={() => setAdding(false)} />
       ) : (
         <button type="button" className={`${primaryButton} mt-4 w-full`} onClick={() => setAdding(true)}>Add savings place</button>
-      )}
-
-      {toast && (
-        <div role="status" className="toast fixed inset-x-0 z-40 mx-auto w-fit rounded-full bg-text px-4 py-2 text-sm font-semibold text-bg shadow-lg">
-          {toast}
-        </div>
       )}
     </Screen>
   )

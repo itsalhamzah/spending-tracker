@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Budget } from '../../src/domain/types'
-import { budgetAlert, budgetStatus, monthBudgets } from '../../src/insights/budgets'
+import { budgetAlert, budgetStatus, type MonthBudget, monthBudgets, monthProgress, perDayLeft } from '../../src/insights/budgets'
 import { item } from './fixtures'
 
 test('budgetStatus thresholds', () => {
@@ -24,18 +24,48 @@ test('monthBudgets skips categories without a limit', () => {
   ]
   const budgets = [budget('Café', 5_000), budget('Food', 0), budget('Groceries', 100_000), budget('Transport', 20_000)]
   expect(monthBudgets(items, budgets, '2026-11')).toEqual([
-    { category: 'Groceries', spent_iqd: 85_000, limit_iqd: 100_000, ratio: 0.85, level: 'warn' },
-    { category: 'Transport', spent_iqd: 0, limit_iqd: 20_000, ratio: 0, level: 'ok' },
-    { category: 'Café', spent_iqd: 5_600, limit_iqd: 5_000, ratio: 1.12, level: 'over' },
+    { category: 'Groceries', spent_iqd: 85_000, limit_iqd: 100_000, ratio: 0.85, level: 'warn', day_share: 1, days_left: 0 },
+    { category: 'Transport', spent_iqd: 0, limit_iqd: 20_000, ratio: 0, level: 'ok', day_share: 1, days_left: 0 },
+    { category: 'Café', spent_iqd: 5_600, limit_iqd: 5_000, ratio: 1.12, level: 'over', day_share: 1, days_left: 0 },
   ])
 })
 
+const mb = (b: Omit<MonthBudget, 'day_share' | 'days_left'>): MonthBudget => ({ day_share: 1, days_left: 0, ...b })
+
 test('budgetAlert words the warning and the overspend, and says nothing when fine', () => {
-  expect(budgetAlert({ category: 'Groceries', spent_iqd: 85_000, limit_iqd: 100_000, ratio: 0.85, level: 'warn' }))
+  expect(budgetAlert(mb({ category: 'Groceries', spent_iqd: 85_000, limit_iqd: 100_000, ratio: 0.85, level: 'warn' })))
     .toBe('Groceries: 85% of budget used')
-  expect(budgetAlert({ category: 'Café', spent_iqd: 5_600, limit_iqd: 5_000, ratio: 1.12, level: 'over' }))
+  expect(budgetAlert(mb({ category: 'Café', spent_iqd: 5_600, limit_iqd: 5_000, ratio: 1.12, level: 'over' })))
     .toBe('Café: over budget (112%)')
-  expect(budgetAlert({ category: 'Food', spent_iqd: 99_600, limit_iqd: 100_000, ratio: 0.996, level: 'warn' }))
+  expect(budgetAlert(mb({ category: 'Food', spent_iqd: 99_600, limit_iqd: 100_000, ratio: 0.996, level: 'warn' })))
     .toBe('Food: 99% of budget used')
-  expect(budgetAlert({ category: 'Food', spent_iqd: 1, limit_iqd: 100_000, ratio: 0.00001, level: 'ok' })).toBeNull()
+  expect(budgetAlert(mb({ category: 'Food', spent_iqd: 1, limit_iqd: 100_000, ratio: 0.00001, level: 'ok' }))).toBeNull()
+})
+
+test('budgetStatus compares spending with how much of the month has passed', () => {
+  // Day 10 of 30: a third of the month.
+  expect(budgetStatus(30_000, 100_000, 1 / 3).level).toBe('ok')
+  expect(budgetStatus(38_000, 100_000, 1 / 3).level).toBe('ahead') // ahead, but by less than 20%
+  expect(budgetStatus(45_000, 100_000, 1 / 3).level).toBe('warn') // more than 20% ahead
+  expect(budgetStatus(15_000, 100_000, 1 / 30).level).toBe('ahead') // one purchase on day 1 is not yet a warning
+  expect(budgetStatus(0, 100_000, 0).level).toBe('ok')
+})
+
+test('monthProgress counts days passed and left, today included', () => {
+  expect(monthProgress('2026-11', '2026-11-10')).toEqual({ day_share: 10 / 30, days_left: 21, day: 10, days: 30 })
+  expect(monthProgress('2026-10', '2026-11-10')).toMatchObject({ day_share: 1, days_left: 0 })
+  expect(monthProgress('2026-12', '2026-11-10')).toMatchObject({ day_share: 0, days_left: 31 })
+})
+
+test('monthBudgets with today uses the pace', () => {
+  const items = [item({ date: '2026-11-03', category: 'Food', amount_iqd: 50_000 })]
+  const [food] = monthBudgets(items, [budget('Food', 100_000)], '2026-11', '2026-11-10')
+  expect(food).toMatchObject({ level: 'warn', days_left: 21 })
+  expect(budgetAlert(food)).toBe('Food: 50% used, ahead of pace')
+})
+
+test('perDayLeft rounds to the nearest 1,000 IQD', () => {
+  expect(perDayLeft({ spent_iqd: 40_000, limit_iqd: 150_000, days_left: 21 })).toBe(5_000) // 5,238
+  expect(perDayLeft({ spent_iqd: 150_000, limit_iqd: 150_000, days_left: 21 })).toBeNull()
+  expect(perDayLeft({ spent_iqd: 0, limit_iqd: 150_000, days_left: 0 })).toBeNull()
 })

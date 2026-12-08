@@ -2,14 +2,15 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
 import { listRecords } from '../db/records'
 import { itemsBetween, knownItemNames } from '../db/repo'
 import { addMonths, monthLabel, shortDate, weekdayDate } from '../domain/dates'
 import { formatAmount, formatPlain } from '../domain/money'
-import { CATEGORIES } from '../domain/types'
+import type { Category } from '../domain/types'
 import { CATEGORY_COLORS, CHART, compactNumber } from '../insights/colors'
+import { categoryChange, priceMoves } from '../insights/habits'
 import { type PricePoint, priceHistory } from '../insights/prices'
 import { monthlySummary } from '../insights/summary'
 import { Screen } from './components/Screen'
@@ -26,7 +27,9 @@ export function InsightsScreen() {
   const today = useToday()
   const thisMonth = today.slice(0, 7)
   const [month, setMonth] = useState(thisMonth)
-  const items = useLiveQuery(() => itemsBetween(`${month}-01`, `${month}-31`), [month])
+  // This month and the one before, so each category can show its change.
+  const items = useLiveQuery(() => itemsBetween(`${addMonths(month, -1)}-01`, `${month}-31`), [month])
+  const moves = useLiveQuery(async () => priceMoves(await db.items.toArray(), month), [month], [])
 
   const income = useLiveQuery(() => listRecords('income'), [])
 
@@ -42,23 +45,39 @@ export function InsightsScreen() {
           <ChevronRight size={22} aria-hidden="true" />
         </button>
       </div>
-      {items && income && <MonthView month={month} summary={monthlySummary(items, month, income)} />}
+      {items && income && <MonthView month={month} summary={monthlySummary(items, month, income)} change={categoryChange(items, month)} />}
+      {moves.length > 0 && (
+        <>
+          <SectionTitle>Prices that moved</SectionTitle>
+          <ul aria-label="Prices that moved" className={`${cardClass} divide-y divide-line overflow-hidden text-sm`}>
+            {moves.map((m) => (
+              <li key={`${m.item}|${m.unit}`} className="flex items-center gap-3 px-3 py-2.5">
+                <span className="min-w-0 flex-1 truncate font-medium">{m.item}</span>
+                <span className="tabular-nums text-muted">{`${formatPlain(m.before, 'IQD')} → ${formatPlain(m.now, 'IQD')}${m.unit === 'pc' ? '' : `/${m.unit}`}`}</span>
+                <span className={`w-14 text-right font-medium tabular-nums ${m.pct > 0 ? 'text-orange-300' : 'text-emerald-300'}`}>
+                  {`${m.pct > 0 ? '▲' : '▼'}${Math.abs(m.pct)}%`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-xs text-muted">Latest price this month against the last price before it.</p>
+        </>
+      )}
       <PriceHistorySection today={today} />
     </Screen>
   )
 }
 
-function MonthView({ month, summary }: { month: string; summary: ReturnType<typeof monthlySummary> }) {
+function MonthView({ month, summary, change }: { month: string; summary: ReturnType<typeof monthlySummary>; change: Map<Category, number> }) {
   const label = monthLabel(month)
   const inOut = <p className="mb-1 text-sm text-muted tabular-nums">{`In ${formatPlain(summary.in_iqd, 'IQD')} · Out ${formatPlain(summary.total_iqd, 'IQD')}`}</p>
   if (!summary.byDay.some((d) => d.total_iqd !== 0))
     return <><p className="text-muted">Nothing spent in {label}.</p>{summary.in_iqd !== 0 && inOut}</>
 
-  // The donut keeps the fixed category order so neighbouring colours never change; the list is sorted by size.
-  const slices = CATEGORIES.map((category) => summary.byCategory.find((c) => c.category === category))
-    .filter((c): c is NonNullable<typeof c> => !!c && c.total_iqd > 0)
-  const whole = slices.reduce((sum, c) => sum + c.total_iqd, 0)
-  const ranked = [...slices].sort((a, b) => b.total_iqd - a.total_iqd)
+  // Sorted bars rather than a donut: lengths are easier to compare than angles, and every row has room for its label.
+  const ranked = summary.byCategory.filter((c) => c.total_iqd > 0)
+  const whole = ranked.reduce((sum, c) => sum + c.total_iqd, 0)
+  const longest = ranked[0]?.total_iqd ?? 1
   const days = summary.byDay.map((d) => ({ day: Number(d.date.slice(8)), date: d.date, total: d.total_iqd }))
 
   return (
@@ -70,28 +89,30 @@ function MonthView({ month, summary }: { month: string; summary: ReturnType<type
       {inOut}
 
       <SectionTitle>By category</SectionTitle>
-      <div className={`${cardClass} p-4`}>
-        <ResponsiveContainer width="100%" height={136} initialDimension={{ width: 136, height: 136 }}>
-          <PieChart>
-            <Pie data={slices} dataKey="total_iqd" nameKey="category" innerRadius="62%" outerRadius="100%" startAngle={90} endAngle={-270}
-              stroke={CHART.surface} strokeWidth={2} isAnimationActive={false}>
-              {slices.map((s) => <Cell key={s.category} fill={CATEGORY_COLORS[s.category]} />)}
-            </Pie>
-            <Tooltip content={({ active, payload }) =>
-              active && payload?.[0] ? <TipBox value={iqd(Number(payload[0].value))} label={String(payload[0].name)} /> : null} />
-          </PieChart>
-        </ResponsiveContainer>
-        <ul aria-label="Spending by category" className="mt-4 space-y-2 text-sm">
-          {ranked.map((c) => (
-            <li key={c.category} className="flex items-center gap-2">
-              <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: CATEGORY_COLORS[c.category] }} />
-              <span className="flex-1 truncate">{c.category}</span>
-              <span className="tabular-nums">{iqd(c.total_iqd)}</span>
-              <span className="w-9 text-right tabular-nums text-muted">{Math.round((c.total_iqd / whole) * 100)}%</span>
+      <ul aria-label="Spending by category" className={`${cardClass} divide-y divide-line overflow-hidden text-sm`}>
+        {ranked.map((c) => {
+          const delta = change.get(c.category) ?? 0
+          const before = c.total_iqd - delta
+          return (
+            <li key={c.category}>
+              <Link to={`/history?category=${encodeURIComponent(c.category)}&month=${month}`} className="block px-3 py-2.5 active:bg-line">
+                <span className="flex items-center gap-2">
+                  <span className="flex-1 truncate font-medium">{c.category}</span>
+                  <span className="tabular-nums">{iqd(c.total_iqd)}</span>
+                  <span className="w-9 text-right tabular-nums text-muted">{Math.round((c.total_iqd / whole) * 100)}%</span>
+                </span>
+                <span className="mt-1.5 flex items-center gap-2">
+                  <span aria-hidden="true" className="h-2 flex-1 overflow-hidden rounded-full bg-line">
+                    <span className="block h-full rounded-full" style={{ width: `${(c.total_iqd / longest) * 100}%`, background: CATEGORY_COLORS[c.category] }} />
+                  </span>
+                  <Change delta={delta} before={before} />
+                </span>
+              </Link>
             </li>
-          ))}
-        </ul>
-      </div>
+          )
+        })}
+      </ul>
+      <p className="mt-1.5 text-xs text-muted">Change against the month before. Tap a category to see its purchases.</p>
 
       <SectionTitle>By day</SectionTitle>
       <div className={`${cardClass} p-3`}>
@@ -179,6 +200,19 @@ function PriceHistorySection({ today }: { today: string }) {
         </div>
       )}
     </>
+  )
+}
+
+/** "▲12K" or "▼3K" against last month, or "new" when nothing was spent on it then. */
+function Change({ delta, before }: { delta: number; before: number }) {
+  const cls = 'w-16 shrink-0 text-right text-xs tabular-nums'
+  if (before <= 0) return <span className={`${cls} text-muted`}>new</span>
+  if (delta === 0) return <span className={`${cls} text-muted`}>same</span>
+  const up = delta > 0
+  return (
+    <span aria-label={`${compactNumber(Math.abs(delta))} ${up ? 'more' : 'less'} than last month`} className={`${cls} ${up ? 'text-orange-300' : 'text-emerald-300'}`}>
+      {`${up ? '▲' : '▼'}${compactNumber(Math.abs(delta))}`}
+    </span>
   )
 }
 

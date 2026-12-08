@@ -38,7 +38,9 @@ test('the month view shows the total and each category with its share', async ()
   expect(await screen.findByLabelText('Spent in Nov 2026')).toHaveTextContent('5,750 IQD')
   const list = screen.getByRole('list', { name: 'Spending by category' })
   const rows = within(list).getAllByRole('listitem').map((li) => li.textContent)
-  expect(rows).toEqual(['Groceries4,250 IQD74%', 'Café1,500 IQD26%'])
+  expect(rows).toEqual(['Groceries4,250 IQD74%▲3,250', 'Café1,500 IQD26%new'])
+  // Each category opens its purchases in History.
+  expect(within(list).getAllByRole('link')[0]).toHaveAttribute('href', '/history?category=Groceries&month=2026-11')
 })
 
 test('the month switcher moves between months and stops at this month', async () => {
@@ -80,4 +82,10 @@ test('Insights shows money in and out and links to Budgets', async () => {
   renderAt('/insights')
   expect(await screen.findByText('In 750,000 · Out 5,750')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Budgets' })).toHaveAttribute('href', '/budgets')
+})
+
+test('prices that moved compares this month with before it', async () => {
+  renderAt('/insights')
+  const list = await screen.findByRole('list', { name: 'Prices that moved' })
+  expect(within(list).getByRole('listitem')).toHaveTextContent('Tomato1,000 → 1,250/kg▲25%')
 })

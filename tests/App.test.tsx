@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import { App } from '../src/App'
 import { installSyncTriggers } from '../src/sync/sync'
@@ -7,10 +7,10 @@ import { installSyncTriggers } from '../src/sync/sync'
 const stopSync = vi.fn()
 vi.mock('../src/sync/sync', async (importOriginal) => ({ ...(await importOriginal<object>()), installSyncTriggers: vi.fn(() => stopSync) }))
 
-test('shows five tabs and opens on Home', () => {
+test('shows four tabs and opens on Home', () => {
   render(<App />)
-  for (const label of ['Home', 'History', 'Payments', 'Savings', 'Insights'])
-    expect(screen.getByRole('link', { name: label })).toBeInTheDocument()
+  const nav = within(screen.getByRole('navigation', { name: 'Main' }))
+  expect(nav.getAllByRole('link').map((l) => l.textContent)).toEqual(['Home', 'History', 'Insights', 'Money'])
   expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '#/settings')
 })

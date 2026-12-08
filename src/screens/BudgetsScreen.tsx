@@ -5,22 +5,25 @@ import { itemsBetween, listBudgets, setBudget } from '../db/repo'
 import { monthLabel } from '../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../domain/money'
 import { CATEGORIES, type Category } from '../domain/types'
-import { type BudgetLevel, monthBudgets } from '../insights/budgets'
+import { type BudgetLevel, monthBudgets, monthProgress, perDayLeft } from '../insights/budgets'
 import { CATEGORY_COLORS } from '../insights/colors'
 import { pushPending } from '../sync/sync'
 import { Screen } from './components/Screen'
 import { cardClass, inputClass } from './components/ui'
 import { useToday } from '../hooks/useToday'
 
-// Status colours (good / warning / critical); each state also has a text label, never colour alone.
-const LEVEL_COLOR: Record<BudgetLevel, string> = { ok: '#0aac23', warn: '#f59e0b', over: '#dc3c3d' }
+// Status colours by pace: green on pace, light orange a little ahead, deep orange well ahead, red over. Warnings use
+// orange, not the amber accent, so a warning never looks like a button. Each state also has a text label.
+const LEVEL_COLOR: Record<BudgetLevel, string> = { ok: '#0aac23', ahead: '#fdba74', warn: '#f97316', over: '#dc3c3d' }
 
 export function BudgetsScreen() {
-  const month = useToday().slice(0, 7)
+  const today = useToday()
+  const month = today.slice(0, 7)
   const data = useLiveQuery(async () => {
     const budgets = await listBudgets()
-    return { budgets, status: monthBudgets(await itemsBetween(`${month}-01`, `${month}-31`), budgets, month) }
-  }, [month])
+    return { budgets, status: monthBudgets(await itemsBetween(`${month}-01`, `${month}-31`), budgets, month, today) }
+  }, [month, today])
+  const progress = monthProgress(month, today)
   // What is being typed, per category, until the field loses focus.
   const [drafts, setDrafts] = useState<Partial<Record<Category, string>>>({})
 
@@ -45,7 +48,8 @@ export function BudgetsScreen() {
 
   return (
     <Screen title="Budgets">
-      <p className="-mt-2 mb-4 text-sm text-muted">Monthly limits in IQD · {monthLabel(month)}</p>
+      <p className="-mt-2 mb-4 text-sm text-muted">{`Monthly limits in IQD · ${monthLabel(month)} · day ${progress.day} of ${progress.days}`}</p>
+      <p className="mb-4 text-sm text-muted">The line on each bar is today. Spending left of it is on pace. A few limits work better than many.</p>
       <ul className="space-y-2">
         {CATEGORIES.map((category) => {
           const limit = limitOf(category)
@@ -64,14 +68,22 @@ export function BudgetsScreen() {
                 </div>
                 {status && (
                   <div className="mt-3">
-                    <div role="progressbar" aria-label={`${category} budget used`} aria-valuemin={0} aria-valuemax={100}
-                      aria-valuenow={Math.round(status.ratio * 100)} className="h-2 overflow-hidden rounded-full bg-line">
-                      <div className="h-full rounded-full" style={{ width: `${Math.min(1, Math.max(0, status.ratio)) * 100}%`, background: LEVEL_COLOR[status.level] }} />
+                    <div className="relative">
+                      <div role="progressbar" aria-label={`${category} budget used`} aria-valuemin={0} aria-valuemax={100}
+                        aria-valuenow={Math.round(status.ratio * 100)} className="h-2.5 overflow-hidden rounded-full bg-line">
+                        <div className="h-full rounded-full" style={{ width: `${Math.min(1, Math.max(0, status.ratio)) * 100}%`, background: LEVEL_COLOR[status.level] }} />
+                      </div>
+                      {status.day_share > 0 && status.day_share < 1 && (
+                        <span aria-hidden="true" className="absolute -top-1 h-[18px] w-0.5 rounded bg-text/80" style={{ left: `calc(${status.day_share * 100}% - 1px)` }} />
+                      )}
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between text-sm">
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-sm">
                       <span className="tabular-nums text-muted">{`${status.spent_iqd.toLocaleString('en-US')} / ${formatAmount(status.limit_iqd, 'IQD')}`}</span>
                       <LevelLabel level={status.level} percent={Math.floor(status.ratio * 100 + 1e-9)} />
                     </div>
+                    {status.level !== 'over' && perDayLeft(status) !== null && (
+                      <p className="mt-0.5 text-xs text-muted">{`About ${formatAmount(perDayLeft(status)!, 'IQD')} a day for the rest of the month`}</p>
+                    )}
                   </div>
                 )}
               </div>
@@ -87,6 +99,7 @@ function LevelLabel({ level, percent }: { level: BudgetLevel; percent: number })
   if (level === 'over')
     return <span className="inline-flex items-center gap-1 font-medium text-red-300"><CircleAlert size={14} aria-hidden="true" />Over budget</span>
   if (level === 'warn')
-    return <span className="inline-flex items-center gap-1 font-medium text-amber-200"><AlertTriangle size={14} aria-hidden="true" />{percent}% used</span>
+    return <span className="inline-flex items-center gap-1 font-medium text-orange-300"><AlertTriangle size={14} aria-hidden="true" />{percent}% used</span>
+  if (level === 'ahead') return <span className="text-orange-200">{percent}% used · ahead of pace</span>
   return <span className="text-muted">{percent}% used</span>
 }

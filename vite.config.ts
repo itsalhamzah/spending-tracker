@@ -20,6 +20,11 @@ export default defineConfig({
         scope: './',
         background_color: '#0b0b0c',
         theme_color: '#0b0b0c',
+        // Long-press the home-screen icon (Android, desktop) for a straight route to the entry box.
+        shortcuts: [
+          { name: 'Add spending', short_name: 'Add', url: './#/add', icons: [{ src: 'icons/icon-192.png', sizes: '192x192' }] },
+          { name: 'History', url: './#/history' },
+        ],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },

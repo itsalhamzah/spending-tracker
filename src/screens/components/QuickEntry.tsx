@@ -1,20 +1,29 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { listRecords, saveRecord } from '../../db/records'
-import { categoryHistory, saveReceipt } from '../../db/repo'
+import { db } from '../../db/db'
+import { categoryHistory, deleteReceipt, saveReceipt } from '../../db/repo'
 import { formatAmount, parseAmount } from '../../domain/money'
-import type { Category, Currency, MoveType } from '../../domain/types'
+import type { Category, Currency, MoveType, Unit } from '../../domain/types'
 import { completeDraft, draftErrors } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { parseEntryText } from '../../entry/parseText'
 import { useSettings } from '../../hooks/useSettings'
 import { RATE_MESSAGE, recordMove } from '../../money/moves'
 import { pushPending } from '../../sync/sync'
+import { type LastPrice, lastPrices, priceChange, usualItems } from '../../insights/habits'
+import { showToast } from './toast-store'
 import { Field, inputClass, primaryButton, secondaryButton } from './ui'
 import { useToday } from '../../hooks/useToday'
 
 const MODES = ['Spent', 'Received', 'Move'] as const
+
+function Hint({ item, currency, last }: { item: { item: string; unit: Unit; unit_price: number | null }; currency: Currency; last: Map<string, LastPrice> }) {
+  if (item.unit_price === null) return null
+  const pct = priceChange({ unit_price: item.unit_price, unit: item.unit, currency }, last.get(item.item.trim().toLowerCase()))
+  return pct === null ? null : <>{' '}<PriceHint pct={pct} /></>
+}
 type Mode = (typeof MODES)[number]
 const EMPTY_HISTORY = new Map<string, Category>()
 
@@ -27,7 +36,28 @@ function Radio({ name, label, checked, onChange }: { name: string; label: string
   )
 }
 
-export function QuickEntry({ onMessage }: { onMessage: (text: string) => void }) {
+/** Things bought often, and the price each item was last bought at, for shortcuts and price hints. */
+async function memory(today: string) {
+  const [items, payments] = await Promise.all([
+    db.items.toArray(),
+    db.receipts.filter((r) => !r.deleted && !!r.recurring_id).primaryKeys(),
+  ])
+  return { usual: usualItems(items, today, 6, new Set(payments as string[])), last: lastPrices(items) }
+}
+const NO_MEMORY = { usual: [], last: new Map() } as Awaited<ReturnType<typeof memory>>
+
+/** "+20%" or "−10%" against the last price paid, coloured: dearer in orange, cheaper in green. */
+function PriceHint({ pct }: { pct: number }) {
+  const up = pct > 0
+  return (
+    <span aria-label={`${Math.abs(pct)}% ${up ? 'more' : 'less'} than last time`}
+      className={`rounded px-1 text-xs font-medium ${up ? 'bg-orange-500/15 text-orange-300' : 'bg-emerald-500/15 text-emerald-300'}`}>
+      {up ? '▲' : '▼'}{Math.abs(pct)}%
+    </span>
+  )
+}
+
+export function QuickEntry({ onSaved, autoFocus = false }: { onSaved?: () => void; autoFocus?: boolean } = {}) {
   const settings = useSettings()
   const navigate = useNavigate()
   const history = useLiveQuery(() => categoryHistory(), [], EMPTY_HISTORY)
@@ -40,9 +70,12 @@ export function QuickEntry({ onMessage }: { onMessage: (text: string) => void })
   const [placeId, setPlaceId] = useState('')
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { if (autoFocus) box.current?.focus() }, [autoFocus])
 
   const usdRateSet = settings.usdToIqd !== null && settings.usdToIqd > 0
   const today = useToday()
+  const remembered = useLiveQuery(() => memory(today), [today], NO_MEMORY)
   const defaults = { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment }
   const entry = parseEntryText(text, { today, categoryFor: (name) => guessCategory(name, history) })
   const completed = completeDraft(entry.draft, defaults)
@@ -67,9 +100,9 @@ export function QuickEntry({ onMessage }: { onMessage: (text: string) => void })
     try {
       await action()
       pushPending().catch(() => {})
-      onMessage('Saved')
+      onSaved?.()
     } catch (e) {
-      onMessage(e instanceof Error ? e.message : 'Something went wrong')
+      showToast(e instanceof Error ? e.message : 'Something went wrong')
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -83,16 +116,31 @@ export function QuickEntry({ onMessage }: { onMessage: (text: string) => void })
         const currency: Currency = completed.currency ?? settings.defaultCurrency
         const rate = settings.usdToIqd
         if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
-        await saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' })
+        const receipt = await saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' })
         setText('')
+        const count = completed.items.length
+        showToast({
+          text: 'Saved',
+          detail: `${count === 1 ? completed.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
+          action: {
+            label: 'Undo',
+            run: async () => {
+              await deleteReceipt(receipt.id)
+              pushPending().catch(() => {})
+              showToast('Removed')
+            },
+          },
+        })
       } else if (mode === 'Received') {
         if (amount === null || amount <= 0) throw new Error('Check the amount')
         await saveRecord('income', { date: today, amount, currency: 'IQD', fx_rate: 1, amount_iqd: amount, note: note.trim() })
+        showToast('Saved')
         setAmountText('')
         setNote('')
       } else {
         if (!place || amount === null || amount <= 0) throw new Error('Check the amount')
         await recordMove({ type: direction, place, amount, note, usdToIqd: settings.usdToIqd, date: today })
+        showToast('Saved')
         setAmountText('')
         setNote('')
       }
@@ -112,8 +160,22 @@ export function QuickEntry({ onMessage }: { onMessage: (text: string) => void })
 
       {mode === 'Spent' && (
         <div className="mt-3 space-y-3">
-          <textarea className={inputClass} rows={2} aria-label="What did you buy?" enterKeyHint="done" placeholder="2 kg tomato 3000, taxi 5000 at Mazi"
+          <textarea ref={box} className={inputClass} rows={2} aria-label="What did you buy?" enterKeyHint="done" placeholder="2 kg tomato 3000, taxi 5000 at Mazi"
             value={text} onChange={(e) => setText(e.target.value)} />
+          {remembered.usual.length > 0 && (
+            <div role="group" aria-label="Usual purchases" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+              {remembered.usual.map((u) => (
+                <button key={u.text} type="button" title={u.text}
+                  className="shrink-0 rounded-full border border-line bg-bg px-3 py-1.5 text-sm text-text active:bg-line"
+                  onClick={() => {
+                    setText((t) => (t.trim() ? `${t.trim().replace(/,$/, '')}, ${u.text}` : u.text))
+                    box.current?.focus()
+                  }}>
+                  {`+ ${u.item}`}
+                </button>
+              ))}
+            </div>
+          )}
           {hasItems && (
             <ul aria-label="Preview" className="space-y-1 text-sm">
               {completed.items.map((it, i) => (
@@ -123,6 +185,7 @@ export function QuickEntry({ onMessage }: { onMessage: (text: string) => void })
                     {!(it.quantity === 1 && it.unit === 'pc') && `${it.quantity} ${it.unit} `}
                     <span className="tabular-nums text-text">{formatAmount(it.line_total!, completed.currency!)}</span>
                     {' '}{it.category}
+                    <Hint item={it} currency={completed.currency!} last={remembered.last} />
                   </span>
                 </li>
               ))}

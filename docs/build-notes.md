@@ -202,3 +202,21 @@ Branch `claude/ui-polish`, on top of `claude/overnight-fixes`. Same look (dark, 
 - Forms: a new payment or a blank Review form no longer opens with a list of errors; they show once something is typed. Save stays disabled until the form is complete.
 - Buttons: disabled buttons are grey, not a dim amber. Section titles are sentence case. Keyboard focus is visible.
 - Checked with screenshots of every screen at iPhone size (390 × 844) before and after.
+
+## UX research redesign
+
+Changes from [the UX research](ux-research.md), recommendations 1–4, 6–8, 11, 12 (partly) and 14 (partly).
+
+- 4 tabs (Home, History, Insights, Money) instead of 5; Money is a hub for Savings, Payments, Budgets and Settings — Apple and Material both say fewer tabs, and tabs are places, not actions — cost if wrong: Savings and Payments are one tap further away.
+- a + button on every screen except Home, /add and Review opens the entry box in a sheet; Home keeps its inline box, so it has no + button — cost if wrong: none.
+- /add now opens Home with the entry box focused instead of redirecting, and the manifest has an "Add spending" shortcut to it; iOS ignores manifest shortcuts, Android and desktop use them — cost if wrong: none.
+- one shared toast (toast-store.ts + ToastHost) replaces the per-screen toasts; it clears when the screen changes; a toast with an action stays 6 s — cost if wrong: none.
+- Saved after a typed purchase offers Undo, which deletes the receipt the normal way (deletion marker, then sync) — so an undo after a sync still reaches the Sheet — cost if wrong: an undone purchase leaves a deleted row in the Sheet's history until it is removed there.
+- Usual chips: items bought at least twice in 90 days (payments and discount lines left out), most frequent first, at the latest quantity and price; a tap types the text into the box rather than saving at once — so a different price is one edit away — cost if wrong: one extra tap.
+- price hints in the preview compare with the last unit price for the same unit and currency and show only changes of 5% or more — cost if wrong: none.
+- budget levels gained 'ahead'; 'warn' is now 80% used OR more than 20% ahead of the month's pace (from 20% used, so one purchase on day 1 doesn't warn); warnings are orange, not the amber accent — cost if wrong: earlier warnings than before.
+- the per-day figure on Budgets is rounded to the nearest 1,000 IQD on purpose (precise "money left" figures can invite spending, Ghosh & Huang) — cost if wrong: none.
+- the Home month card leaves out receipts made by recurring payments and draws its lines as inline SVG, so Home doesn't load the chart library — cost if wrong: none.
+- Insights' donut is replaced by sorted bars with the change against the previous month; each row opens History filtered by category and month — cost if wrong: none.
+- History filters live in the URL (?category, ?month, ?q), so Back keeps them; with a category chosen, the day and filtered totals count only that category's items while rows still show whole receipts — cost if wrong: a row's amount can be larger than its share of the total.
+- not done here: one overall budget (5), evening reminder and push (9), per-item review card for photo and voice (10), weekly review (13) — each needs a design decision or the Apps Script side.

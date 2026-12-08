@@ -2,9 +2,12 @@ import { lazy, Suspense } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { useBackgroundWork } from './hooks/useBackgroundWork'
 import { BudgetsScreen } from './screens/BudgetsScreen'
+import { AddButton } from './screens/components/AddButton'
 import { TabBar } from './screens/components/TabBar'
+import { ToastHost } from './screens/components/Toast'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { HomeScreen } from './screens/HomeScreen'
+import { MoneyScreen } from './screens/MoneyScreen'
 import { PaymentsScreen } from './screens/PaymentsScreen'
 import { ReviewScreen } from './screens/ReviewScreen'
 import { SavingsScreen } from './screens/SavingsScreen'
@@ -15,18 +18,24 @@ const InsightsScreen = lazy(() => import('./screens/InsightsScreen').then((m) =>
 
 export function AppRoutes() {
   return (
-    <Routes>
-      <Route path="/" element={<HomeScreen />} />
-      <Route path="/add" element={<Navigate to="/" replace />} />
-      <Route path="/history" element={<HistoryScreen />} />
-      <Route path="/insights" element={<Suspense fallback={null}><InsightsScreen /></Suspense>} />
-      <Route path="/budgets" element={<BudgetsScreen />} />
-      <Route path="/savings" element={<SavingsScreen />} />
-      <Route path="/payments" element={<PaymentsScreen />} />
-      <Route path="/settings" element={<SettingsScreen />} />
-      <Route path="/review" element={<ReviewScreen />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <>
+      <Routes>
+        <Route path="/" element={<HomeScreen />} />
+        {/* The home-screen icon's "Add spending" shortcut: Home with the entry box ready to type in. */}
+        <Route path="/add" element={<HomeScreen />} />
+        <Route path="/money" element={<MoneyScreen />} />
+        <Route path="/history" element={<HistoryScreen />} />
+        <Route path="/insights" element={<Suspense fallback={null}><InsightsScreen /></Suspense>} />
+        <Route path="/budgets" element={<BudgetsScreen />} />
+        <Route path="/savings" element={<SavingsScreen />} />
+        <Route path="/payments" element={<PaymentsScreen />} />
+        <Route path="/settings" element={<SettingsScreen />} />
+        <Route path="/review" element={<ReviewScreen />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      <AddButton />
+      <ToastHost />
+    </>
   )
 }
 

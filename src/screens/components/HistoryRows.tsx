@@ -2,12 +2,13 @@ import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, CircleDollarSign, Repea
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { formatAmount } from '../../domain/money'
-import type { Income, Move, Receipt } from '../../domain/types'
+import type { Category, Income, Move, Receipt } from '../../domain/types'
 
 export interface Stats {
   count: number
   iqd: number
   names: string[] // item names in receipt order
+  byCategory: Map<Category, number> // IQD spent per category on this receipt
 }
 
 /** "Taxi", "Tomato, Bread" or "Tomato, Bread +3": what a receipt with no store bought. */

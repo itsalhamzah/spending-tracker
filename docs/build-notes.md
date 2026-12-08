@@ -219,4 +219,11 @@ Changes from [the UX research](ux-research.md), recommendations 1–4, 6–8, 11
 - the Home month card leaves out receipts made by recurring payments and draws its lines as inline SVG, so Home doesn't load the chart library — cost if wrong: none.
 - Insights' donut is replaced by sorted bars with the change against the previous month; each row opens History filtered by category and month — cost if wrong: none.
 - History filters live in the URL (?category, ?month, ?q), so Back keeps them; with a category chosen, the day and filtered totals count only that category's items while rows still show whole receipts — cost if wrong: a row's amount can be larger than its share of the total.
+- review fixes: the text reader ends a store at "and <item with a number>" ("bread 500 at Mazi and taxi 5000" is two items; "at Tom and Jerry" stays one store) — cost if wrong: a store name followed by a number after "and" reads as an item.
+- review fixes: the + sheet closes whenever the screen changes, so it no longer reopens by itself after Edit before saving, Discard or Back.
+- review fixes: Due soon is back directly under the balance, above the entry box (spec §7.1).
+- review fixes: the "ahead of pace" warning needs 50% used in a month's first 3 days (going over always warns); a start-of-month stock-up shows "ahead" on Budgets but not on Home.
+- review fixes: the per-day figure rounds down to 250 IQD, and shows the exact figure when that would be 0.
+- review fixes: a failed Undo shows the error as a toast.
+- review fixes: on screens with the + button the toast sits above it; the duplicate `navigator.storage.persist()` call in main.tsx is gone (useBackgroundWork has it).
 - not done here: one overall budget (5), evening reminder and push (9), per-item review card for photo and voice (10), weekly review (13) — each needs a design decision or the Apps Script side.

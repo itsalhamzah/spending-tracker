@@ -74,6 +74,14 @@ test('below zero, Safe to spend is red and says how short', async () => {
   expect(screen.getByText('short by 180,000 IQD')).toBeInTheDocument()
 })
 
+test('Due soon comes before the entry box, so a payment is never below the fold', async () => {
+  await seed()
+  renderAt('/')
+  const due = (await row('Internet')).getByRole('button', { name: 'Paid' })
+  const entry = screen.getByRole('region', { name: 'Quick entry' })
+  expect(due.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
 test('Paid records the payment and the row moves to next month', async () => {
   const internet = await seed()
   renderAt('/')

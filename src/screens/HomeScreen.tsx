@@ -57,10 +57,10 @@ export function HomeScreen() {
 
       <BudgetBanner />
       {balances && <BalanceHeader balances={balances} />}
-      {/* Logging a purchase is the most common job, so the entry box comes before everything else below the balance. */}
+      {/* Due soon stays above the fold so a payment is never missed; then the entry box, then the month. */}
+      <DueSoon onMessage={showToast} />
       <QuickEntry autoFocus={location.pathname === '/add'} />
       <MonthPace />
-      <DueSoon onMessage={showToast} />
     </Screen>
   )
 }

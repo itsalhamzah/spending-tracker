@@ -79,6 +79,18 @@ test('"and" inside a store name or an item name does not split it', () => {
   expect(lines('fish and chips 7000').map((l) => [l[0], l[4]])).toEqual([['Fish And Chips', 7000]])
   expect(lines('bread 500 and tea 1000').map((l) => [l[0], l[4]])).toEqual([['Bread', 500], ['Tea', 1000]])
 })
+test('a store before "and" no longer swallows the next item', () => {
+  const a = read('bread 500 at Mazi and taxi 5000')
+  expect(a).toMatchObject({ problems: [], draft: { store: 'Mazi' } })
+  expect(a.draft.items.map((i) => [i.item, i.line_total])).toEqual([['Bread', 500], ['Taxi', 5000]])
+  const b = read('coffee 2000 at Starbucks and lunch 8000')
+  expect(b).toMatchObject({ problems: [], draft: { store: 'Starbucks' } })
+  expect(b.draft.items.map((i) => [i.item, i.line_total])).toEqual([['Coffee', 2000], ['Lunch', 8000]])
+  // no number after "and": it is still part of the store name
+  const c = read('tea 1000 at Tom and Jerry')
+  expect(c).toMatchObject({ problems: [], draft: { store: 'Tom And Jerry' } })
+  expect(c.draft.items.map((i) => [i.item, i.line_total])).toEqual([['Tea', 1000]])
+})
 test('a line that is only a name with no price is still reported', () => {
   expect(read('tomato\ntaxi 5000').problems).toEqual(['tomato'])
 })

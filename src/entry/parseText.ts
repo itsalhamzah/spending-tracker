@@ -74,8 +74,14 @@ export function parseEntryText(text: string, opts: { today: string; categoryFor:
     // The store is read before "and" splits items, so "at Mazi and Sons" stays one name.
     const at = /^(.*)\bat\s+(.+)$/is.exec(seg)
     if (at) {
-      draft.store = at[2].trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
-      seg = at[1]
+      // The store ends at an "and" that is followed by a number: what follows is another item ("at Mazi and taxi 5000").
+      let store = at[2], rest = ''
+      for (const m of at[2].matchAll(/\band\b/gi)) {
+        const after = at[2].slice(m.index + 3)
+        if (tokenize(after).some((t) => t.k === 'num')) { store = at[2].slice(0, m.index); rest = after; break }
+      }
+      draft.store = store.trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+      seg = rest.trim() ? `${at[1]} and ${rest}` : at[1]
     }
     if (!seg.trim()) continue
 

@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router-dom'
-import { clearToast, currentToast, subscribeToast } from './toast-store'
+import { clearToast, currentToast, showToast, subscribeToast } from './toast-store'
 
 /** The one place toasts appear. A message with an action stays longer, so there is time to tap it. */
 export function ToastHost() {
@@ -25,7 +25,12 @@ export function ToastHost() {
       </span>
       {toast.action ? (
         <button type="button" className="shrink-0 rounded-full px-3 py-1 font-semibold text-amber-700 active:bg-black/10"
-          onClick={() => { const run = toast.action!.run; clearToast(); void run() }}>
+          onClick={() => {
+            const run = toast.action!.run
+            clearToast()
+            // A failed action says why, as a new message, rather than failing silently.
+            void Promise.resolve().then(run).catch((e) => showToast(e instanceof Error ? e.message : 'Something went wrong'))
+          }}>
           {toast.action.label}
         </button>
       ) : <span className="w-2" />}

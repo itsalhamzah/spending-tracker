@@ -1,10 +1,11 @@
 import 'fake-indexeddb/auto'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test } from 'vitest'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { AppRoutes } from '../../src/App'
 import { db } from '../../src/db/db'
+import { showToast } from '../../src/screens/components/toast-store'
 
 function Nav() {
   const navigate = useNavigate()
@@ -35,4 +36,12 @@ test('the Saved message does not come back when returning to Home with Back', as
   await userEvent.click(screen.getByRole('button', { name: 'back' }))
   expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
   expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+})
+
+test('a failed Undo says why instead of failing silently', async () => {
+  render(<MemoryRouter initialEntries={['/']}><AppRoutes /></MemoryRouter>)
+  await screen.findByRole('heading', { name: 'Home' })
+  act(() => showToast({ text: 'Saved', action: { label: 'Undo', run: async () => { throw new Error('Could not undo') } } }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  expect(await screen.findByText('Could not undo')).toBeInTheDocument()
 })

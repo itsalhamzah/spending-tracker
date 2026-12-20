@@ -1,4 +1,4 @@
-/* Calendar reminders and the daily email backup for the Recurring tab. */
+/* Calendar reminders for the Recurring tab. */
 
 const REMINDER_APP_LINK = 'https://itsalhamzah.github.io/spending-tracker/'
 const REMINDER_MINUTES = [4320, 0] // 3 days before, and at the time of the event
@@ -106,14 +106,6 @@ function reminderNeedsRewrite_(actual, wanted) {
   return a.length !== w.length || a.some(function (m, i) { return m !== w[i] })
 }
 
-/** The daily email: the digest, plus a line when the calendar could not be updated; null when there is nothing to say. */
-function reminderEmail_(digest, syncResult) {
-  const failure = syncResult && !syncResult.ok ? 'Calendar reminders could not be updated: ' + syncResult.message : null
-  if (!digest && !failure) return null
-  if (!digest) return { subject: 'Money reminders: calendar problem', body: failure }
-  return { subject: digest.subject, body: failure ? failure + '\n\n' + digest.body : digest.body }
-}
-
 /* ---------- Apps Script wrappers (not unit-tested) ---------- */
 
 /** Reads the Recurring tab. unreadableIds are the id cells of rows that did not parse. */
@@ -186,16 +178,14 @@ function syncReminders_() {
   })
 }
 
-/** Daily trigger target: sync the calendar, then email the digest when something is due. */
+/** Daily trigger target: keep the Money calendar in step. It sends no email; the calendar alerts do the reminding. */
 function dailyCheck() {
-  const synced = withoutBlocking(syncReminders_)
-  const email = reminderEmail_(dueDigest(reminderRecurring_().records, reminderToday_()), synced)
-  if (email) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), email.subject, email.body)
+  withoutBlocking(syncReminders_)
 }
 
 /**
  * Installs the one daily trigger (08:00 Baghdad) and creates the Money calendar if missing. The trigger comes first
- * and each step runs on its own, so a Calendar failure cannot lose the email backup. The first failure is rethrown.
+ * and each step runs on its own, so a Calendar failure cannot lose the daily trigger. The first failure is rethrown.
  */
 function setupReminders_() {
   let failure = null
@@ -209,4 +199,4 @@ function setupReminders_() {
   if (failure) throw failure
 }
 
-if (typeof module !== 'undefined') module.exports = { eventSpec, dueDigest, withoutBlocking, reminderScanWindow_, reminderIdsToDelete_, reminderNeedsRewrite_, reminderEmail_, setupReminders_ }
+if (typeof module !== 'undefined') module.exports = { eventSpec, dueDigest, withoutBlocking, reminderScanWindow_, reminderIdsToDelete_, reminderNeedsRewrite_, setupReminders_ }

@@ -13,14 +13,14 @@ A personal money app for an iPhone home screen. Type what you spent (`2 kg tomat
 - **Safe to spend.** Everyday money minus the money set aside for upcoming payments. A payment due within 30 days (or overdue) is set aside in full; a later one is set aside gradually.
 - **Savings places.** Named places (a bank account, saved dollars, a tuition fund) with their own balances, goals and a grand total.
 - **History and Insights.** Spending, money in, payments and moves in one list; monthly totals by category, price history and optional category budgets.
-- **Reminders.** A "Money" Google Calendar gets one event per active payment, with alerts 3 days before and on the day at 09:00 Baghdad time. A daily check at 08:00 Baghdad time emails you when something is due within 3 days or is overdue. Days with nothing due send nothing.
+- **Reminders.** A "Money" Google Calendar gets one event per active payment, with alerts 3 days before and on the day at 09:00 Baghdad time. A daily check at 08:00 Baghdad time keeps the calendar in step. The tracker sends no email.
 
 ## How it fits together
 
 | Part | Where | What it does |
 |---|---|---|
 | Web app (React, Vite, Tailwind) | GitHub Pages | The UI. Keeps a working copy in the phone's IndexedDB. |
-| Apps Script web app (`apps-script/`) | Your Google account | Writes to the "Spending Tracker" Sheet and the receipts folder in Drive, keeps the Money calendar up to date and sends the daily email. |
+| Apps Script web app (`apps-script/`) | Your Google account | Writes to the "Spending Tracker" Sheet and the receipts folder in Drive, and keeps the Money calendar up to date. |
 
 **Secrets never go in this repo.** The app token lives only in the Apps Script project's Script Properties and in the app's Settings on each device.
 
@@ -51,7 +51,7 @@ Every command below works in PowerShell on Windows as well as on macOS or Linux.
 
    On a new Google account, create your own project first with `clasp create-script --type standalone --title "Spending Tracker API" --rootDir .` inside `apps-script/`.
 
-5. Open the project with `clasp open-script`. In the editor, choose the **`setup`** function in the function list and press **Run**. Approve the permissions, including the new ones for Google Calendar and sending email as you: **Advanced → Go to Spending Tracker API (unsafe)**. This warning is normal for your own scripts. `setup`:
+5. Open the project with `clasp open-script`. In the editor, choose the **`setup`** function in the function list and press **Run**. Approve the permissions, including the one for Google Calendar: **Advanced → Go to Spending Tracker API (unsafe)**. This warning is normal for your own scripts. `setup`:
    - creates the "Spending Tracker" Sheet and the "Spending Tracker Receipts" Drive folder, and adds any missing Sheet tabs and columns
    - creates the **Money** calendar and the daily check (08:00 Baghdad time)
    - creates `APP_TOKEN` and prints it in the execution log. Keep it private.

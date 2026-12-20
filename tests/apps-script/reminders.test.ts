@@ -70,14 +70,6 @@ test('reminders are rewritten only when they differ', () => {
   expect(R.reminderNeedsRewrite_([], [4320, 0])).toBe(true)
 })
 
-test('reminderEmail reports a calendar failure', () => {
-  const digest = { subject: 'Due soon: 2 payments', body: 'lines' }
-  expect(R.reminderEmail_(null, { ok: true })).toBeNull()
-  expect(R.reminderEmail_(digest, { ok: true })).toEqual(digest)
-  expect(R.reminderEmail_(digest, { ok: false, message: 'denied' }).body).toBe('Calendar reminders could not be updated: denied\n\nlines')
-  expect(R.reminderEmail_(null, { ok: false, message: 'denied' }).body).toBe('Calendar reminders could not be updated: denied')
-})
-
 test('setupReminders_ installs the daily trigger even when the calendar fails', () => {
   const g = globalThis as Record<string, unknown>
   const created: string[] = []

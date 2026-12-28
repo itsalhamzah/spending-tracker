@@ -6,6 +6,8 @@ import { BudgetsScreen } from './screens/BudgetsScreen'
 import { AddButton } from './screens/components/AddButton'
 import { TabBar } from './screens/components/TabBar'
 import { ToastHost } from './screens/components/Toast'
+import { DebtPersonScreen } from './screens/DebtPersonScreen'
+import { DebtsScreen } from './screens/DebtsScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { MoneyScreen } from './screens/MoneyScreen'
@@ -29,6 +31,8 @@ export function AppRoutes() {
         <Route path="/insights" element={<Suspense fallback={null}><InsightsScreen /></Suspense>} />
         <Route path="/budgets" element={<BudgetsScreen />} />
         <Route path="/savings" element={<SavingsScreen />} />
+        <Route path="/debts" element={<DebtsScreen />} />
+        <Route path="/debts/:key" element={<DebtPersonScreen />} />
         <Route path="/payments" element={<PaymentsScreen />} />
         <Route path="/settings" element={<SettingsScreen />} />
         <Route path="/review" element={<ReviewScreen />} />

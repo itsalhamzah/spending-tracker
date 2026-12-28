@@ -5,13 +5,16 @@ import { listRecords } from '../../db/records'
 import { localDate, shortDate } from '../../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../../domain/money'
 import type { Recurring } from '../../domain/types'
+import { useDebts } from '../../hooks/useDebts'
 import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
+import { type DebtDue, debtsDueSoon } from '../../money/debt-actions'
 import { RATE_MESSAGE } from '../../money/moves'
 import { payRecurring, skipRecurring, undoPayment } from '../../money/payments'
 import { dueLabel, dueSoon, nextDueAfter } from '../../money/schedule'
 import { pushPending } from '../../sync/sync'
 import { AmountInput } from './AmountInput'
+import { DebtDueRow } from './DebtRows'
 import { CategoryDisc } from './discs'
 import { RowAmount } from './RowAmount'
 import { Sheet } from './Sheet'
@@ -23,7 +26,9 @@ const SETTLE_MS = 400
 
 const daysLate = (days: number) => `${-days} ${days === -1 ? 'day' : 'days'} late`
 
-/** The payments due next, late ones first. Paid and Skip act at once; Undo in the message takes them back. */
+type Due = { days: number } & ({ recurring: Recurring } | { debt: DebtDue })
+
+/** The payments and debts due next, late ones first. Paid and Skip act at once; Undo in the message takes them back. */
 export function DueSoon() {
   const { usdToIqd } = useSettings()
   const recurring = useLiveQuery(() => listRecords('recurring'), [])
@@ -33,7 +38,12 @@ export function DueSoon() {
   const inFlight = useRef(new Set<string>())
   const lastDone = useRef(-Infinity)
   const today = useToday()
-  const rows = recurring ? dueSoon(recurring, today) : []
+  const debts = useDebts()
+  if (!recurring || !debts) return null
+  const rows: Due[] = [
+    ...dueSoon(recurring, today),
+    ...debtsDueSoon(debts.people, today).map((debt) => ({ debt, days: debt.days })),
+  ].sort((a, b) => a.days - b.days)
   if (!rows.length) return null
   const shown = open ? rows : rows.slice(0, SHOWN)
   const more = rows.length - SHOWN
@@ -84,8 +94,10 @@ export function DueSoon() {
     <section aria-label="Due soon">
       <SectionTitle>Due soon</SectionTitle>
       <ul className={`${cardClass} divide-y divide-line overflow-hidden`}>
-        {shown.map(({ recurring: r, days }) => (
-          <li key={r.id} className="flex min-h-[60px] items-center gap-3 py-2 pl-3 pr-2">
+        {shown.map((due) => {
+          if ('debt' in due) return <li key={due.debt.id}><DebtDueRow due={due.debt} /></li>
+          const { recurring: r, days } = due
+          return <li key={r.id} className="flex min-h-[60px] items-center gap-3 py-2 pl-3 pr-2">
             <CategoryDisc category={r.category} />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{r.name}</span>
@@ -101,7 +113,7 @@ export function DueSoon() {
                 onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
             </span>
           </li>
-        ))}
+        })}
         {more > 0 && (
           <li>
             <button type="button" aria-expanded={open} className="flex min-h-11 w-full items-center justify-center gap-1 text-sm font-medium text-muted active:bg-line" onClick={() => setOpen(!open)}>

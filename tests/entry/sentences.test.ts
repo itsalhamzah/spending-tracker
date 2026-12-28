@@ -162,3 +162,9 @@ test.each([
 test('a half-typed sentence that only names a place shows no error', () => {
   expect(read('I went to KFC')).toMatchObject({ problems: [], draft: { store: 'KFC', items: [] } })
 })
+
+test.each([
+  ['taxi 5 alf', '1 pc Taxi 5000'],
+  ['I spent 25 alf on lunch', '1 pc Lunch 25000'],
+  ['taxi 5 ألف', '1 pc Taxi 5000'],
+])('thousands said the Iraqi way: %s', (text, want) => { expect(items(text)).toEqual([want]) })

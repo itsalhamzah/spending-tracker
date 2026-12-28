@@ -40,6 +40,16 @@ export function totalsMatch(itemsTotalValue: number, receiptTotal: number, curre
   return Math.abs(itemsTotalValue - receiptTotal) <= TOLERANCE[currency] + EPSILON
 }
 
+/** Dinar prices below the smallest note: "taxi 5" almost always means 5,000. */
+export const tooSmall = (amount: number | null, currency: Currency | null): boolean =>
+  currency !== 'USD' && amount !== null && amount > 0 && amount < SMALLEST_IQD_NOTE
+
+/** The same draft with every price below the smallest note read as thousands. */
+export function inThousands(d: ParsedDraft): ParsedDraft {
+  const times = (n: number | null) => (n === null ? null : n * 1000)
+  return { ...d, items: d.items.map((i) => (tooSmall(i.line_total, d.currency) ? { ...i, unit_price: times(i.unit_price), line_total: times(i.line_total) } : i)) }
+}
+
 /** Things worth a second look. Saving is still allowed. */
 export function draftWarnings(d: ParsedDraft): string[] {
   const currency = d.currency ?? 'IQD'
@@ -54,8 +64,8 @@ export function draftWarnings(d: ParsedDraft): string[] {
       if (Math.abs(product - i.line_total) > tolerance)
         out.push(`${line}: ${QUANTITY_FORMAT.format(i.quantity)} × ${fmt(i.unit_price)} = ${fmt(product)}, not ${fmt(i.line_total)}`)
     }
-    if (currency === 'IQD' && i.line_total != null && i.line_total > 0 && i.line_total < SMALLEST_IQD_NOTE)
-      out.push(`${line}: ${fmt(i.line_total)} looks too small. Did you mean ${fmt(i.line_total * 1000)}?`)
+    if (tooSmall(i.line_total, currency))
+      out.push(`${line}: ${fmt(i.line_total!)} looks too small. Did you mean ${fmt(i.line_total! * 1000)}?`)
   })
 
   if (d.receipt_total != null) {

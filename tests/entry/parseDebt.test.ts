@@ -114,3 +114,8 @@ test('the preview says it in words', () => {
   expect(say('Ali paid me back 5,000')).toBe('Ali paid you back 5,000 IQD')
   expect(say('I paid Ali back 5,000')).toBe('You paid Ali back 5,000 IQD')
 })
+
+test('a price too small to be real is still read, so the screen can offer thousands', () => {
+  expect(read('I lent Ali 50')).toBe('lent Ali 50')
+  expect(read('I lent Ali 50 alf')).toBe('lent Ali 50000')
+})

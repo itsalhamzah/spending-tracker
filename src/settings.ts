@@ -10,6 +10,8 @@ export interface Settings {
   sheetUrl: string | null
   sheetId: string | null
   skippedRows: number
+  /** Blurs every amount, for when someone else can see the screen. */
+  hideAmounts: boolean
 }
 
 const KEY = 'spending.settings'
@@ -26,6 +28,7 @@ const DEFAULTS: Settings = {
   sheetUrl: null,
   sheetId: null,
   skippedRows: 0,
+  hideAmounts: false,
 }
 
 /** Settings live in localStorage on this device only. Missing or unreadable storage gives the defaults. */

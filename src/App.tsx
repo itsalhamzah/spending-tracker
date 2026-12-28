@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { useBackgroundWork } from './hooks/useBackgroundWork'
+import { useSettings } from './hooks/useSettings'
 import { BudgetsScreen } from './screens/BudgetsScreen'
 import { AddButton } from './screens/components/AddButton'
 import { TabBar } from './screens/components/TabBar'
@@ -41,9 +42,10 @@ export function AppRoutes() {
 
 export function App() {
   useBackgroundWork()
+  const { hideAmounts } = useSettings()
   return (
     <HashRouter>
-      <div className="min-h-dvh bg-bg text-text">
+      <div className={`min-h-dvh bg-bg text-text ${hideAmounts ? 'hide-amounts' : ''}`}>
         <main className="app-main mx-auto max-w-[480px]">
           <AppRoutes />
         </main>

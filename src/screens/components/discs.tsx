@@ -1,0 +1,37 @@
+import { Bus, Coffee, HeartPulse, type LucideIcon, ReceiptText, ShoppingBag, ShoppingBasket, Tag, Utensils } from 'lucide-react'
+import type { ReactNode } from 'react'
+import type { Category } from '../../domain/types'
+import { CATEGORY_COLORS } from '../../insights/colors'
+
+const CATEGORY_ICONS: Record<Category, LucideIcon> = {
+  Food: Utensils,
+  Groceries: ShoppingBasket,
+  Transport: Bus,
+  Shopping: ShoppingBag,
+  Health: HeartPulse,
+  Café: Coffee,
+  Bills: ReceiptText,
+  Other: Tag,
+}
+
+/** The round tile at the start of a row. Decorative: the row says the same in words. */
+export function Disc({ children, color }: { children: ReactNode; color?: string }) {
+  return (
+    <span aria-hidden="true" className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${color ? '' : 'bg-line text-muted'}`}
+      style={color ? { color, background: `color-mix(in srgb, ${color} 16%, transparent)` } : undefined}>
+      {children}
+    </span>
+  )
+}
+
+export function CategoryDisc({ category }: { category: Category }) {
+  const Icon = CATEGORY_ICONS[category]
+  return <Disc color={CATEGORY_COLORS[category]}><Icon size={18} /></Disc>
+}
+
+/** A person's initials: "Ali Hassan" → AH. */
+export function PersonDisc({ name }: { name: string }) {
+  const words = name.trim().split(/\s+/)
+  const initials = [words[0], words.length > 1 ? words[words.length - 1] : ''].map((w) => [...w][0] ?? '').join('').toUpperCase()
+  return <Disc><span className="text-[13px] font-semibold text-text">{initials}</span></Disc>
+}

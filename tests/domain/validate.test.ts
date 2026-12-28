@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { DraftItem, ParsedDraft } from '../../src/domain/types'
-import { completeDraft, draftErrors, draftWarnings } from '../../src/domain/validate'
+import { completeDraft, draftErrors, draftWarnings, inThousands, tooSmall } from '../../src/domain/validate'
 
 function draft(items: Partial<DraftItem>[], overrides: Partial<ParsedDraft> = {}): ParsedDraft {
   return {
@@ -85,4 +85,13 @@ test('draftErrors passes a good draft and blocks one with no items', () => {
   expect(draftErrors(draft([{}]), { usdRateSet: false })).toEqual([])
   expect(draftErrors(draft([{ item: '   ' }]), { usdRateSet: true })).toEqual(['Line 1: item name is empty'])
   expect(draftErrors(draft([]), { usdRateSet: true })).toEqual(['Add at least one item'])
+})
+
+test('prices below the smallest note become thousands; real ones and dollars stay', () => {
+  const d = draft([{ unit_price: 5, line_total: 5 }, { unit_price: 1000, line_total: 2000, quantity: 2 }])
+  expect(inThousands(d).items.map((i) => [i.unit_price, i.line_total])).toEqual([[5000, 5000], [1000, 2000]])
+  expect(tooSmall(249, 'IQD')).toBe(true)
+  expect(tooSmall(250, 'IQD')).toBe(false)
+  expect(tooSmall(5, 'USD')).toBe(false)
+  expect(tooSmall(0, 'IQD')).toBe(false)
 })

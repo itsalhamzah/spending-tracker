@@ -80,7 +80,8 @@ export function firstPhrase(ws: Word[], i: number, phrases: string[]): number | 
   return null
 }
 
-const SCALES: Record<string, number> = { thousand: 1000, thousands: 1000, million: 1_000_000 }
+// "alf" and "alaf" are how a thousand is said in Iraq ("taxi 5 alf").
+const SCALES: Record<string, number> = { thousand: 1000, thousands: 1000, alf: 1000, alaf: 1000, ألف: 1000, الف: 1000, آلاف: 1000, الاف: 1000, million: 1_000_000 }
 
 /** 1–99 in words at `i`: "five", "fifteen", "twenty five". */
 function belowHundred(ws: Word[], i: number): { value: number; next: number } | null {

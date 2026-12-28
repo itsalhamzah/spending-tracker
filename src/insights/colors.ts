@@ -6,7 +6,7 @@ export const CATEGORY_COLORS: Record<Category, string> = {
   Food: '#338ced',
   Groceries: '#e76624',
   Transport: '#00a888',
-  Shopping: '#d28e05',
+  Shopping: '#a8a020', // well away from the amber of the buttons
   Health: '#e24d8b',
   Café: '#0aac23',
   Bills: '#9887ef',

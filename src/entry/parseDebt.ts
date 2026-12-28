@@ -19,7 +19,6 @@ export interface DebtDraft {
   note: string
 }
 
-const SMALLEST_IQD_NOTE = 250
 const I = '(?:(?:I|we|I\'ve|we\'ve|I have|we have) )?'
 const N = '(?<who>[\\p{L}\'-]+(?: [\\p{L}\'-]+){0,3}?)'
 const ME = '(?:me|us)'
@@ -161,7 +160,7 @@ export function parseDebtText(text: string, { today }: { today: string }): DebtD
   while (said.at(-1) === ',') said.pop()
 
   const amount = price.value ?? parseAmount(price.raw, currency)
-  if (amount === null || amount <= 0 || (currency === 'IQD' && (amount < SMALLEST_IQD_NOTE || !Number.isInteger(amount)))) return null
+  if (amount === null || amount <= 0 || (currency === 'IQD' && !Number.isInteger(amount))) return null
   const sentence = said.join(' ').replace(/ ,/g, ',')
   // Dictation puts commas at pauses ("I lent, um, Ali 20,000").
   return match(sentence) ?? match(sentence.replaceAll(',', ''))

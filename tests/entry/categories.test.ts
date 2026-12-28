@@ -15,4 +15,6 @@ test('everyday shop items land in Groceries', () => {
   for (const name of ['Pepsi', 'Indomie', 'Ketchup', 'Mayo Sauce', 'Fries', 'Tissue', 'Wipe', 'Toilet Paper'])
     expect(guessCategory(name, new Map())).toBe('Groceries')
   expect(guessCategory('Sandwich', new Map())).toBe('Food')
+  expect(guessCategory('Fried Chicken', new Map())).toBe('Food')
+  expect(guessCategory('Chicken', new Map())).toBe('Groceries')
 })

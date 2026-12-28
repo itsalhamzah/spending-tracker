@@ -52,6 +52,22 @@ test('typing a purchase previews it and Add saves it at once', async () => {
   expect(pushPending).toHaveBeenCalled()
 })
 
+test('a spoken sentence previews the item and the place, and Add saves both', async () => {
+  renderAt('/')
+  await userEvent.type(await box(), 'So I went to KFC. I spent 5,000 and bought three pieces of fried chicken.')
+  const rows = within(await screen.findByRole('list', { name: 'Preview' })).getAllByRole('listitem')
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toHaveTextContent('Fried Chicken3 pc 5,000 IQD Food')
+  expect(screen.getByLabelText('Also read')).toHaveTextContent('at KFC')
+  expect(screen.queryByText(/Couldn't read/)).toBeNull()
+
+  await userEvent.click(add())
+  await screen.findByText('Saved')
+  const [receipt] = await db.receipts.toArray()
+  expect(receipt).toMatchObject({ store: 'KFC', currency: 'IQD', items_total: 5000, date: '2026-12-01' })
+  expect(await db.items.toArray()).toEqual([expect.objectContaining({ item: 'Fried Chicken', quantity: 3, unit: 'pc', line_total: 5000, category: 'Food' })])
+})
+
 test('a double tap on Add saves once', async () => {
   renderAt('/')
   await userEvent.type(await box(), 'taxi 5000')

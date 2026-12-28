@@ -4,8 +4,9 @@ import { Link, useNavigate } from 'react-router-dom'
 import { listRecords, saveRecord } from '../../db/records'
 import { db } from '../../db/db'
 import { categoryHistory, deleteReceipt, saveReceipt } from '../../db/repo'
+import { dayLabel } from '../../domain/dates'
 import { formatAmount, parseAmount } from '../../domain/money'
-import type { Category, Currency, MoveType, Unit } from '../../domain/types'
+import { type Category, type Currency, type MoveType, PAYMENT_METHOD_LABELS, type Unit } from '../../domain/types'
 import { completeDraft, draftErrors } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { parseEntryText } from '../../entry/parseText'
@@ -82,6 +83,12 @@ export function QuickEntry({ onSaved, autoFocus = false }: { onSaved?: () => voi
   const completed = completeDraft(entry.draft, defaults)
   const spentErrors = draftErrors(completed, { usdRateSet })
   const hasItems = completed.items.length > 0
+  // The place, day and payment read from the text, so a wrong guess shows before Add.
+  const readToo = [
+    entry.draft.store && `at ${entry.draft.store}`,
+    entry.draft.date && dayLabel(entry.draft.date, today),
+    entry.draft.payment_method && PAYMENT_METHOD_LABELS[entry.draft.payment_method],
+  ].filter(Boolean).join(' · ')
 
   const activePlaces = places.filter((p) => !p.archived)
   const place = activePlaces.find((p) => p.id === placeId) ?? activePlaces[0]
@@ -154,7 +161,7 @@ export function QuickEntry({ onSaved, autoFocus = false }: { onSaved?: () => voi
 
       {mode === 'Spent' && (
         <div className="mt-3 space-y-3">
-          <textarea ref={box} className={inputClass} rows={2} aria-label="What did you buy?" enterKeyHint="done" placeholder="2 kg tomato 3000, taxi 5000 at Mazi"
+          <textarea ref={box} className={inputClass} rows={2} aria-label="What did you buy?" enterKeyHint="done" placeholder="I spent 5,000 on lunch at KFC, or just: taxi 5000"
             value={text} onChange={(e) => setText(e.target.value)} />
           {remembered.usual.length > 0 && (
             <div role="group" aria-label="Usual purchases" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
@@ -185,6 +192,7 @@ export function QuickEntry({ onSaved, autoFocus = false }: { onSaved?: () => voi
               ))}
             </ul>
           )}
+          {hasItems && readToo && <p aria-label="Also read" className="text-sm text-muted">{readToo}</p>}
           {entry.problems.length > 0 && (
             <ul className="space-y-1 text-sm text-red-300">
               {entry.problems.map((p, i) => <li key={i}>{`Couldn't read: ${p}`}</li>)}

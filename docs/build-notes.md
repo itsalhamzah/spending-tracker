@@ -228,3 +228,17 @@ Changes from [the UX research](ux-research.md), recommendations 1–4, 6–8, 11
 - review fixes: on screens with the + button the toast sits above it; the duplicate `navigator.storage.persist()` call in main.tsx is gone (useBackgroundWork has it).
 - not done here: one overall budget (5), evening reminder and push (9), per-item review card for photo and voice (10), weekly review (13) — each needs a design decision or the Apps Script side.
 - undo for money in and moves: Saved toasts with Undo now also follow Received, Move (Home and Savings), Update balance and the Everyday update on Home; Undo marks the record deleted and syncs — cost if wrong: Undo can only be tapped for about 6 seconds, and "Add savings place" still has none.
+
+## Plain sentences in the entry box (28 December 2026)
+
+Branch `claude/quirky-hopper-pqpa94`. The entry box reads sentences as they are spoken, with rules on the phone: no AI and no extra service. `src/entry/tokenize.ts` marks numbers, units, currency, days, payment and verbs; `src/entry/parseText.ts` reads each piece and then puts the pieces together.
+
+- One amount for several things ("I spent 5000 on bread, milk and eggs") is one line that names them all, quantity 1, because their own prices aren't known — cost if wrong: no price history for those items.
+- An amount and a place with no item ("I spent 5000 at KFC") is a line named after the place — cost if wrong: none, it can be edited.
+- A number under 250 before a name is a quantity, never a price in IQD ("3 coffees" needs a price) — cost if wrong: "5 taxi" is reported instead of saved as 5 IQD.
+- "from X" is a place, like "at X" ("chicken from KFC"), except in "from X to Y" — cost if wrong: "cheese from Turkey" gets the store Turkey.
+- An amount in dinars beside one in dollars is reported; before, "netflix $12, coffee 3000" saved the coffee as $3,000 — cost if wrong: two entries instead of one.
+- "I received", "got 50000 from dad", "didn't buy" and other verbs it doesn't know after "I" are reported, never saved as spending.
+- The preview shows the place, day and payment it read under the items, so a wrong guess shows before Add.
+- One entry still has one store: "5000 at KFC, then a taxi for 3000" files both under KFC.
+- Nothing in `apps-script/` changed, so no `clasp push` or redeploy is needed.

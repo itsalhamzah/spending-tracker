@@ -5,10 +5,10 @@ const WORDS: [Category, string[]][] = [
   ['Café', ['coffee', 'tea', 'latte', 'cafe', 'café', 'juice']],
   ['Bills', ['internet', 'phone', 'mobile', 'electricity', 'generator', 'water bill', 'rent', 'subscription']],
   ['Health', ['pharmacy', 'medicine', 'doctor', 'clinic', 'dentist']],
-  ['Food', ['restaurant', 'lunch', 'dinner', 'breakfast', 'sandwich', 'shawarma', 'pizza', 'burger', 'falafel']],
+  ['Food', ['restaurant', 'lunch', 'dinner', 'breakfast', 'sandwich', 'shawarma', 'pizza', 'burger', 'falafel', 'kebab', 'fried chicken', 'kfc']],
   ['Shopping', ['clothes', 'shoes', 'shirt', 'bag', 'gift']],
   ['Groceries', ['tomato', 'bread', 'milk', 'egg', 'rice', 'sugar', 'oil', 'cheese', 'chicken', 'meat', 'fruit', 'vegetable',
-    'potato', 'onion', 'cucumber', 'yogurt', 'flour', 'pepsi', 'cola', 'ketchup', 'mayo', 'mayonnaise', 'sauce', 'indomie',
+    'potato', 'onion', 'cucumber', 'yogurt', 'flour', 'pepsi', 'cola', 'ketchup', 'mayo', 'mayonnaise', 'sauce', 'indomie', 'grocery',
     'noodle', 'pasta', 'fries', 'tissue', 'wipe', 'toilet paper', 'soap', 'shampoo', 'detergent']],
 ]
 

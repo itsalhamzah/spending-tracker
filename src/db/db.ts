@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Budget, Income, Item, Move, Receipt, Recurring, SavingsPlace } from '../domain/types'
+import type { Budget, Debt, Income, Item, Move, Receipt, Recurring, SavingsPlace } from '../domain/types'
 
 export const db = new Dexie('spending') as Dexie & {
   receipts: EntityTable<Receipt, 'id'>
@@ -9,6 +9,7 @@ export const db = new Dexie('spending') as Dexie & {
   savings: EntityTable<SavingsPlace, 'id'>
   moves: EntityTable<Move, 'id'>
   recurring: EntityTable<Recurring, 'id'>
+  debts: EntityTable<Debt, 'id'>
 }
 
 // IndexedDB can't index booleans, so the `deleted` index stays empty: filter on it, never query it.
@@ -33,3 +34,5 @@ db.version(2)
       r.recurring_id ??= null
     }),
   )
+
+db.version(3).stores({ debts: 'id, date, sync_status' })

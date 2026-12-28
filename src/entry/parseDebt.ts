@@ -1,21 +1,20 @@
 import { addDays, localDate } from '../domain/dates'
 import { formatAmount, parseAmount } from '../domain/money'
-import type { Currency } from '../domain/types'
+import type { Currency, DebtType } from '../domain/types'
 import { addMonthsKeepingDay } from '../money/schedule'
 import { guessCategory } from './categories'
 import { dayAt, firstPhrase, isStop, numberAt, phraseAt, split, type Word } from './tokenize'
 import { DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, NOISE, OPENERS, ROUGHLY, SMALL_NUMBERS, WEEKDAYS } from './words'
 
-export type DebtKind = 'lent' | 'borrowed' | 'got_back' | 'paid_back'
 export interface DebtDraft {
-  type: DebtKind
+  type: DebtType
   person: string
   amount: number
   currency: Currency
   date: string | null
   due: string | null
-  /** False for a debt that is only described ("Ali owes me 50,000"): no money moves now. */
-  from_everyday: boolean
+  /** Empty for a debt that is only described ("Ali owes me 50,000"): no money moves now. */
+  paid_from: 'everyday' | ''
   note: string
 }
 
@@ -24,7 +23,7 @@ const N = '(?<who>[\\p{L}\'-]+(?: [\\p{L}\'-]+){0,3}?)'
 const ME = '(?:me|us)'
 
 /** Every way a debt is said, with # for the amount. The first that fits the whole sentence wins. */
-const SHAPES: [DebtKind, string, 'existing'?][] = [
+const SHAPES: [DebtType, string, 'existing'?][] = [
   ['got_back', `${N} (?:paid|payed|gave|returned|repaid|pays|sent) (?:${ME} )?(?:back )?(?:to ${ME} )?(?:the |my )?#(?: back)?(?: to ${ME})?`],
   ['got_back', `${I}(?:got|received|took) (?:back )?(?:the |my )?#(?: back)? from ${N}`],
   ['paid_back', `${I}(?:paid|payed|gave|returned|repaid) ${N} (?:back )?(?:the |his |her |their )?#(?: back)?`],
@@ -172,18 +171,18 @@ export function parseDebtText(text: string, { today }: { today: string }): DebtD
       if (!person || ((type === 'got_back' || type === 'paid_back') && !PAID_BACK.test(sentence))) continue
       if (/^(?:I |we )?returned [\p{L}'-]+ #/iu.test(sentence) && !/^\p{Lu}/u.test(found.who)) continue // "I returned jacket 65,000"
       const opens = type === 'lent' || type === 'borrowed'
-      return { type, person, amount: amount!, currency, date, due: opens ? due : null, from_everyday: !existing, note: capital((found.note ?? '').trim()) }
+      return { type, person, amount: amount!, currency, date, due: opens ? due : null, paid_from: existing ? '' : 'everyday', note: capital((found.note ?? '').trim()) }
     }
     return null
   }
 }
 
 /** The debt in words, so who owes whom is plain before it is added. */
-export function debtSentence(d: Pick<DebtDraft, 'type' | 'person' | 'amount' | 'currency' | 'from_everyday'>): string {
+export function debtSentence(d: Pick<DebtDraft, 'type' | 'person' | 'amount' | 'currency' | 'paid_from'>): string {
   const money = formatAmount(d.amount, d.currency)
   switch (d.type) {
-    case 'lent': return d.from_everyday ? `You lent ${d.person} ${money}` : `${d.person} owes you ${money}`
-    case 'borrowed': return d.from_everyday ? `You borrowed ${money} from ${d.person}` : `You owe ${d.person} ${money}`
+    case 'lent': return d.paid_from ? `You lent ${d.person} ${money}` : `${d.person} owes you ${money}`
+    case 'borrowed': return d.paid_from ? `You borrowed ${money} from ${d.person}` : `You owe ${d.person} ${money}`
     case 'got_back': return `${d.person} paid you back ${money}`
     case 'paid_back': return `You paid ${d.person} back ${money}`
   }

@@ -77,6 +77,14 @@ test('record actions only accept the record tabs', () => {
   expect(C.handleRequest(body({ token: 'secret', action: 'deleteRecords', data: { tab: 'Moves', ids: 'a' } }), d)).toMatchObject({ code: 'BAD_REQUEST' })
 })
 
+test('a tab the script does not know is refused in words the phone recognises', () => {
+  const { deps: d } = deps({ saveRecords: C.recordAction('save', () => 1) })
+  const save = (tab: string) => C.handleRequest(body({ token: 'secret', action: 'saveRecords', data: { tab, records: [{}] } }), d)
+  expect(save('Debts')).toEqual({ ok: true, data: { saved: 1 } })
+  // sync.ts looks for these words to tell an old script from a real failure: keep them.
+  expect(save('Nope')).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringMatching(/^tab must be one of /) })
+})
+
 test('a Recurring save still returns its count when the reminder sync fails', () => {
   const R = createRequire(import.meta.url)('../../apps-script/Reminders.js')
   const action = C.recordAction('save', (_tab: string, list: unknown[]) => {

@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { expect, test } from 'vitest'
-import { CATEGORIES, CURRENCIES, PAYMENT_METHODS, UNITS } from '../../src/domain/types'
+import { CATEGORIES, CURRENCIES, DEBT_TYPES, PAYMENT_METHODS, UNITS } from '../../src/domain/types'
 
 const S = createRequire(import.meta.url)('../../apps-script/Sheet.js')
 
@@ -26,6 +26,8 @@ test('headers match the spec', () => {
   expect(S.HEADERS.Receipts).toEqual(['id','date','store','currency','fx_rate','payment_method','items_total',
     'receipt_total','source','receipt_image','note','created_at','updated_at','paid_from','recurring_id'])
   expect(S.HEADERS.Budgets).toEqual(['category','monthly_limit_iqd','updated_at'])
+  expect(S.HEADERS.Debts).toEqual(['id','date','person','type','amount','currency','fx_rate','amount_iqd','due','paid_from',
+    'let_go','note','created_at','updated_at'])
 })
 
 test('item round-trips through a row', () => {
@@ -99,6 +101,7 @@ test('Apps Script lists match the app lists', () => {
   expect(S.UNIT_LIST).toEqual([...UNITS])
   expect(S.PAYMENT_METHOD_LIST).toEqual([...PAYMENT_METHODS])
   expect(S.CURRENCY_LIST).toEqual([...CURRENCIES])
+  expect(S.DEBT_TYPE_LIST).toEqual([...DEBT_TYPES])
 })
 
 const ts = '2026-11-30T10:00:00.000Z'
@@ -134,6 +137,35 @@ test('new tabs round-trip and reject bad cells', () => {
   expect(S.recordFromRow('Savings', withCol(placeRow, 'name', '', 'Savings'), fmt)).toBeNull()
 })
 
+test('debts round-trip, with and without a due date', () => {
+  const debt = { id: 'd1', date: '2026-12-29', person: 'Ali', type: 'lent', amount: 20000, currency: 'IQD', fx_rate: 1, amount_iqd: 20000,
+    due: '2027-01-10', paid_from: 'everyday', let_go: false, note: 'taxi', created_at: ts, updated_at: ts }
+  const row = S.rowFromRecord('Debts', debt)
+  const read = (col: string, value: unknown) => S.recordFromRow('Debts', withCol(row, col, value, 'Debts'), fmt)
+  expect(S.recordFromRow('Debts', row, fmt)).toEqual(debt)
+  expect(read('due', new Date(2027, 0, 10))).toEqual(debt) // how the Sheet hands a date cell back
+
+  const open = { ...debt, type: 'got_back', due: null, paid_from: '', let_go: true }
+  const openRow = S.rowFromRecord('Debts', open)
+  expect(openRow[S.HEADERS.Debts.indexOf('due')]).toBe('')
+  expect(S.recordFromRow('Debts', openRow, fmt)).toEqual(open)
+  expect(read('due', '  ').due).toBeNull()
+
+  for (const type of DEBT_TYPES) expect(read('type', type).type).toBe(type)
+  // Empty means no money moved here, not everyday as on a receipt.
+  expect(read('paid_from', '').paid_from).toBe('')
+  expect(read('paid_from', ' s1 ').paid_from).toBe('s1')
+  expect(read('let_go', 'TRUE').let_go).toBe(true)
+  expect(read('let_go', '').let_go).toBe(false)
+  for (const [col, bad] of [['due', 'next week'], ['due', '10/01/2027'], ['type', 'to_savings'], ['type', ''], ['person', ' '],
+    ['let_go', 'maybe'], ['amount', ''], ['date', '']] as const)
+    expect(read(col, bad)).toBeNull()
+  expect(S.recordFromRow('Moves', withCol(moveRow, 'type', 'lent', 'Moves'), fmt)).toBeNull()
+  expect(S.columnFormat('due')).toBe('yyyy-mm-dd')
+  expect(S.columnFormat('let_go')).toBeNull()
+  for (const h of ['person', 'paid_from']) expect(S.columnFormat(h)).toBe('@')
+})
+
 test('missingColumns adds new columns only at the end', () => {
   expect(S.missingColumns(['id', 'date'], ['id', 'date', 'paid_from'])).toEqual(['paid_from'])
   expect(S.missingColumns(['id', 'date', 'paid_from'], ['id', 'date', 'paid_from'])).toEqual([])
@@ -158,7 +190,7 @@ test('next_due is formatted as a date, booleans need no format', () => {
   expect(S.columnFormat('next_due')).toBe('yyyy-mm-dd')
   for (const h of ['varies', 'active', 'archived', 'every_months', 'due_day', 'amount', 'goal']) expect(S.columnFormat(h)).toBeNull()
   for (const h of ['id', 'created_at', 'name', 'pay_from']) expect(S.columnFormat(h)).toBe('@')
-  expect(S.RECORD_TABS).toEqual(['Income', 'Savings', 'Moves', 'Recurring'])
+  expect(S.RECORD_TABS).toEqual(['Income', 'Savings', 'Moves', 'Recurring', 'Debts'])
 })
 
 test('receiptImagePlan uploads a newly attached image even when the Sheet already has one', () => {

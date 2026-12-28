@@ -13,10 +13,12 @@ const HEADERS = {
     'created_at', 'updated_at'],
   Recurring: ['id', 'name', 'category', 'amount', 'varies', 'currency', 'every_months', 'due_day', 'next_due',
     'pay_from', 'active', 'created_at', 'updated_at'],
+  Debts: ['id', 'date', 'person', 'type', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'due', 'paid_from',
+    'let_go', 'note', 'created_at', 'updated_at'],
 }
 
 // Tabs the generic saveRecords / deleteRecords actions may touch (all keyed by id).
-const RECORD_TABS = ['Income', 'Savings', 'Moves', 'Recurring']
+const RECORD_TABS = ['Income', 'Savings', 'Moves', 'Recurring', 'Debts']
 
 const CATEGORY_LIST = ['Food', 'Groceries', 'Transport', 'Shopping', 'Health', 'Café', 'Bills', 'Other']
 const UNIT_LIST = ['pc', 'kg', 'g', 'l', 'ml', 'pack']
@@ -24,6 +26,7 @@ const PAYMENT_METHOD_LIST = ['cash', 'card', 'fib', 'zaincash', 'qi', 'other']
 const CURRENCY_LIST = ['IQD', 'USD']
 const SOURCE_LIST = ['photo', 'file', 'voice', 'manual', 'text', 'recurring']
 const MOVE_TYPE_LIST = ['to_savings', 'from_savings', 'update']
+const DEBT_TYPE_LIST = ['lent', 'borrowed', 'got_back', 'paid_back']
 const EVERY_MONTHS_LIST = [0, 1, 3, 6, 12]
 
 // How each column is read back. A list means "one of these values".
@@ -39,7 +42,11 @@ const FIELD_TYPES = {
   varies: 'boolean', active: 'boolean', archived: 'optionalBoolean',
   every_months: 'everyMonths', due_day: 'dueDay', type: MOVE_TYPE_LIST, name: 'requiredText',
   next_due: 'date', amount: 'number', goal: 'nullableNumber',
+  person: 'requiredText', due: 'nullableDate', let_go: 'optionalBoolean',
 }
+
+// Columns read differently on one tab. A debt's empty paid_from means no money moved, not everyday as on a receipt.
+const TAB_FIELD_TYPES = { Debts: { type: DEBT_TYPE_LIST, paid_from: 'text' } }
 
 const INVALID = { invalid: true }
 
@@ -63,9 +70,11 @@ function readCell_(type, v, formatDate) {
       const s = isEmptyCell_(v) ? '' : String(v).trim()
       return s ? s : INVALID
     }
-    case 'date': {
+    case 'date':
+    case 'nullableDate': {
       if (v instanceof Date) return isNaN(v.getTime()) ? INVALID : formatDate(v)
       const s = isEmptyCell_(v) ? '' : String(v).trim()
+      if (s === '' && type === 'nullableDate') return null
       return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : INVALID
     }
     case 'text':
@@ -116,9 +125,10 @@ function rowFromRecord(tab, record) {
 /** A row back to a record, or null when a cell can't be read (the row is then skipped and counted). */
 function recordFromRow(tab, row, formatDate) {
   const headers = HEADERS[tab]
+  const own = TAB_FIELD_TYPES[tab] || {}
   const record = {}
   for (let c = 0; c < headers.length; c++) {
-    const value = readCell_(FIELD_TYPES[headers[c]], row[c], formatDate)
+    const value = readCell_(own[headers[c]] || FIELD_TYPES[headers[c]], row[c], formatDate)
     if (value === INVALID) return null
     record[headers[c]] = value
   }
@@ -154,7 +164,7 @@ function rowsToDeleteForReceipt(receiptIdColumn, receiptId) {
 /** Number format for a column: dates as dates, numbers left alone, everything else plain text. */
 function columnFormat(header) {
   const type = FIELD_TYPES[header]
-  if (type === 'date') return 'yyyy-mm-dd'
+  if (type === 'date' || type === 'nullableDate') return 'yyyy-mm-dd'
   const unformatted = ['number', 'nullableNumber', 'boolean', 'optionalBoolean', 'everyMonths', 'dueDay']
   return unformatted.indexOf(type) >= 0 ? null : '@'
 }
@@ -375,7 +385,8 @@ function readAll() {
   const savings = read('Savings')
   const moves = read('Moves')
   const recurring = read('Recurring')
-  return { receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, skipped: skipped }
+  const debts = read('Debts')
+  return { receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, skipped: skipped }
 }
 
-if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan }
+if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, DEBT_TYPE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan }

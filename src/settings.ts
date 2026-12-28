@@ -12,6 +12,7 @@ export interface Settings {
   skippedRows: number
   /** Blurs every amount, for when someone else can see the screen. */
   hideAmounts: boolean
+  scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated
 }
 
 const KEY = 'spending.settings'
@@ -29,6 +30,7 @@ const DEFAULTS: Settings = {
   sheetId: null,
   skippedRows: 0,
   hideAmounts: false,
+  scriptOutdated: false,
 }
 
 /** Settings live in localStorage on this device only. Missing or unreadable storage gives the defaults. */

@@ -5,7 +5,7 @@ const TODAY = '2026-12-28' // a Monday
 const read = (text: string) => {
   const d = parseDebtText(text, { today: TODAY })
   if (!d) return 'no'
-  return [d.type, d.person, `${d.currency === 'USD' ? '$' : ''}${d.amount}`, d.date && `on ${d.date.slice(5)}`, d.due && `due ${d.due.slice(5)}`, d.from_everyday ? null : 'no cash', d.note && `(${d.note})`]
+  return [d.type, d.person, `${d.currency === 'USD' ? '$' : ''}${d.amount}`, d.date && `on ${d.date.slice(5)}`, d.due && `due ${d.due.slice(5)}`, d.paid_from ? null : 'no cash', d.note && `(${d.note})`]
     .filter(Boolean).join(' ')
 }
 

@@ -50,6 +50,16 @@ test('listRecords sorts each table', async () => {
   expect((await listRecords('recurring')).map((r) => r.name)).toEqual(['C', 'A', 'B'])
 })
 
+test('debts are listed newest first, by date and then by when they were typed', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const debt = { type: 'lent', amount: 1000, currency: 'IQD', fx_rate: 1, amount_iqd: 1000, due: null, paid_from: 'everyday', let_go: false, note: '' } as const
+  for (const [person, date] of [['A', '2026-12-05'], ['B', '2026-12-01'], ['C', '2026-12-05']]) {
+    vi.setSystemTime(Date.now() + 1000)
+    await saveRecord('debts', { ...debt, person, date })
+  }
+  expect((await listRecords('debts')).map((r) => r.person)).toEqual(['C', 'A', 'B'])
+})
+
 test('version 2 upgrade fills paid_from', async () => {
   await db.delete()
   const old = new Dexie('spending')
@@ -66,4 +76,23 @@ test('version 2 upgrade fills paid_from', async () => {
   const names = db.tables.map((t) => t.name)
   expect(names).toEqual(expect.arrayContaining(['income', 'savings', 'moves', 'recurring']))
   expect(names).not.toContain('captures')
+})
+
+test('version 3 adds debts and keeps what was there', async () => {
+  await db.delete()
+  const old = new Dexie('spending')
+  old.version(2).stores({
+    receipts: 'id, date, sync_status, deleted',
+    items: 'id, receipt_id, date, item, category',
+    budgets: 'category, sync_status',
+    income: 'id, date, sync_status',
+    savings: 'id, sync_status',
+    moves: 'id, date, savings_id, sync_status',
+    recurring: 'id, next_due, sync_status',
+  })
+  await old.table('income').put({ ...income, id: 'i1', sync_status: 'synced', deleted: false })
+  old.close()
+  await db.open()
+  expect(await db.income.get('i1')).toMatchObject({ amount: 50000 })
+  expect(await db.debts.count()).toBe(0)
 })

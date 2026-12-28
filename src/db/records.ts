@@ -1,12 +1,13 @@
-import type { Income, Move, Recurring, SavingsPlace } from '../domain/types'
+import type { Debt, Income, Move, Recurring, SavingsPlace } from '../domain/types'
 import { db } from './db'
 
-export type RecordTable = 'income' | 'savings' | 'moves' | 'recurring'
+export type RecordTable = 'income' | 'savings' | 'moves' | 'recurring' | 'debts'
 interface RecordMap {
   income: Income
   savings: SavingsPlace
   moves: Move
   recurring: Recurring
+  debts: Debt
 }
 export type RecordOf<T extends RecordTable> = RecordMap[T]
 export type NewRecord<T extends RecordTable> = Omit<
@@ -14,7 +15,7 @@ export type NewRecord<T extends RecordTable> = Omit<
   'id' | 'created_at' | 'updated_at' | 'sync_status' | 'deleted'
 > & { id?: string }
 
-// One generic table handle: the four tables share the id, timestamps and sync fields used here.
+// One generic table handle: the record tables share the id, timestamps and sync fields used here.
 type AnyRecord = RecordOf<RecordTable>
 const tableOf = (table: RecordTable) => db.table<AnyRecord, string>(table)
 
@@ -50,7 +51,7 @@ export async function deleteRecord(table: RecordTable, id: string): Promise<void
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
-/** Records that aren't deleted. Income and moves: newest first. Savings: by name. Recurring: by next due date, then name. */
+/** Records that aren't deleted. Income, moves and debts: newest first. Savings: by name. Recurring: by next due date, then name. */
 export async function listRecords<T extends RecordTable>(table: T): Promise<RecordOf<T>[]> {
   const rows = await tableOf(table).filter((r) => !r.deleted).toArray()
   const sorted = (compare: (a: AnyRecord, b: AnyRecord) => number) => rows.sort(compare) as RecordOf<T>[]
@@ -58,6 +59,6 @@ export async function listRecords<T extends RecordTable>(table: T): Promise<Reco
     return sorted((a, b) => cmp((a as SavingsPlace).name, (b as SavingsPlace).name))
   if (table === 'recurring')
     return sorted((a, b) => cmp((a as Recurring).next_due, (b as Recurring).next_due) || cmp((a as Recurring).name, (b as Recurring).name))
-  const dated = (r: AnyRecord) => (r as Income | Move).date
+  const dated = (r: AnyRecord) => (r as Income | Move | Debt).date
   return sorted((a, b) => cmp(dated(b), dated(a)) || cmp(b.created_at, a.created_at))
 }

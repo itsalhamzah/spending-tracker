@@ -36,6 +36,11 @@ export interface DebtSummary {
 /** Names match without regard to capitals or extra spaces. */
 export const personKey = (person: string) => person.trim().replace(/\s+/g, ' ').toLowerCase()
 
+/** What is left with one person in one currency: above 0 they owe him, below 0 he owes them. The sum of the open rows. */
+export const balanceWith = (debts: Debt[], person: string, currency: Currency) =>
+  debts.filter((d) => !d.deleted && d.currency === currency && personKey(d.person) === personKey(person))
+    .reduce((sum, d) => roundMoney(sum + DEBT_SIGN[d.type] * roundMoney(d.amount, currency), currency), 0)
+
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 interface Open {
@@ -149,6 +154,16 @@ export interface DebtInput {
   iqdMoved?: number
 }
 
+/**
+ * The rate a debt is saved with, or null when there is none. The rate that moved dinars imply is kept unrounded:
+ * amount × rate then gives back exactly those dinars, here, on a later edit and when a pull recalculates amount_iqd.
+ */
+export function debtRate({ amount, currency, existing, iqdMoved, usdToIqd }: Pick<DebtInput, 'amount' | 'currency' | 'existing' | 'iqdMoved' | 'usdToIqd'>): number | null {
+  if (currency === 'IQD') return 1
+  const rate = iqdMoved !== undefined ? roundMoney(iqdMoved, 'IQD') / roundMoney(amount, 'USD') : existing?.currency === 'USD' ? existing.fx_rate : usdToIqd
+  return rate !== null && rate > 0 ? rate : null
+}
+
 /** The one place a debt is written: checks it, works out the rate and the IQD value, and saves it. */
 export async function recordDebt(input: DebtInput): Promise<Debt> {
   const { existing, date, type, currency, due, let_go = false } = input
@@ -163,14 +178,8 @@ export async function recordDebt(input: DebtInput): Promise<Debt> {
   if (let_go && !payback) throw new Error(DEBT_LET_GO_MESSAGE)
   if (moved !== null && (currency !== 'USD' || !positive(moved))) throw new Error(DEBT_MOVED_MESSAGE)
 
-  let fx_rate = 1
-  if (currency === 'USD') {
-    // The implied rate is kept unrounded: amount × rate then gives back exactly the dinars that moved, here, on a later
-    // edit and when a pull recalculates amount_iqd.
-    const rate = moved !== null ? moved / amount : existing?.currency === 'USD' ? existing.fx_rate : input.usdToIqd
-    if (rate === null || rate <= 0) throw new Error(RATE_MESSAGE)
-    fx_rate = rate
-  }
+  const fx_rate = debtRate(input)
+  if (fx_rate === null) throw new Error(RATE_MESSAGE)
   return saveRecord('debts', {
     ...(existing && { id: existing.id }),
     date, person, type, amount, currency, fx_rate, amount_iqd: toIqd(amount, currency, fx_rate),

@@ -23,6 +23,7 @@ export function ToastHost() {
       <span role="status" className="min-w-0 truncate font-semibold">
         {toast.text}
         {toast.detail && <span className="font-normal text-bg/70">{` · ${toast.detail}`}</span>}
+        {toast.amount && <span className="font-normal text-bg/70">{' · '}<span className="amount">{toast.amount}</span></span>}
       </span>
       {toast.action ? (
         <button type="button" className="shrink-0 rounded-full px-3 py-1 font-semibold text-amber-700 active:bg-black/10"

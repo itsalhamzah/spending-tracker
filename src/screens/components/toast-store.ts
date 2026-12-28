@@ -4,6 +4,8 @@ export interface ToastMessage {
   text: string
   /** Shown after the text, quieter: what was saved and for how much. */
   detail?: string
+  /** An amount after the detail, blurred while amounts are hidden. */
+  amount?: string
   /** One action, such as Undo. */
   action?: { label: string; run: () => void | Promise<void> }
 }

@@ -13,7 +13,7 @@ export function Screen({ title, action, back, children }: { title: string; actio
               <ChevronLeft size={24} aria-hidden="true" />
             </Link>
           )}
-          <h1 className="min-w-0 truncate text-2xl font-semibold tracking-tight">{title}</h1>
+          <h1 dir="auto" className="min-w-0 truncate text-2xl font-semibold tracking-tight">{title}</h1>
         </div>
         {action}
       </div>

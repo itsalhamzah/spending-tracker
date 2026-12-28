@@ -164,7 +164,6 @@ test('a new payment form opens without errors; they appear once you start fillin
 })
 
 test('switching a dollar amount to dinars does not turn its cents into hundreds', async () => {
-  localStorage.clear()
   renderAt('/payments')
   await userEvent.click(await screen.findByRole('button', { name: 'Add payment' }))
   await userEvent.click(screen.getByText('More'))

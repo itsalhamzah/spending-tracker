@@ -121,3 +121,12 @@ test('Restore from Sheet asks first, then pulls', async () => {
   await waitFor(() => expect(pullAll).toHaveBeenCalled())
   expect(await screen.findByRole('status')).toHaveTextContent('Restored from the Sheet.')
 })
+
+test('says when the Google script is too old for debts, and Money points there', async () => {
+  saveSettings({ scriptOutdated: true })
+  renderAt('/money')
+  const link = await screen.findByRole('link', { name: /^Settings/ })
+  expect(link).toHaveTextContent('Your Google script needs an update')
+  await userEvent.click(link)
+  expect(await screen.findByText('Your Google script needs an update before debts reach the Sheet. Everything else is synced.')).toBeInTheDocument()
+})

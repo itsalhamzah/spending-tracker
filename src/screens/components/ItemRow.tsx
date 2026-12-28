@@ -63,7 +63,7 @@ export function ItemRow({ index, value, currency, itemNamesListId, onChange, onR
           {value.original_text !== null && (
             <input
               aria-label={`Item ${n} original text`}
-              className="mt-1 min-h-11 w-full bg-transparent px-3 text-base text-muted outline-none focus:text-text"
+              className="mt-1 min-h-11 w-full bg-transparent rounded-xl border border-transparent px-3 text-base text-muted outline-none focus:border-accent focus:text-text"
               dir="auto"
               value={value.original_text}
               onChange={(e) => onChange({ original_text: e.target.value })}

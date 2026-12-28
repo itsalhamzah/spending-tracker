@@ -10,7 +10,7 @@ import { pushPending } from '../../sync/sync'
 import { Amount } from './Amount'
 import { AmountInput } from './AmountInput'
 import { incomeTitle, moveDetails, moveTitle } from './history-entry'
-import { deletedWithUndo } from './saved-toast'
+import { deletedWithUndo, signedAmount } from './saved-toast'
 import { Sheet } from './Sheet'
 import type { ToastMessage } from './toast-store'
 import { dangerButton, Field, inputClass, primaryButton } from './ui'
@@ -96,13 +96,14 @@ function MoveSheet({ record: rec, onClose, onMessage }: Props<Move>) {
   const remove = () => run(async () => {
     const before = (await db.moves.get(rec.id)) ?? rec
     await deleteRecord('moves', rec.id)
-    return deletedWithUndo(`${title} · ${formatAmount(before.amount, before.currency)}`, () => restoreRecord('moves', before))
+    const { amount, currency } = before
+    return deletedWithUndo(`${title} · ${rec.type === 'update' ? signedAmount(amount, currency) : formatAmount(amount, currency)}`, () => restoreRecord('moves', before))
   })
 
   return (
     <Sheet title={title} label="Move" onClose={onClose}>
       <p className="text-[28px] font-semibold leading-tight">
-        <Amount value={rec.amount} currency={rec.currency} />
+        {rec.type === 'update' && rec.amount > 0 && '+'}<Amount value={rec.amount} currency={rec.currency} />
       </p>
       {rec.currency === 'USD' && <p className="amount text-sm text-muted tabular-nums">{formatAmount(rec.amount_iqd, 'IQD')}</p>}
       <p className="mt-1 text-sm text-muted">{[dayLabel(rec.date, today), ...moveDetails(rec, place)].join(' · ')}</p>

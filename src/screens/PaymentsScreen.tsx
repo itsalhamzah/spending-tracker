@@ -73,7 +73,7 @@ function PaymentRow({ payment: p, today, onOpen }: { payment: Recurring; today: 
       <RowBody disc={<CategoryDisc category={p.category} />} title={p.name} sub={(
         <Parts parts={[
           <span key="due" className={p.active && days < 0 ? 'text-bad' : p.active && days <= 1 ? 'font-medium text-text' : ''}>{due[0].toUpperCase() + due.slice(1)}</span>,
-          scheduleLabel(p.every_months), p.category,
+          scheduleLabel(p.every_months),
         ]} />
       )}>
         <span className="amount shrink-0 font-medium tabular-nums">{`${varies}${formatPlain(p.amount, p.currency)}`}</span>

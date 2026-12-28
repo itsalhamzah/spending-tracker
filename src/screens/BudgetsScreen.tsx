@@ -85,7 +85,7 @@ export function BudgetsScreen() {
     <Screen title="Budgets" back={back}>
       <p className="mb-4 text-sm text-muted">
         {none
-          ? `No limits yet. Type a monthly limit in IQD beside what you want to watch: one or two work better than many. ${monthLabel(month)}, day ${progress.day} of ${progress.days}.`
+          ? 'No limits yet. Type a monthly limit in IQD beside what you want to watch: one or two work better than many.'
           : `Monthly limits in IQD · ${monthLabel(month)} · day ${progress.day} of ${progress.days}. The line on each bar is today: spending left of it is on pace.`}
       </p>
       {!none && cards(CATEGORIES.filter((c) => limited.has(c)))}

@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { db } from '../../db/db'
 import { deleteRecord, listRecords, restoreRecord, saveRecord } from '../../db/records'
@@ -104,13 +105,15 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
           </Field>
           <Field label="Pay from">
             <select className={selectClass} value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
-              <option value="everyday">Everyday money</option>
+              <option value="everyday">Everyday</option>
               {places.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </Field>
         </div>
-        <details open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-muted">More</summary>
+        <details className="group" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
+          <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-medium text-muted">
+            More<ChevronDown size={16} aria-hidden="true" className="group-open:rotate-180" />
+          </summary>
           <Field label="Currency">
             <select className={selectClass} value={currency} onChange={(e) => choose(e.target.value as Currency)}>
               <option value="IQD">IQD</option>

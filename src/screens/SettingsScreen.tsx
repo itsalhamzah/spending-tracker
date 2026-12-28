@@ -10,7 +10,7 @@ import { saveSettings } from '../settings'
 import { pullAll, syncNow } from '../sync/sync'
 import { Screen } from './components/Screen'
 import { Sheet } from './components/Sheet'
-import { cardClass, Field, inputClass, primaryButton, SectionTitle, secondaryButton, selectClass } from './components/ui'
+import { cardClass, dangerButton, Field, inputClass, SectionTitle, secondaryButton, selectClass } from './components/ui'
 
 type Message = { kind: 'ok' | 'error'; text: string } | null
 
@@ -186,7 +186,7 @@ export function SettingsScreen() {
           <p className="mt-2 text-sm text-muted">Entries waiting to sync are kept.</p>
           <div className="mt-5 flex gap-3">
             <button type="button" className={`${secondaryButton} flex-1`} onClick={() => setConfirmRestore(false)}>Cancel</button>
-            <button type="button" className={`${primaryButton} flex-1`} onClick={() => void restore()}>Restore</button>
+            <button type="button" className={`${dangerButton} flex-1`} onClick={() => void restore()}>Restore</button>
           </div>
         </Sheet>
       )}

@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Search, X } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { db } from '../db/db'
 import { listReceipts } from '../db/repo'
@@ -138,14 +138,15 @@ export function HistoryScreen() {
     const { words, price } = wordsOf(e, lookup)
     return words.some((w) => fold(w).includes(needle)) || !!priced?.(price)
   })
-  /** "56,000 IQD spent", or what was received when there is no spending to add up. */
-  const total = (list: Entry[]) => {
+  /** What a list adds up to: "56,000 IQD spent", "50,000 IQD received", both or neither. */
+  const totals = (list: Entry[]) => {
     const spent = list.reduce((n, e) => n + spentIn(e), 0)
     const received = list.reduce((n, e) => n + (e.kind === 'income' ? e.income.amount_iqd : 0), 0)
-    if (spent > 0) return <><span className="amount">{formatAmount(spent, 'IQD')}</span> spent</>
-    if (received > 0) return <><span className="amount">{formatAmount(received, 'IQD')}</span> received</>
-    return null
+    return ([[spent, 'spent'], [received, 'received']] as const).filter(([n]) => n > 0)
+      .map(([n, word]) => <span key={word}><span className="amount">{formatAmount(n, 'IQD')}</span> {word}</span>)
   }
+  /** Headings have room for one: spending, or what was received when that is all there is. */
+  const total = (list: Entry[]) => totals(list)[0]
 
   const filters = (
     <div className="mb-4 space-y-1">
@@ -181,7 +182,7 @@ export function HistoryScreen() {
       {(kind || category || month || needle) && (
         <p aria-label="Filtered total" className="px-1 pt-1 text-sm text-muted tabular-nums">
           {`${shown.length} ${shown.length === 1 ? 'entry' : 'entries'}`}
-          {total(shown) && <> · {total(shown)}</>}
+          {totals(shown).map((t) => <Fragment key={t.key}> · {t}</Fragment>)}
         </p>
       )}
     </div>
@@ -201,7 +202,7 @@ export function HistoryScreen() {
       {filters}
       {groupBy(shown, (e) => e.date.slice(0, 7)).map((m) => (
         <section key={m.key} aria-label={monthLabel(m.key)} className="mb-7">
-          <div className="month-heading -mx-4 mb-2 flex items-baseline justify-between gap-3 bg-bg/95 px-5 py-2 backdrop-blur">
+          <div className="month-heading -mx-4 mb-2 flex items-baseline justify-between gap-3 bg-bg px-5 py-2">
             <h2 className="font-semibold">{monthLabel(m.key)}</h2>
             {total(m.entries) && <span aria-label="This month in all" className="text-sm tabular-nums text-muted">{total(m.entries)}</span>}
           </div>
@@ -219,7 +220,7 @@ export function HistoryScreen() {
         </section>
       ))}
       {/* Rows pass under the clock otherwise, above a month heading that stays put. */}
-      <div aria-hidden="true" className="fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-bg/95" />
+      <div aria-hidden="true" className="fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-bg" />
       {open && <RecordSheet target={open} onClose={() => setOpen(null)} onMessage={showToast} />}
     </Screen>
   )

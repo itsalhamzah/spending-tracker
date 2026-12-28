@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -17,7 +17,7 @@ import { monthlySummary } from '../insights/summary'
 import { AmountText, BigAmount } from './components/Amount'
 import { CategoryDisc } from './components/discs'
 import { Screen } from './components/Screen'
-import { cardClass, Field, inputClass, SectionTitle, smallButton } from './components/ui'
+import { cardClass, Field, inputClass, secondaryButton, SectionTitle, smallButton } from './components/ui'
 import { useToday } from '../hooks/useToday'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
@@ -32,7 +32,7 @@ export function InsightsScreen() {
   // The month is in the address, so coming back from History shows the month he was looking at.
   const [params, setParams] = useSearchParams()
   const asked = params.get('month') ?? ''
-  const month = /^\d{4}-\d{2}$/.test(asked) && asked < thisMonth ? asked : thisMonth
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked < thisMonth ? asked : thisMonth
   const setMonth = (m: string) => setParams(m === thisMonth ? {} : { month: m }, { replace: true })
   const data = useLiveQuery(async () => {
     const [items, income, payments, everything] = await Promise.all([
@@ -72,7 +72,12 @@ export function InsightsScreen() {
           <p className="mt-2 px-1 text-xs text-muted">Latest price this month against the last price before it.</p>
         </>
       )}
-      {data && !data.any && <p className="mt-2 text-muted">What you add is summed up here by category and by day, and you can look up what an item used to cost.</p>}
+      {data && !data.any && (
+        <>
+          <p className="mt-2 text-muted">What you add on Home is summed up here by category and by day, and you can look up what an item used to cost.</p>
+          <Link to="/" className={`${secondaryButton} mt-4`}>Home</Link>
+        </>
+      )}
       {data?.any && <PriceHistorySection today={today} />}
     </Screen>
   )
@@ -259,8 +264,10 @@ function TipBox({ value, label }: { value: string; label: string }) {
 /** The same numbers as the chart above, as a table you can open. */
 function TableView({ summary, children }: { summary: string; children: ReactNode }) {
   return (
-    <details className="mt-1 text-sm">
-      <summary className="flex min-h-11 cursor-pointer items-center text-muted">{summary}</summary>
+    <details className="group -mb-2 mt-1 text-sm">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 text-muted">
+        {summary}<ChevronDown size={16} aria-hidden="true" className="group-open:rotate-180" />
+      </summary>
       {children}
     </details>
   )

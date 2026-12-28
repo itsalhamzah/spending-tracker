@@ -81,9 +81,13 @@ body {
   filter: blur(0.42em);
   user-select: none;
 }
-/* An amount being typed has to be readable. */
-.hide-amounts input.amount:focus {
+/* A field keeps its border and only its number is blurred, until it is being typed in. */
+.hide-amounts input.amount {
   filter: none;
+}
+.hide-amounts input.amount:not(:focus, :placeholder-shown) {
+  color: transparent;
+  text-shadow: 0 0 0.6em var(--color-text);
 }
 
 .select {
@@ -94,9 +98,12 @@ body {
   background-position: right 12px center;
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+/* In the base layer, so a field that shows focus with its border can turn the ring off (outline-none). */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
 }
 
 /* The + button sits above the tab bar, on the right, within thumb reach. */

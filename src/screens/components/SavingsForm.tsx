@@ -36,10 +36,11 @@ export function SavingsForm({ existing, busy, onSave, onClose, children }: {
     setStartText(inCurrency(startText, next))
   }
 
+  const title = existing ? 'Edit savings place' : 'Add savings place'
   return (
-    <Sheet title={existing ? existing.name : 'Add savings place'} typed={typed} onClose={onClose}>
+    <Sheet title={title} typed={typed} onClose={onClose}>
       <form
-        aria-label={existing ? 'Name and goal' : 'Add savings place'}
+        aria-label={title}
         className="space-y-4"
         onChange={() => setTyped(true)}
         onSubmit={(e) => {

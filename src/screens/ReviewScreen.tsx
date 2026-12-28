@@ -254,9 +254,10 @@ export function ReviewScreen() {
         <span className="font-medium">Total</span>
         <span className="text-xl font-semibold"><Amount value={total} currency={currency} /></span>
       </div>
-      {form.receipt_total !== null && (
+      {/* When the two differ, the warning below says so. */}
+      {form.receipt_total !== null && totalsOk && (
         <p className="mt-1 px-1 text-right text-sm text-muted">
-          <AmountText>{`Items ${formatAmount(total, currency)} · Receipt ${formatAmount(form.receipt_total, currency)}${totalsOk ? ' ✓' : ''}`}</AmountText>
+          <AmountText>{`Items ${formatAmount(total, currency)} · Receipt ${formatAmount(form.receipt_total, currency)} ✓`}</AmountText>
         </p>
       )}
 
@@ -282,7 +283,7 @@ export function ReviewScreen() {
         </button>
       )}
 
-      <div className="action-bar -mx-4 mt-5 flex gap-3 bg-bg/95 px-4 py-3 backdrop-blur">
+      <div className="action-bar -mx-4 mt-5 flex gap-3 bg-bg px-4 py-3">
         <button type="button" className={`${secondaryButton} flex-1`} onClick={() => (existing ? leave() : navigate('/'))}>
           {existing ? 'Cancel' : 'Discard'}
         </button>

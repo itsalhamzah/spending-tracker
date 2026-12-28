@@ -94,29 +94,38 @@ export function PlaceCard({ row, payments, usdToIqd, today, actions }: {
 
 interface PanelProps { row: SavingsBalance; busy: boolean; onClose: () => void }
 
-function UpdateSheet({ row: { place }, busy, onClose, onSave }: PanelProps & { onSave: (actual: number) => void }) {
+/** Which place, and what the app thinks is in it. */
+function Now({ row: { place, balance } }: { row: SavingsBalance }) {
+  return <p className="text-sm text-muted [overflow-wrap:anywhere]">{place.name} · <span className="amount tabular-nums">{formatAmount(balance, place.currency)}</span> now</p>
+}
+
+function UpdateSheet({ row, busy, onClose, onSave }: PanelProps & { onSave: (actual: number) => void }) {
+  const { place } = row
   const [text, setText] = useState('')
   const actual = parseAmount(text, place.currency)
   const ready = actual !== null && actual >= 0 && !busy
   return (
-    <Sheet title={place.name} label="Update balance" typed={text !== ''} onClose={onClose}>
+    <Sheet title="Update balance" typed={text !== ''} onClose={onClose}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready) onSave(actual) }}>
-        <p className="text-sm text-muted">How much is in it now? The difference is kept in History.</p>
+        <Now row={row} />
         <AmountInput label="Actual balance" value={text} currency={place.currency} onChange={setText} autoFocus />
+        <p className="text-sm text-muted">The difference goes into History.</p>
         <button type="submit" className={`${primaryButton} w-full`} disabled={!ready}>Save balance</button>
       </form>
     </Sheet>
   )
 }
 
-function MoveSheet({ row: { place }, busy, onClose, onSave }: PanelProps & { onSave: (type: MoveType, amount: number) => void }) {
+function MoveSheet({ row, busy, onClose, onSave }: PanelProps & { onSave: (type: MoveType, amount: number) => void }) {
+  const { place } = row
   const [text, setText] = useState('')
   const [direction, setDirection] = useState<MoveType>('to_savings')
   const amount = parseAmount(text, place.currency)
   const ready = amount !== null && amount > 0 && !busy
   return (
-    <Sheet title={place.name} label="Move money" typed={text !== ''} onClose={onClose}>
+    <Sheet title="Move money" typed={text !== ''} onClose={onClose}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready) onSave(direction, amount) }}>
+        <Now row={row} />
         <div role="radiogroup" aria-label="Direction" className="flex gap-1 rounded-xl bg-bg p-1">
           {(['to_savings', 'from_savings'] as const).map((d) => (
             <label key={d} className={`flex min-h-11 flex-1 cursor-pointer items-center justify-center rounded-lg px-3 text-sm font-medium has-focus-visible:outline-2 has-focus-visible:outline-accent ${direction === d ? 'bg-line text-text' : 'text-muted'}`}>

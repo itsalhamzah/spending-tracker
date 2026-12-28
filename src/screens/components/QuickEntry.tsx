@@ -141,7 +141,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
 
   return (
     <div className="space-y-2">
-      <textarea ref={box} rows={1} aria-label="What did you buy?" enterKeyHint="done" placeholder="Taxi 5,000" value={draft.text} onChange={(e) => typeEntry(e.target.value)}
+      <textarea ref={box} rows={1} aria-label="What did you buy?" enterKeyHint="done" placeholder="Taxi 5,000, or a whole sentence" value={draft.text} onChange={(e) => typeEntry(e.target.value)}
         className="block w-full resize-none overflow-hidden rounded-xl border border-field bg-bg px-3.5 py-3 text-base text-text outline-none placeholder:text-muted focus:border-accent focus-visible:outline-none" />
       {remembered.usual.length > 0 && (
         <div role="group" aria-label="Usual purchases" className={`-my-0.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] ${plain ? '-mx-4 px-4' : '-mx-3 px-3'}`}>

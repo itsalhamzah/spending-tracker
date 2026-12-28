@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, expect, test } from 'vitest'
 import { db } from '../../src/db/db'
 import { saveRecord, type NewRecord } from '../../src/db/records'
-import { endRecurring, payRecurring, skipRecurring } from '../../src/money/payments'
+import { endRecurring, payRecurring, skipRecurring, undoPayment } from '../../src/money/payments'
 
 const rec = (over: Partial<NewRecord<'recurring'>> = {}): NewRecord<'recurring'> => ({
   name: 'Internet', category: 'Bills', amount: 25000, varies: false, currency: 'IQD', every_months: 1,
@@ -78,4 +78,54 @@ test('a dollar payment is recorded in dollars at the rate given, and counts in I
   expect(receipt).toMatchObject({ currency: 'USD', fx_rate: 1310, items_total: 12.5 })
   const [item] = await db.items.where('receipt_id').equals(receipt.id).toArray()
   expect(item).toMatchObject({ currency: 'USD', line_total: 12.5, amount_iqd: 16375 })
+})
+
+const synced = async (id: string) => {
+  await db.recurring.update(id, { sync_status: 'synced' })
+  return (await db.recurring.get(id))!
+}
+/** The payment without the two fields every write changes. */
+const kept = async (id: string) => {
+  const { updated_at: _u, sync_status: _s, ...rest } = (await db.recurring.get(id))!
+  return rest
+}
+
+test('undoing a payment removes its receipt and puts the payment back as it was', async () => {
+  const r = await saveRecord('recurring', rec())
+  const before = await synced(r.id)
+  const was = await kept(r.id)
+  const receipt = await payRecurring(r.id, { amount: 25000, date: '2027-01-30', fxRate: 1 })
+  await undoPayment(before, receipt.id)
+  expect(await kept(r.id)).toEqual(was)
+  expect(await db.receipts.get(receipt.id)).toMatchObject({ deleted: true, sync_status: 'pending' })
+  expect(await db.items.count()).toBe(0)
+})
+
+test('undoing a one-time payment makes it active again', async () => {
+  const once = await saveRecord('recurring', rec({ name: 'Fee', every_months: 0, next_due: '2027-03-01', due_day: 1 }))
+  const receipt = await payRecurring(once.id, { amount: 25000, date: '2027-03-01', fxRate: 1 })
+  expect((await db.recurring.get(once.id))!.active).toBe(false)
+  await undoPayment(once, receipt.id)
+  expect(await db.recurring.get(once.id)).toMatchObject({ active: true, next_due: '2027-03-01', created_at: once.created_at })
+})
+
+test('undo after a sync sends both changes to the Sheet again', async () => {
+  const r = await saveRecord('recurring', rec())
+  const before = await synced(r.id)
+  const receipt = await payRecurring(r.id, { amount: 25000, date: '2027-01-30', fxRate: 1 })
+  await synced(r.id)
+  await db.receipts.update(receipt.id, { sync_status: 'synced' })
+  await undoPayment(before, receipt.id)
+  expect(await db.recurring.get(r.id)).toMatchObject({ next_due: '2027-01-31', sync_status: 'pending' })
+  expect(await db.receipts.get(receipt.id)).toMatchObject({ deleted: true, sync_status: 'pending' })
+})
+
+test('undoing a skip puts the due date back and touches no receipt', async () => {
+  const r = await saveRecord('recurring', rec())
+  const paid = await payRecurring(r.id, { amount: 25000, date: '2027-01-30', fxRate: 1 })
+  const before = (await db.recurring.get(r.id))!
+  await skipRecurring(r.id)
+  await undoPayment(before)
+  expect((await db.recurring.get(r.id))!.next_due).toBe('2027-02-28')
+  expect((await db.receipts.get(paid.id))!.deleted).toBe(false)
 })

@@ -29,6 +29,12 @@ export function CategoryDisc({ category }: { category: Category }) {
   return <Disc color={CATEGORY_COLORS[category]}><Icon size={18} /></Disc>
 }
 
+/** The category's icon alone, in its colour, for places too small for the disc. */
+export function CategoryIcon({ category, size = 16 }: { category: Category; size?: number }) {
+  const Icon = CATEGORY_ICONS[category]
+  return <Icon size={size} color={CATEGORY_COLORS[category]} aria-hidden="true" className="shrink-0" />
+}
+
 /** A person's initials: "Ali Hassan" → AH. */
 export function PersonDisc({ name }: { name: string }) {
   const words = name.trim().split(/\s+/)

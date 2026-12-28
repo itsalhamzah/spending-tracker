@@ -108,10 +108,14 @@ test('the + sheet stays closed after leaving the screen it was opened on', async
   expect(screen.queryByRole('dialog', { name: 'Add spending' })).toBeNull()
 })
 
-test('there is no + button on Home, which has the entry box already', async () => {
-  renderAt('/')
-  await box()
-  expect(screen.queryByRole('button', { name: 'Add spending' })).toBeNull()
+test('the + button is on every screen, Home and Review too', async () => {
+  for (const [path, title] of [['/', 'Home'], ['/history', 'History'], ['/insights', 'Insights'], ['/money', 'Money'], ['/review', 'Review']]) {
+    const { unmount } = renderAt(path)
+    await screen.findByRole('heading', { name: title })
+    await userEvent.click(screen.getByRole('button', { name: 'Add spending' }))
+    expect(screen.getByRole('dialog', { name: 'Add spending' })).toBeInTheDocument()
+    unmount()
+  }
 })
 
 test('Money gathers savings, payments, budgets and settings', async () => {
@@ -162,7 +166,17 @@ test('Home compares this month with the same point last month', async () => {
   renderAt('/')
   const card = await screen.findByRole('link', { name: 'This month so far' })
   expect(within(card).getByText('20,000 IQD')).toBeInTheDocument()
-  expect(within(card).getByText('5,000 IQD more than this time last month')).toBeInTheDocument()
+  expect(card).toHaveTextContent('Everyday spending this month')
+  expect(card).toHaveTextContent('5,000 IQD more than this time last month')
+})
+
+test('a difference within 5% of last month is no news', async () => {
+  await buy('Lunch', 20_900, '2026-12-02', 'Food')
+  await buy('Lunch', 20_000, '2026-11-03', 'Food')
+  renderAt('/')
+  const card = await screen.findByRole('link', { name: 'This month so far' })
+  expect(within(card).getByText('About the same as last month')).toHaveClass('text-muted')
+  expect(card).not.toHaveTextContent('this time last month')
 })
 
 test('Home says when the last sync was', async () => {

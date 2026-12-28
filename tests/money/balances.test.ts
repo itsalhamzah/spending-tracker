@@ -255,4 +255,33 @@ describe('debts', () => {
   test('deleted debts are ignored', () => {
     expect(balances([debt('lent', 20000, { deleted: true }), debt('borrowed', 5000, { deleted: true })])).toEqual(none)
   })
+
+  test('heldBack lists each payment and each person he owes, and adds up to Set aside', () => {
+    const b = computeBalances({
+      receipts: [], income: [income(100000)], moves: [], savings: [], today, usdToIqd: 1310,
+      recurring: [
+        rec({ id: 'net', next_due: '2026-12-03' }), rec({ id: 'late', next_due: '2026-11-20', amount: 7000 }),
+        rec({ id: 'usd', currency: 'USD', amount: 10, next_due: '2026-12-06' }), rec({ id: 'far', amount: 1500000, next_due: '2027-03-01', every_months: 6 }),
+        rec({ id: 'savings', pay_from: 'S', next_due: '2026-12-03' }), rec({ id: 'ended', active: false, next_due: '2026-12-03' }),
+      ],
+      debts: [debt('borrowed', 20000), debt('borrowed', 5000), debt('lent', 9000, { person: 'Sara' }), debt('borrowed', 3000, { person: 'Omar', ...old })],
+    })
+    expect(b.heldBack.map((h) => [h.kind === 'payment' ? h.payment.id : h.person.person, h.amount])).toEqual([
+      ['net', 25000], ['late', 7000], ['usd', 13100], ['far', 903974], ['Ali', 25000], // Omar's undated debt holds nothing back
+    ])
+    expect(b.heldBack.reduce((s, h) => s + h.amount, 0)).toBe(b.setAside)
+    expect(b.safeToSpend).toBe(b.everyday - b.setAside)
+  })
+})
+
+test('money counts as entered once some came in or a balance was set, not from spending or savings alone', () => {
+  const entered = (over: Partial<Parameters<typeof computeBalances>[0]>) =>
+    computeBalances({ receipts: [], income: [], moves: [], savings: [], recurring: [], today: '2026-12-01', usdToIqd: null, ...over }).moneyEntered
+  expect(entered({})).toBe(false)
+  expect(entered({ receipts: [receipt({ items_total: 5000 })], recurring: [rec()] })).toBe(false)
+  expect(entered({ savings: [place('S', 'IQD')], moves: [move('update', 'S', 50000)] })).toBe(false)
+  expect(entered({ income: [income(1000, { deleted: true })] })).toBe(false)
+  expect(entered({ income: [income(1000)], receipts: [receipt({ items_total: 5000 })] })).toBe(true)
+  expect(entered({ moves: [move('update', null, 1000)] })).toBe(true)
+  expect(entered({ moves: [move('to_savings', 'S', 1000)] })).toBe(true)
 })

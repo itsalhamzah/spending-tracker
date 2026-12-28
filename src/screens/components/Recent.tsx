@@ -1,0 +1,83 @@
+import type { Table } from 'dexie'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { db } from '../../db/db'
+import { dayLabel } from '../../domain/dates'
+import { useToday } from '../../hooks/useToday'
+import { type Entry, IncomeRow, MoveRow, ReceiptRow, type Stats } from './HistoryRows'
+import { RecordSheet, type Target } from './RecordSheet'
+import { showToast } from './toast-store'
+import { cardClass, SectionTitle } from './ui'
+
+const SHOWN = 5
+const NO_ITEMS: Stats = { count: 0, iqd: 0, names: [], byCategory: new Map() }
+
+/**
+ * The newest rows of one table, by the date index, so Home never reads a whole history. The index can't order the rows
+ * within a day, so every row of the last day reached comes along.
+ */
+async function newest<T extends { date: string; deleted: boolean }, I>(table: Table<T, string, I>): Promise<T[]> {
+  const rows = await table.orderBy('date').reverse().filter((r) => !r.deleted).limit(SHOWN).toArray()
+  if (rows.length < SHOWN) return rows
+  return table.where('date').aboveOrEqual(rows[SHOWN - 1].date).filter((r) => !r.deleted).toArray()
+}
+
+async function lastEntries() {
+  const [receipts, income, moves] = await Promise.all([newest(db.receipts), newest(db.income), newest(db.moves)])
+  const entries = [
+    ...receipts.map((receipt): Entry => ({ kind: 'receipt', id: receipt.id, date: receipt.date, created_at: receipt.created_at, receipt })),
+    ...income.map((i): Entry => ({ kind: 'income', id: i.id, date: i.date, created_at: i.created_at, income: i })),
+    ...moves.map((m): Entry => ({ kind: 'move', id: m.id, date: m.date, created_at: m.created_at, move: m })),
+  ].sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at)).slice(0, SHOWN)
+
+  const stats = new Map<string, Stats>()
+  const items = await db.items.where('receipt_id').anyOf(entries.map((e) => e.id)).toArray()
+  for (const i of items.sort((a, b) => a.line - b.line)) {
+    const s: Stats = stats.get(i.receipt_id) ?? { count: 0, iqd: 0, names: [], byCategory: new Map() }
+    s.count++
+    s.iqd += i.amount_iqd
+    s.names.push(i.item)
+    s.byCategory.set(i.category, (s.byCategory.get(i.category) ?? 0) + i.amount_iqd)
+    stats.set(i.receipt_id, s)
+  }
+  const places = new Map((await db.savings.toArray()).map((p) => [p.id, p.name])) // a handful at most
+  return { entries, stats, places }
+}
+
+/** The last few entries, by day, so what was just added can be seen and corrected. */
+export function Recent() {
+  const today = useToday()
+  const data = useLiveQuery(lastEntries, [])
+  const [open, setOpen] = useState<Target | null>(null)
+  if (!data?.entries.length) return null
+  const days = [...new Set(data.entries.map((e) => e.date))]
+  return (
+    <section aria-label="Recent">
+      <div className="flex items-baseline justify-between">
+        <SectionTitle>Recent</SectionTitle>
+        <Link to="/history" className="-mr-2 flex min-h-11 items-center px-2 text-sm font-medium text-muted active:text-text">See all</Link>
+      </div>
+      <div className={`${cardClass} divide-y divide-line overflow-hidden`}>
+        {days.map((day) => (
+          <div key={day}>
+            <h3 className="px-3 pt-2.5 text-xs font-medium text-muted">{dayLabel(day, today)}</h3>
+            <ul className="divide-y divide-line">
+              {data.entries.filter((e) => e.date === day).map((e) => (
+                <li key={e.id}>
+                  {e.kind === 'receipt' && <ReceiptRow receipt={e.receipt} stats={data.stats.get(e.id) ?? NO_ITEMS} />}
+                  {e.kind === 'income' && <IncomeRow income={e.income} onOpen={() => setOpen({ kind: 'income', income: e.income })} />}
+                  {e.kind === 'move' && (
+                    <MoveRow move={e.move} place={e.move.savings_id ? (data.places.get(e.move.savings_id) ?? 'Savings') : 'Everyday'}
+                      onOpen={() => setOpen({ kind: 'move', move: e.move })} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      {open && <RecordSheet target={open} onClose={() => setOpen(null)} onMessage={showToast} />}
+    </section>
+  )
+}

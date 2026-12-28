@@ -1,6 +1,6 @@
 import { db } from '../db/db'
 import { saveRecord } from '../db/records'
-import { saveReceipt } from '../db/repo'
+import { deleteReceipt, saveReceipt } from '../db/repo'
 import type { Receipt, Recurring } from '../domain/types'
 import { completeDraft } from '../domain/validate'
 import { loadSettings } from '../settings'
@@ -45,6 +45,17 @@ export async function payRecurring(id: string, opts: { amount: number; date: str
 export async function skipRecurring(id: string): Promise<void> {
   await db.transaction('rw', db.recurring, async () => {
     await advance(await load(id))
+  })
+}
+
+/**
+ * Undo for Paid or Skip: removes the receipt that was made and puts the payment back as it was before. Both count as new
+ * changes, so the Sheet follows even when it already has the payment.
+ */
+export async function undoPayment(before: Recurring, receiptId?: string): Promise<void> {
+  await db.transaction('rw', tables(), async () => {
+    if (receiptId) await deleteReceipt(receiptId)
+    await db.recurring.put({ ...before, sync_status: 'pending', updated_at: new Date().toISOString() })
   })
 }
 

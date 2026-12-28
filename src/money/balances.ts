@@ -1,7 +1,7 @@
 import { addDays } from '../domain/dates'
 import { roundMoney, toIqd } from '../domain/money'
 import type { Debt, Income, Move, Receipt, Recurring, SavingsPlace } from '../domain/types'
-import { DEBT_SIGN, type OpenDebt, personBalances } from './debts'
+import { DEBT_SIGN, type OpenDebt, type PersonBalance, personBalances } from './debts'
 import { addMonthsKeepingDay, daysUntil } from './schedule'
 
 export interface SavingsBalance {
@@ -10,9 +10,15 @@ export interface SavingsBalance {
   balance_iqd: number
 }
 
+/** A payment, or a person he owes, whose money is held back, and how much of it in IQD. */
+export type HeldBack = { amount: number } & ({ kind: 'payment'; payment: Recurring } | { kind: 'debt'; person: PersonBalance })
+
 export interface Balances {
   everyday: number
+  /** False until he has said how much money he has: spending alone would read as being short. */
+  moneyEntered: boolean
   setAside: number
+  heldBack: HeldBack[] // what setAside is the sum of
   safeToSpend: number
   savings: SavingsBalance[]
   savingsTotal: number
@@ -102,11 +108,15 @@ export function computeBalances(input: {
   })
 
   const { people, owedToYou, youOwe } = personBalances(debts, today, usdToIqd)
-  const owed = people.filter((p) => p.balance < 0).flatMap((p) => p.open)
-  const setAside = input.recurring.reduce((s, r) => s + setAsideFor(r, today, usdToIqd), 0)
-    + owed.reduce((s, o) => s + setAsideForDebt(o, today), 0)
+  const heldBack = [
+    ...input.recurring.map((payment): HeldBack => ({ kind: 'payment', payment, amount: setAsideFor(payment, today, usdToIqd) })),
+    ...people.filter((p) => p.balance < 0).map((person): HeldBack => (
+      { kind: 'debt', person, amount: person.open.reduce((s, o) => s + setAsideForDebt(o, today), 0) })),
+  ].filter((h) => h.amount !== 0)
+  const setAside = heldBack.reduce((s, h) => s + h.amount, 0)
+  const moneyEntered = everyday > 0 || input.income.some((i) => !i.deleted) || moves.some((m) => m.type !== 'update' || m.savings_id === null)
   const savingsTotal = savings.reduce((s, x) => s + x.balance_iqd, 0)
   return {
-    everyday, setAside, safeToSpend: everyday - setAside, savings, savingsTotal, total: everyday + savingsTotal, owedToYou, youOwe,
+    everyday, moneyEntered, setAside, heldBack, safeToSpend: everyday - setAside, savings, savingsTotal, total: everyday + savingsTotal, owedToYou, youOwe,
   }
 }

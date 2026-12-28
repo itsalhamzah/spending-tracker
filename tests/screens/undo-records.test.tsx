@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
@@ -38,7 +38,7 @@ test('Received shows Saved with Undo, and Undo removes the money in', async () =
   await income(100_000)
   renderAt('/')
   await waitFor(async () => expect(await everyday()).toHaveTextContent('Everyday100,000 IQD'))
-  await userEvent.click(screen.getByRole('radio', { name: 'Received' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Received' }))
   await userEvent.type(screen.getByLabelText('Amount'), '50,000')
   await userEvent.type(screen.getByLabelText('Note'), 'From dad')
   await userEvent.click(screen.getByRole('button', { name: 'Add' }))
@@ -56,7 +56,7 @@ test('Received shows Saved with Undo, and Undo removes the money in', async () =
 
 test('Received without a note says Money in', async () => {
   renderAt('/')
-  await userEvent.click(await screen.findByRole('radio', { name: 'Received' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Received' }))
   await userEvent.type(screen.getByLabelText('Amount'), '1,000')
   await userEvent.click(screen.getByRole('button', { name: 'Add' }))
   expect(await status()).toHaveTextContent('Saved · Money in · +1,000 IQD')
@@ -67,7 +67,7 @@ test('a quick-entry Move shows Saved with Undo, and Undo restores both balances'
   await bank(500_000)
   renderAt('/')
   await waitFor(async () => expect(await everyday()).toHaveTextContent('Everyday300,000 IQD'))
-  await userEvent.click(screen.getByRole('radio', { name: 'Move' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Move' }))
   await userEvent.type(await screen.findByLabelText('Amount'), '100,000')
   await userEvent.click(screen.getByRole('button', { name: 'Add' }))
   expect(await status()).toHaveTextContent('Saved · To Bank · 100,000 IQD')
@@ -78,7 +78,9 @@ test('a quick-entry Move shows Saved with Undo, and Undo restores both balances'
   expect(moves.filter((m) => m.type === 'to_savings')).toHaveLength(1)
   expect(moves.find((m) => m.type === 'to_savings')).toMatchObject({ deleted: true, sync_status: 'pending' })
   await waitFor(async () => expect(await everyday()).toHaveTextContent('Everyday300,000 IQD'))
-  expect(screen.getByLabelText('Savings and total')).toHaveTextContent('Savings500,000 IQD')
+  cleanup()
+  renderAt('/savings')
+  expect((await screen.findAllByText('500,000 IQD')).length).toBeGreaterThan(0)
 })
 
 test('Savings Move money offers Undo and the place balance returns', async () => {

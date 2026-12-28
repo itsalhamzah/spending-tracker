@@ -111,7 +111,7 @@ test('USD text without a rate blocks Add', async () => {
 
 test('Received saves income in IQD', async () => {
   renderAt('/')
-  await userEvent.click(await screen.findByRole('radio', { name: 'Received' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Received' }))
   await userEvent.type(screen.getByLabelText('Amount'), '50,000')
   await userEvent.type(screen.getByLabelText('Note'), 'from dad')
   await userEvent.click(add())
@@ -126,7 +126,7 @@ test('Move puts money into a savings place', async () => {
   const bank = await saveRecord('savings', { name: 'Bank', currency: 'IQD', goal: null, archived: false })
   await saveRecord('savings', { name: 'Old', currency: 'IQD', goal: null, archived: true })
   renderAt('/')
-  await userEvent.click(await screen.findByRole('radio', { name: 'Move' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Move' }))
   const place = await screen.findByLabelText('Savings place')
   expect(within(place).queryByRole('option', { name: /Old/ })).toBeNull()
   await userEvent.type(screen.getByLabelText('Amount'), '100,000')
@@ -139,7 +139,7 @@ test('Move puts money into a savings place', async () => {
 test('Move from a USD place uses the rate, and is blocked without one', async () => {
   const usd = await saveRecord('savings', { name: 'Dollars', currency: 'USD', goal: null, archived: false })
   renderAt('/')
-  await userEvent.click(await screen.findByRole('radio', { name: 'Move' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Move' }))
   await userEvent.click(await screen.findByRole('radio', { name: 'From savings' }))
   await userEvent.type(screen.getByLabelText('Amount'), '20')
   expect(screen.getByText('Set the USD → IQD rate in Settings first')).toBeInTheDocument()
@@ -154,7 +154,7 @@ test('Move from a USD place uses the rate, and is blocked without one', async ()
 
 test('Move with no savings places points to Savings', async () => {
   renderAt('/')
-  await userEvent.click(await screen.findByRole('radio', { name: 'Move' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Move' }))
   expect(await screen.findByRole('link', { name: 'Add a savings place first' })).toHaveAttribute('href', '/savings')
 })
 
@@ -167,8 +167,19 @@ test('Edit before saving opens Review with the draft', async () => {
   expect(screen.getByLabelText('Item 1 line total')).toHaveValue('5,000')
 })
 
-test('Edit before saving with an empty box opens a blank Review', async () => {
+test('Edit before saving with nothing read opens a blank Review', async () => {
   renderAt('/')
-  await userEvent.click(await screen.findByRole('button', { name: 'Edit before saving' }))
+  await box()
+  expect(screen.queryByRole('button', { name: 'Edit before saving' })).toBeNull()
+  await userEvent.type(await box(), 'tomato')
+  await userEvent.click(screen.getByRole('button', { name: 'Edit before saving' }))
   expect(await screen.findByLabelText('Item 1 name')).toHaveValue('')
+})
+
+test('Edit before saving names the parts it could not read', async () => {
+  renderAt('/')
+  await userEvent.type(await box(), 'taxi 5000, tomato')
+  await userEvent.click(screen.getByRole('button', { name: 'Edit before saving' }))
+  expect(await screen.findByLabelText('Item 1 name')).toHaveValue('Taxi')
+  expect(screen.getByText("Couldn't read: tomato")).toBeInTheDocument()
 })

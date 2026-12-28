@@ -1,41 +1,40 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { listRecords, saveRecord } from '../../db/records'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import { categoryHistory, deleteReceipt, saveReceipt } from '../../db/repo'
 import { dayLabel } from '../../domain/dates'
-import { formatAmount, parseAmount } from '../../domain/money'
-import { type Category, type Currency, type MoveType, PAYMENT_METHOD_LABELS, type Unit } from '../../domain/types'
-import { completeDraft, draftErrors } from '../../domain/validate'
+import { formatAmount } from '../../domain/money'
+import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS } from '../../domain/types'
+import { completeDraft, draftErrors, inThousands, tooSmall } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { parseEntryText } from '../../entry/parseText'
 import { useSettings } from '../../hooks/useSettings'
-import { RATE_MESSAGE, recordMove } from '../../money/moves'
-import { pushPending } from '../../sync/sync'
-import { type LastPrice, lastPrices, priceChange, usualItems } from '../../insights/habits'
-import { savedRecordWithUndo, savedWithUndo, signedAmount } from './saved-toast'
-import { showToast } from './toast-store'
-import { Field, inputClass, primaryButton, secondaryButton } from './ui'
 import { useToday } from '../../hooks/useToday'
+import { type LastPrice, lastPrices, priceChange, usualItems } from '../../insights/habits'
+import { RATE_MESSAGE } from '../../money/moves'
+import { CategoryPicker } from './CategoryPicker'
+import { clearEntry, pickCategory, pickedCategory, readSmallAs, typeEntry, useEntryDraft } from './entry-draft'
+import { useGuardedSave } from './guarded-save'
+import { MoveForm, ReceivedForm } from './MoneyEntry'
+import { RowAmount } from './RowAmount'
+import { savedWithUndo } from './saved-toast'
+import { SmallPrice } from './SmallPrice'
+import { showToast } from './toast-store'
+import { cardClass, primaryButton, secondaryButton } from './ui'
 
-const MODES = ['Spent', 'Received', 'Move'] as const
-
-function Hint({ item, currency, last }: { item: { item: string; unit: Unit; unit_price: number | null }; currency: Currency; last: Map<string, LastPrice> }) {
-  if (item.unit_price === null) return null
-  const pct = priceChange({ unit_price: item.unit_price, unit: item.unit, currency }, last.get(item.item.trim().toLowerCase()))
-  return pct === null ? null : <>{' '}<PriceHint pct={pct} /></>
-}
-type Mode = (typeof MODES)[number]
 const EMPTY_HISTORY = new Map<string, Category>()
+const REST_MS = 500
+const unread = (part: string) => `Couldn't read: ${part}`
 
-function Radio({ name, label, checked, onChange }: { name: string; label: string; checked: boolean; onChange: () => void }) {
-  return (
-    <label className={`flex-1 cursor-pointer rounded-lg px-3 py-2 text-center text-sm font-medium ${checked ? 'bg-accent text-black' : 'text-muted'}`}>
-      <input type="radio" name={name} className="sr-only" checked={checked} onChange={onChange} />
-      {label}
-    </label>
-  )
+/** Whether the typing has paused, so questions and complaints don't flash between the digits of "taxi 5000". */
+function useRested(text: string): boolean {
+  const [rested, setRested] = useState(text)
+  useEffect(() => {
+    const t = setTimeout(() => setRested(text), REST_MS)
+    return () => clearTimeout(t)
+  }, [text])
+  return rested === text
 }
 
 /** Things bought often, the price each item was last bought at, and the places bought from, for shortcuts, price hints and reading the text. */
@@ -48,41 +47,65 @@ async function memory(today: string) {
 }
 const NO_MEMORY = { usual: [], last: new Map(), stores: [] as string[] } as Awaited<ReturnType<typeof memory>>
 
-/** "+20%" or "−10%" against the last price paid, coloured: dearer in orange, cheaper in green. */
-function PriceHint({ pct }: { pct: number }) {
-  const up = pct > 0
+interface EntryProps {
+  /** After something was added, or when the box sends him to another screen. */
+  onDone?: () => void
+  autoFocus?: boolean
+  /** Without the card, for a sheet. */
+  plain?: boolean
+}
+
+/** The entry box: type what was bought, or go to Received, Lent or borrowed, or Move. */
+export function QuickEntry(props: EntryProps) {
+  const [mode, setMode] = useState<'spent' | 'received' | 'move'>('spent')
+  const back = () => setMode('spent')
   return (
-    <span aria-label={`${Math.abs(pct)}% ${up ? 'more' : 'less'} than last time`}
-      className={`rounded px-1 text-xs font-medium ${up ? 'bg-orange-500/15 text-orange-300' : 'bg-emerald-500/15 text-emerald-300'}`}>
-      {up ? '▲' : '▼'}{Math.abs(pct)}%
-    </span>
+    <section aria-label="Quick entry" className={props.plain ? '' : `${cardClass} p-3`}>
+      {mode === 'spent' && <SpentEntry {...props} onReceived={() => setMode('received')} onMove={() => setMode('move')} />}
+      {mode === 'received' && <ReceivedForm onBack={back} onDone={props.onDone} />}
+      {mode === 'move' && <MoveForm onBack={back} onDone={props.onDone} />}
+    </section>
   )
 }
 
-export function QuickEntry({ onSaved, autoFocus = false }: { onSaved?: () => void; autoFocus?: boolean } = {}) {
+function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMove }: EntryProps & { onReceived: () => void; onMove: () => void }) {
   const settings = useSettings()
   const navigate = useNavigate()
-  const history = useLiveQuery(() => categoryHistory(), [], EMPTY_HISTORY)
-  const places = useLiveQuery(() => listRecords('savings'), [], [])
-  const [mode, setMode] = useState<Mode>('Spent')
-  const [text, setText] = useState('')
-  const [amountText, setAmountText] = useState('')
-  const [note, setNote] = useState('')
-  const [direction, setDirection] = useState<MoveType>('to_savings')
-  const [placeId, setPlaceId] = useState('')
-  const [busy, setBusy] = useState(false)
-  const inFlight = useRef(false)
-  const box = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { if (autoFocus) box.current?.focus() }, [autoFocus])
-
-  const usdRateSet = settings.usdToIqd !== null && settings.usdToIqd > 0
+  const reviewing = useLocation().pathname === '/review'
   const today = useToday()
+  const draft = useEntryDraft()
+  const { busy, run } = useGuardedSave(onDone)
+  const history = useLiveQuery(() => categoryHistory(), [], EMPTY_HISTORY)
   const remembered = useLiveQuery(() => memory(today), [today], NO_MEMORY)
-  const defaults = { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment }
-  const entry = parseEntryText(text, { today, categoryFor: (name) => guessCategory(name, history), places: remembered.stores })
-  const completed = completeDraft(entry.draft, defaults)
-  const spentErrors = draftErrors(completed, { usdRateSet })
+  const box = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    if (!autoFocus || !box.current) return
+    box.current.focus()
+    box.current.setSelectionRange(box.current.value.length, box.current.value.length)
+  }, [autoFocus])
+  // One line that grows with the text.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    el.style.height = 'auto'
+    if (el.scrollHeight) el.style.height = `${el.scrollHeight + 2}px` // its borders aren't in scrollHeight
+  }, [draft.text])
+
+  const typed = draft.text.trim() !== ''
+  const rested = useRested(draft.text)
+  const usdRateSet = settings.usdToIqd !== null && settings.usdToIqd > 0
+  const entry = parseEntryText(draft.text, {
+    today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: remembered.stores,
+  })
+  const asTyped = completeDraft(entry.draft, { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
+  const small = asTyped.items.filter((i) => tooSmall(i.line_total, asTyped.currency))
+  const asking = small.length > 0 && draft.small === null
+  const completed = draft.small === 'thousands' ? inThousands(asTyped) : asTyped
+  const currency: Currency = completed.currency ?? settings.defaultCurrency
+  const errors = draftErrors(completed, { usdRateSet })
   const hasItems = completed.items.length > 0
+  const canAdd = !asking && entry.problems.length === 0 && hasItems && errors.length === 0
   // The place, day and payment read from the text, so a wrong guess shows before Add.
   const readToo = [
     entry.draft.store && `at ${entry.draft.store}`,
@@ -90,153 +113,108 @@ export function QuickEntry({ onSaved, autoFocus = false }: { onSaved?: () => voi
     entry.draft.payment_method && PAYMENT_METHOD_LABELS[entry.draft.payment_method],
   ].filter(Boolean).join(' · ')
 
-  const activePlaces = places.filter((p) => !p.archived)
-  const place = activePlaces.find((p) => p.id === placeId) ?? activePlaces[0]
-  const amount = parseAmount(amountText, mode === 'Move' && place ? place.currency : 'IQD')
-  const moveNeedsRate = mode === 'Move' && place?.currency === 'USD' && !usdRateSet
+  const add = () => run(async () => {
+    const rate = settings.usdToIqd
+    if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
+    const receipt = await saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' })
+    clearEntry()
+    const count = completed.items.length
+    showToast(savedWithUndo(
+      `${count === 1 ? completed.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
+      () => deleteReceipt(receipt.id),
+    ))
+  })
 
-  let canAdd = false
-  if (mode === 'Spent') canAdd = entry.problems.length === 0 && hasItems && spentErrors.length === 0
-  else if (mode === 'Received') canAdd = amount !== null && amount > 0
-  else canAdd = amount !== null && amount > 0 && !!place && !moveNeedsRate
-
-  /** Runs one save; a second tap while it runs is ignored, and a failure is reported. */
-  async function guarded(action: () => Promise<void>) {
-    if (inFlight.current) return
-    inFlight.current = true
-    setBusy(true)
-    try {
-      await action()
-      pushPending().catch(() => {})
-      onSaved?.()
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Something went wrong')
-    } finally {
-      inFlight.current = false
-      setBusy(false)
-    }
+  /** Hands what was read over to Review, naming the parts it couldn't read. With nothing read, the text stays here. */
+  function edit() {
+    if (hasItems) {
+      navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text' } })
+      clearEntry()
+    } else navigate('/review')
+    onDone?.()
   }
 
-  async function add() {
-    if (!canAdd) return
-    await guarded(async () => {
-      if (mode === 'Spent') {
-        const currency: Currency = completed.currency ?? settings.defaultCurrency
-        const rate = settings.usdToIqd
-        if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
-        const receipt = await saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' })
-        setText('')
-        const count = completed.items.length
-        showToast(savedWithUndo(
-          `${count === 1 ? completed.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
-          () => deleteReceipt(receipt.id),
-        ))
-      } else if (mode === 'Received') {
-        if (amount === null || amount <= 0) throw new Error('Check the amount')
-        const saved = await saveRecord('income', { date: today, amount, currency: 'IQD', fx_rate: 1, amount_iqd: amount, note: note.trim() })
-        showToast(savedRecordWithUndo('income', saved.id, `${note.trim() || 'Money in'} · ${signedAmount(amount, 'IQD')}`))
-        setAmountText('')
-        setNote('')
-      } else {
-        if (!place || amount === null || amount <= 0) throw new Error('Check the amount')
-        const saved = await recordMove({ type: direction, place, amount, note, usdToIqd: settings.usdToIqd, date: today })
-        showToast(savedRecordWithUndo('moves', saved.id,
-          `${direction === 'to_savings' ? 'To' : 'From'} ${place.name} · ${formatAmount(amount, place.currency)}`))
-        setAmountText('')
-        setNote('')
-      }
-    })
-  }
-
-  function editFirst() {
-    if (mode === 'Spent' && hasItems) navigate('/review', { state: { draft: completed, source: 'text' } })
-    else navigate('/review')
+  function addUsual(text: string) {
+    typeEntry(typed ? `${draft.text.trim().replace(/,$/, '')}, ${text}` : text)
+    box.current?.focus()
   }
 
   return (
-    <section aria-label="Quick entry" className="mt-6 rounded-2xl border border-line bg-surface p-3">
-      <div role="radiogroup" aria-label="Kind of entry" className="flex gap-1 rounded-xl bg-bg p-1">
-        {MODES.map((m) => <Radio key={m} name="quick-mode" label={m} checked={mode === m} onChange={() => setMode(m)} />)}
-      </div>
-
-      {mode === 'Spent' && (
-        <div className="mt-3 space-y-3">
-          <textarea ref={box} className={inputClass} rows={2} aria-label="What did you buy?" enterKeyHint="done" placeholder="I spent 5,000 on lunch at KFC, or just: taxi 5000"
-            value={text} onChange={(e) => setText(e.target.value)} />
-          {remembered.usual.length > 0 && (
-            <div role="group" aria-label="Usual purchases" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
-              {remembered.usual.map((u) => (
-                <button key={u.text} type="button" title={u.text}
-                  className="shrink-0 rounded-full border border-line bg-bg px-3 py-1.5 text-sm text-text active:bg-line"
-                  onClick={() => {
-                    setText((t) => (t.trim() ? `${t.trim().replace(/,$/, '')}, ${u.text}` : u.text))
-                    box.current?.focus()
-                  }}>
-                  {`+ ${u.item}`}
-                </button>
-              ))}
-            </div>
-          )}
-          {hasItems && (
-            <ul aria-label="Preview" className="space-y-1 text-sm">
-              {completed.items.map((it, i) => (
-                <li key={i} className="flex items-baseline justify-between gap-2">
-                  <span className="min-w-0 truncate font-medium">{it.item}</span>
-                  <span className="shrink-0 text-muted">
-                    {!(it.quantity === 1 && it.unit === 'pc') && `${it.quantity} ${it.unit} `}
-                    <span className="tabular-nums text-text">{formatAmount(it.line_total!, completed.currency!)}</span>
-                    {' '}{it.category}
-                    <Hint item={it} currency={completed.currency!} last={remembered.last} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {hasItems && readToo && <p aria-label="Also read" className="text-sm text-muted">{readToo}</p>}
-          {entry.problems.length > 0 && (
-            <ul className="space-y-1 text-sm text-red-300">
-              {entry.problems.map((p, i) => <li key={i}>{`Couldn't read: ${p}`}</li>)}
-            </ul>
-          )}
-          {text.trim() !== '' && spentErrors.includes(RATE_MESSAGE) && <p role="alert" className="text-sm text-red-300">{RATE_MESSAGE}</p>}
+    <div className="space-y-2">
+      <textarea ref={box} rows={1} aria-label="What did you buy?" enterKeyHint="done" placeholder="Taxi 5,000" value={draft.text} onChange={(e) => typeEntry(e.target.value)}
+        className="block w-full resize-none overflow-hidden rounded-xl border border-field bg-bg px-3.5 py-3 text-base text-text outline-none placeholder:text-muted focus:border-accent focus-visible:outline-none" />
+      {remembered.usual.length > 0 && (
+        <div role="group" aria-label="Usual purchases" className={`-my-0.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] ${plain ? '-mx-4 px-4' : '-mx-3 px-3'}`}>
+          {remembered.usual.map((u) => (
+            <button key={u.text} type="button" title={u.text} className="group flex min-h-11 shrink-0 items-center" onClick={() => addUsual(u.text)}>
+              <span className="rounded-full bg-line px-3 py-1.5 text-sm group-active:opacity-70">{`+ ${u.item}`}</span>
+            </button>
+          ))}
         </div>
       )}
-
-      {mode !== 'Spent' && (
-        <div className="mt-3 space-y-3">
-          {mode === 'Move' && (
-            activePlaces.length === 0 ? (
-              <Link to="/savings" className="block text-sm text-accent underline">Add a savings place first</Link>
-            ) : (
-              <>
-                <div role="radiogroup" aria-label="Direction" className="flex gap-1 rounded-xl bg-bg p-1">
-                  <Radio name="quick-direction" label="To savings" checked={direction === 'to_savings'} onChange={() => setDirection('to_savings')} />
-                  <Radio name="quick-direction" label="From savings" checked={direction === 'from_savings'} onChange={() => setDirection('from_savings')} />
-                </div>
-                <Field label="Savings place">
-                  <select className={inputClass} value={place?.id ?? ''} onChange={(e) => setPlaceId(e.target.value)}>
-                    {activePlaces.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.currency})</option>)}
-                  </select>
-                </Field>
-              </>
-            )
-          )}
-          <Field label="Amount">
-            <input className={inputClass} inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} />
-          </Field>
-          <Field label="Note">
-            <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
-          </Field>
-          {moveNeedsRate && <p role="alert" className="text-sm text-red-300">{RATE_MESSAGE}</p>}
+      {hasItems && (
+        <ul aria-label="Preview">
+          {completed.items.map((it, i) => <PreviewRow key={i} item={it} currency={currency} last={remembered.last} />)}
+        </ul>
+      )}
+      {hasItems && readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
+      {rested && entry.problems.length > 0 && (
+        <ul className="space-y-1 py-1 text-sm text-warn">
+          {entry.problems.map((p, i) => <li key={i}>{unread(p)}</li>)}
+        </ul>
+      )}
+      {typed && errors.includes(RATE_MESSAGE) && <p role="alert" className="py-1 text-sm text-warn">{RATE_MESSAGE}</p>}
+      {asking && rested && <SmallPrice items={small} onAnswer={readSmallAs} />}
+      {typed ? (
+        <div className="flex gap-2 pt-1">
+          {/* Not over a receipt that is being edited: opening another there would drop it. */}
+          {!reviewing && <button type="button" aria-label="Edit before saving" className={`${secondaryButton} flex-1`} onClick={edit}>Edit</button>}
+          <button type="button" className={`${primaryButton} flex-[2]`} disabled={!canAdd || busy} onClick={() => void add()}>Add</button>
+        </div>
+      ) : (
+        <div className="-mx-1 -mb-1.5 flex justify-between">
+          <button type="button" className={quietButton} onClick={onReceived}>Received</button>
+          <Link to="/debts?add=1" className={quietButton} onClick={onDone}>Lent or borrowed</Link>
+          <button type="button" className={quietButton} onClick={onMove}>Move</button>
         </div>
       )}
+    </div>
+  )
+}
 
-      <div className="mt-3 flex gap-2">
-        {mode === 'Spent' && (
-          <button type="button" className={`${secondaryButton} flex-1`} onClick={editFirst}>Edit before saving</button>
+const quietButton = 'flex min-h-11 items-center rounded-xl px-2 text-sm font-medium text-muted active:bg-line'
+
+/** What was read for one item: its name, how much of it, the price, and its category to correct in place. */
+function PreviewRow({ item: it, currency, last }: { item: DraftItem; currency: Currency; last: Map<string, LastPrice> }) {
+  const amount = !(it.quantity === 1 && it.unit === 'pc')
+  // A price that is probably missing its zeros has nothing to compare yet.
+  const pct = it.unit_price === null || tooSmall(it.line_total, currency) ? null
+    : priceChange({ unit_price: it.unit_price, unit: it.unit, currency }, last.get(it.item.trim().toLowerCase()))
+  return (
+    <li className="flex min-h-12 items-center gap-2.5">
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{it.item}</span>
+        {(amount || pct !== null) && (
+          <span className="flex items-center gap-1.5 text-[13px] leading-tight text-muted">
+            {amount && `${it.quantity} ${it.unit} `}
+            {pct !== null && <PriceHint pct={pct} />}
+          </span>
         )}
-        <button type="button" className={`${primaryButton} flex-1`} disabled={!canAdd || busy} onClick={() => void add()}>Add</button>
-      </div>
-    </section>
+      </span>
+      <RowAmount value={it.line_total!} currency={currency} className="font-medium" />
+      {' '}
+      <CategoryPicker item={it.item} category={it.category} onPick={(c) => pickCategory(it.item, c)} />
+    </li>
+  )
+}
+
+/** "▲20%" or "▼10%" against the last price paid, coloured: dearer in orange, cheaper in green. */
+function PriceHint({ pct }: { pct: number }) {
+  const up = pct > 0
+  return (
+    <span aria-label={`${Math.abs(pct)}% ${up ? 'more' : 'less'} than last time`}
+      className={`rounded px-1 text-xs font-medium ${up ? 'bg-warn/15 text-warn' : 'bg-good/15 text-good'}`}>
+      {up ? '▲' : '▼'}{Math.abs(pct)}%
+    </span>
   )
 }

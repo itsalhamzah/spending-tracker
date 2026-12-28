@@ -1,64 +1,58 @@
-import { Pencil } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
-import { saveRecord } from '../../db/records'
-import { localDate } from '../../domain/dates'
-import { formatAmount, formatForInput, parseAmount } from '../../domain/money'
+import { ChevronRight, Pencil } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { formatAmount, formatPlain } from '../../domain/money'
 import type { Balances } from '../../money/balances'
-import { pushPending } from '../../sync/sync'
-import { savedRecordWithUndo, signedAmount } from './saved-toast'
-import { showToast } from './toast-store'
-import { Field, inputClass, primaryButton, secondaryButton } from './ui'
+import { UpdateEveryday } from './EverydayMoney'
+import { HowWorkedOut } from './HowWorkedOut'
+import { RowAmount } from './RowAmount'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
 
+/** The one main number of Home, and what it is made of. */
 export function BalanceHeader({ balances }: { balances: Balances }) {
-  const [updating, setUpdating] = useState(false)
-  const { everyday, setAside, safeToSpend } = balances
+  const [open, setOpen] = useState<'sum' | 'everyday' | null>(null)
+  const { everyday, setAside, safeToSpend, owedToYou, youOwe } = balances
   const short = safeToSpend < 0
+  const amount = Math.abs(safeToSpend)
   return (
-    <div className="mb-1">
-      <p className="text-sm font-medium text-muted">Safe to spend</p>
-      <p aria-label="Safe to spend amount" className={`text-[44px] font-semibold leading-[1.1] tracking-tight tabular-nums ${short ? 'text-red-400' : ''}`}>
-        {iqd(safeToSpend)}
-      </p>
-      {short && <p className="text-sm text-red-400">short by {iqd(-safeToSpend)}</p>}
+    <div>
+      <button type="button" aria-label={`${short ? 'Short by' : 'Safe to spend'} ${iqd(amount)}. How this is worked out`} aria-haspopup="dialog"
+        className="block w-full text-left active:opacity-70" onClick={() => setOpen('sum')}>
+        <span className="flex items-center gap-0.5 text-sm font-medium text-muted">
+          <span>{short ? 'Short by' : 'Safe to spend'}</span><ChevronRight size={16} aria-hidden="true" />
+        </span>
+        <span aria-label="Safe to spend amount" className={`amount block font-semibold leading-[1.15] tabular-nums ${amount >= 10_000_000 ? 'text-[36px]' : 'text-[44px]'} ${short ? 'text-bad' : ''}`}>
+          {formatPlain(amount, 'IQD')}<span className="text-lg font-medium text-muted"> IQD</span>
+        </span>
+      </button>
       <SplitBar everyday={everyday} setAside={setAside} />
-      {everyday === 0 && setAside === 0 && balances.savingsTotal === 0 && (
-        <button type="button" className={`${secondaryButton} mt-3 w-full`} onClick={() => setUpdating(true)}>
-          Enter the money you have now
+      <div role="group" aria-label="Everyday and set aside" className="flex flex-wrap items-center justify-between gap-x-4 text-sm">
+        <button type="button" aria-label={`Everyday ${iqd(everyday)}. Tap to correct it`} className="flex min-h-11 items-center gap-1.5 active:opacity-70" onClick={() => setOpen('everyday')}>
+          <span className="text-muted">Everyday</span>
+          <RowAmount value={everyday} className="font-medium" />
+          <Pencil size={14} className="text-muted" aria-hidden="true" />
         </button>
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="set-aside-swatch h-2.5 w-2.5 rounded-sm" />
+          <span className="text-muted">Set aside</span>
+          <RowAmount value={setAside} className="font-medium" />
+        </span>
+      </div>
+      {(owedToYou > 0 || youOwe > 0) && (
+        <Link to="/debts" className="-mt-1.5 flex min-h-11 flex-wrap items-center justify-between gap-x-4 text-sm active:opacity-70">
+          {owedToYou > 0 && <span className="flex items-center gap-1.5"><span className="text-muted">Owed to you</span><RowAmount value={owedToYou} className="font-medium" /></span>}
+          {youOwe > 0 && <span className="flex items-center gap-1.5"><span className="text-muted">You owe</span><RowAmount value={youOwe} className="font-medium" /></span>}
+        </Link>
       )}
-      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-        <div aria-label="Everyday and set aside" className="contents">
-          <Figure label={
-            <button type="button" className="inline-flex items-center gap-1 text-muted active:text-text" onClick={() => setUpdating(true)}
-              aria-label={`Everyday ${iqd(everyday)}. Tap to correct it`}>
-              Everyday<Pencil size={12} aria-hidden="true" />
-            </button>
-          } value={iqd(everyday)} />
-          <Figure label={<span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="set-aside-swatch h-2.5 w-2.5 rounded-sm" />Set aside</span>} value={iqd(setAside)} />
-        </div>
-        <div aria-label="Savings and total" className="contents">
-          <Figure label="Savings" value={iqd(balances.savingsTotal)} />
-          <Figure label="Total" value={iqd(balances.total)} />
-        </div>
-      </dl>
-      {updating && <UpdateEveryday everyday={everyday} onClose={() => setUpdating(false)} />}
-    </div>
-  )
-}
-
-function Figure({ label, value }: { label: ReactNode; value: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-muted">{label}</dt>
-      <dd className="truncate font-medium tabular-nums">{value}</dd>
+      {open === 'sum' && <HowWorkedOut balances={balances} onClose={() => setOpen(null)} />}
+      {open === 'everyday' && <UpdateEveryday everyday={everyday} onClose={() => setOpen(null)} />}
     </div>
   )
 }
 
 /**
- * Everyday money as one bar: the amber part is safe to spend, the striped part is held back for payments.
+ * Everyday money as one bar: the amber part is safe to spend, the striped part is held back for payments and debts.
  * When more is held back than there is, the bar is all stripes with a red end.
  */
 function SplitBar({ everyday, setAside }: { everyday: number; setAside: number }) {
@@ -69,50 +63,10 @@ function SplitBar({ everyday, setAside }: { everyday: number; setAside: number }
   const missing = Math.max(0, setAside - Math.max(everyday, 0))
   const pct = (n: number) => `${(n / whole) * 100}%`
   return (
-    <div aria-hidden="true" className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-line">
+    <div aria-hidden="true" className="mt-2 flex h-2 overflow-hidden rounded-full bg-line">
       {safe > 0 && <div className="h-full bg-accent" style={{ width: pct(safe) }} />}
       {held > 0 && <div className="set-aside-swatch h-full" style={{ width: pct(held) }} />}
-      {missing > 0 && <div className="h-full bg-red-500/70" style={{ width: pct(missing) }} />}
-    </div>
-  )
-}
-
-function UpdateEveryday({ everyday, onClose }: { everyday: number; onClose: () => void }) {
-  const [text, setText] = useState(formatForInput(everyday, 'IQD'))
-  const [busy, setBusy] = useState(false)
-  const actual = parseAmount(text, 'IQD')
-
-  async function save() {
-    if (actual === null) return
-    setBusy(true)
-    try {
-      const diff = actual - everyday
-      if (diff !== 0) {
-        const saved = await saveRecord('moves', {
-          date: localDate(), type: 'update', savings_id: null, amount: diff, currency: 'IQD', fx_rate: 1, amount_iqd: diff, note: 'Balance update',
-        })
-        pushPending().catch(() => {})
-        showToast(savedRecordWithUndo('moves', saved.id, `Everyday balance · ${signedAmount(diff, 'IQD')}`))
-      }
-      onClose()
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div role="dialog" aria-modal="true" aria-label="Update everyday money" className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-4">
-        <h2 className="text-lg font-semibold">Update everyday money</h2>
-        <p className="text-sm text-muted">How much everyday money do you actually have now?</p>
-        <Field label="Actual amount (IQD)">
-          <input className={inputClass} inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} />
-        </Field>
-        <div className="flex gap-3">
-          <button type="button" className={`${primaryButton} flex-1`} disabled={actual === null || busy} onClick={() => void save()}>Save</button>
-          <button type="button" className={secondaryButton} onClick={onClose}>Cancel</button>
-        </div>
-      </div>
+      {missing > 0 && <div className="h-full bg-bad/70" style={{ width: pct(missing) }} />}
     </div>
   )
 }

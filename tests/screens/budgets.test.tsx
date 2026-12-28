@@ -43,9 +43,13 @@ test('Home shows the budget banner', async () => {
   await spend('Food', 1_000)
   await spend('Groceries', 90_000, '2026-10-15')
   renderAt('/')
-  expect(await screen.findByText('Groceries: 85% of budget used')).toBeInTheDocument()
-  expect(screen.getByText('Café: over budget (112%)')).toBeInTheDocument()
-  expect(screen.queryByText(/Food:/)).toBeNull()
+  // Groceries is at 85%, Café over; Food is fine and isn't counted.
+  expect(await screen.findByRole('link', { name: '2 budgets over or close' })).toHaveAttribute('href', '/budgets')
+  await setBudget('Café', 0)
+  expect(await screen.findByRole('link', { name: 'Groceries: 85% of budget used' })).toHaveAttribute('href', '/budgets')
+  await setBudget('Café', 5_000)
+  await setBudget('Groceries', 0)
+  expect(await screen.findByRole('link', { name: 'Café: over budget (112%)' })).toBeInTheDocument()
 })
 
 test('setting a limit saves it, shows progress and starts a sync', async () => {

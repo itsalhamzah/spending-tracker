@@ -10,6 +10,7 @@ import { cardClass } from './ui'
 
 const W = 300
 const H = 64
+const SAME_WITHIN = 0.05
 
 /** A running-total line: x is the day of the month, y the amount; `days` sets the width the whole month takes. */
 function path(points: number[], days: number, top: number): string {
@@ -39,16 +40,18 @@ export function MonthPace() {
   const top = Math.max(1, ...pace.thisMonth, ...pace.lastMonth)
   const diff = pace.spent - pace.lastSameDay
   const iqd = (n: number) => formatAmount(n, 'IQD')
-  let compare = 'Nothing spent by this day last month'
-  if (pace.lastSameDay > 0) compare = diff === 0 ? 'Same as this time last month' : `${iqd(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than this time last month`
+  // A small difference is no news, good or bad.
+  const same = Math.abs(diff) <= pace.lastSameDay * SAME_WITHIN
 
   return (
     <Link to="/insights" aria-label="This month so far" className={`${cardClass} mt-5 block p-3 active:bg-line`}>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="text-sm text-muted">Spent this month</span>
-        <span className="font-semibold tabular-nums">{iqd(pace.spent)}</span>
+        <span className="text-sm text-muted">Everyday spending this month</span>
+        <span className="amount font-semibold tabular-nums">{iqd(pace.spent)}</span>
       </div>
-      <p className={`text-sm ${pace.lastSameDay > 0 && diff > 0 ? 'text-orange-300' : pace.lastSameDay > 0 && diff < 0 ? 'text-emerald-300' : 'text-muted'}`}>{compare}</p>
+      {pace.lastSameDay <= 0 || same
+        ? <p className="text-sm text-muted">{same ? 'About the same as last month' : 'Nothing spent by this day last month'}</p>
+        : <p className={`text-sm ${diff > 0 ? 'text-warn' : 'text-good'}`}><span className="amount">{iqd(Math.abs(diff))}</span>{` ${diff > 0 ? 'more' : 'less'} than this time last month`}</p>}
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="mt-2 h-16 w-full" aria-hidden="true">
         <path d={path(pace.lastMonth, days, top)} fill="none" stroke="#8b8b93" strokeWidth="1.5" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
         <path d={path(pace.thisMonth, days, top)} fill="none" stroke="#f59e0b" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />

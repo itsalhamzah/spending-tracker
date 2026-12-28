@@ -1,0 +1,123 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { ChevronLeft } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { listRecords, saveRecord } from '../../db/records'
+import { formatAmount, parseAmount, toIqd } from '../../domain/money'
+import type { Currency, MoveType } from '../../domain/types'
+import { useSettings } from '../../hooks/useSettings'
+import { useToday } from '../../hooks/useToday'
+import { RATE_MESSAGE, recordMove } from '../../money/moves'
+import { AmountInput } from './AmountInput'
+import { useGuardedSave } from './guarded-save'
+import { savedRecordWithUndo, signedAmount } from './saved-toast'
+import { Segments } from './Segments'
+import { showToast } from './toast-store'
+import { groupWhileTyping } from './typing'
+import { Field, inputClass, primaryButton, secondaryButton } from './ui'
+
+const CURRENCY_OPTIONS = [{ value: 'IQD', label: 'IQD' }, { value: 'USD', label: 'USD' }] as const
+const DIRECTIONS = [{ value: 'to_savings', label: 'To savings' }, { value: 'from_savings', label: 'From savings' }] as const
+
+interface FormProps { onBack: () => void; onDone?: () => void }
+
+function Heading({ title, onBack, children }: { title: string; onBack: () => void; children?: ReactNode }) {
+  return (
+    <div className="flex min-h-12 items-center">
+      <button type="button" aria-label="Back to what you bought" onClick={onBack}
+        className="-ml-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted active:bg-line">
+        <ChevronLeft size={24} aria-hidden="true" />
+      </button>
+      <h2 className="flex-1 font-semibold">{title}</h2>
+      {children}
+    </div>
+  )
+}
+
+/** Money in, in dinars or dollars. */
+export function ReceivedForm({ onBack, onDone }: FormProps) {
+  const { usdToIqd } = useSettings()
+  const today = useToday()
+  const { busy, run } = useGuardedSave(onDone)
+  const [currency, setCurrency] = useState<Currency>('IQD')
+  const [text, setText] = useState('')
+  const [note, setNote] = useState('')
+  const amount = parseAmount(text, currency)
+  const rate = currency === 'IQD' ? 1 : usdToIqd !== null && usdToIqd > 0 ? usdToIqd : null
+
+  // The amount stays the same number: $12.50 becomes 13 dinars, never 1,250.
+  function switchTo(next: Currency) {
+    setCurrency(next)
+    setText(amount === null ? '' : groupWhileTyping(String(next === 'IQD' ? Math.round(amount) : amount), next))
+  }
+
+  const add = () => run(async () => {
+    if (amount === null || amount <= 0) throw new Error('Check the amount')
+    if (rate === null) throw new Error(RATE_MESSAGE)
+    const saved = await saveRecord('income', { date: today, amount, currency, fx_rate: rate, amount_iqd: toIqd(amount, currency, rate), note: note.trim() })
+    showToast(savedRecordWithUndo('income', saved.id, `${note.trim() || 'Money in'} · ${signedAmount(amount, currency)}`))
+    setText('')
+    setNote('')
+  })
+
+  return (
+    <div className="space-y-3">
+      <Heading title="Received" onBack={onBack}>
+        <div className="w-32"><Segments label="Currency" name="received-currency" options={CURRENCY_OPTIONS} value={currency} onChange={switchTo} /></div>
+      </Heading>
+      <AmountInput label="Amount" value={text} currency={currency} onChange={setText} autoFocus />
+      <Field label="Note">
+        <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      {rate === null && <p role="alert" className="text-sm text-warn">{RATE_MESSAGE}</p>}
+      <button type="button" className={`${primaryButton} w-full`} disabled={busy || amount === null || amount <= 0 || rate === null} onClick={() => void add()}>Add</button>
+    </div>
+  )
+}
+
+/** Money between everyday and a savings place, in the place's currency. */
+export function MoveForm({ onBack, onDone }: FormProps) {
+  const { usdToIqd } = useSettings()
+  const today = useToday()
+  const { busy, run } = useGuardedSave(onDone)
+  const places = useLiveQuery(() => listRecords('savings'), [])?.filter((p) => !p.archived)
+  const [direction, setDirection] = useState<MoveType>('to_savings')
+  const [placeId, setPlaceId] = useState('')
+  const [text, setText] = useState('')
+  const [note, setNote] = useState('')
+  const place = places?.find((p) => p.id === placeId) ?? places?.[0]
+  const currency = place?.currency ?? 'IQD'
+  const amount = parseAmount(text, currency)
+  const needsRate = currency === 'USD' && !(usdToIqd !== null && usdToIqd > 0)
+
+  const add = () => run(async () => {
+    if (!place || amount === null || amount <= 0) throw new Error('Check the amount')
+    const saved = await recordMove({ type: direction, place, amount, note, usdToIqd, date: today })
+    showToast(savedRecordWithUndo('moves', saved.id, `${direction === 'to_savings' ? 'To' : 'From'} ${place.name} · ${formatAmount(amount, place.currency)}`))
+    setText('')
+    setNote('')
+  })
+
+  return (
+    <div className="space-y-3">
+      <Heading title="Move" onBack={onBack} />
+      {places && !place && <Link to="/savings" className={`${secondaryButton} w-full`}>Add a savings place first</Link>}
+      {place && places && (
+        <>
+          <Segments label="Direction" name="quick-direction" options={DIRECTIONS} value={direction} onChange={setDirection} />
+          <Field label="Savings place">
+            <select className={inputClass} value={place.id} onChange={(e) => setPlaceId(e.target.value)}>
+              {places.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.currency})</option>)}
+            </select>
+          </Field>
+          <AmountInput label="Amount" value={text} currency={currency} onChange={setText} />
+          <Field label="Note">
+            <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
+          </Field>
+          {needsRate && <p role="alert" className="text-sm text-warn">{RATE_MESSAGE}</p>}
+          <button type="button" className={`${primaryButton} w-full`} disabled={busy || amount === null || amount <= 0 || needsRate} onClick={() => void add()}>Add</button>
+        </>
+      )}
+    </div>
+  )
+}

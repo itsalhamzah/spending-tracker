@@ -35,15 +35,19 @@ test('add a monthly payment', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Add payment' }))
   await userEvent.type(screen.getByLabelText('Name'), 'Internet')
   const amount = screen.getByLabelText('Amount')
-  expect(amount).toHaveAttribute('inputmode', 'decimal')
-  await userEvent.type(amount, '25,000')
+  expect(amount).toHaveAttribute('inputmode', 'numeric') // dinars have no decimals
+  await userEvent.type(amount, '25000')
+  expect(amount).toHaveValue('25,000')
   await userEvent.selectOptions(screen.getByLabelText('Schedule'), 'Monthly')
+  await userEvent.selectOptions(screen.getByLabelText('Category'), 'Bills')
   await userEvent.type(screen.getByLabelText('Next due'), '2026-12-03')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   const row = await screen.findByRole('button', { name: /Internet/ })
-  expect(within(row).getByText('25,000 IQD')).toBeInTheDocument()
+  // The list leaves the unit out; the row still says it aloud.
+  expect(within(row).getByText('25,000')).toBeInTheDocument()
+  expect(row).toHaveAccessibleName('Internet, 25,000 IQD, Monthly, in 2 days, Bills')
   expect(within(row).getByText(/Monthly/)).toBeInTheDocument()
-  expect(within(row).getByText(/in 2 days/)).toBeInTheDocument()
+  expect(within(row).getByText('In 2 days')).toBeInTheDocument()
   const [saved] = await db.recurring.toArray()
   expect(saved).toMatchObject({ name: 'Internet', amount: 25000, every_months: 1, due_day: 3, next_due: '2026-12-03', sync_status: 'pending', currency: 'IQD' })
   expect(pushPending).toHaveBeenCalled()
@@ -53,7 +57,8 @@ test('a varying payment shows ~ and ended ones are collapsed', async () => {
   await saveRecord('recurring', { name: 'Power', category: 'Bills', amount: 25000, varies: true, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true })
   await saveRecord('recurring', { name: 'Old gym', category: 'Other', amount: 10000, varies: false, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: false })
   renderAt('/payments')
-  expect(await screen.findByText('~25,000 IQD')).toBeInTheDocument()
+  expect(await screen.findByText('~25,000')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /^Power, about 25,000 IQD/ })).toBeInTheDocument()
   expect(screen.queryByText('Old gym')).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Show ended (1)' }))
   expect(screen.getByText('Old gym')).toBeInTheDocument()
@@ -71,7 +76,13 @@ test('a USD payment needs a rate first', async () => {
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
 })
 
-test('editing: pay from a savings place, skip, end, delete with confirmation', async () => {
+const undo = async (message: string) => {
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(message))
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  await screen.findByText('Restored')
+}
+
+test('editing: pay from a savings place, skip, end and delete, each with Undo', async () => {
   const sav = await saveRecord('savings', { name: 'Tuition fund', currency: 'IQD', goal: null, archived: false })
   const r = await saveRecord('recurring', { name: 'Rent', category: 'Bills', amount: 100000, varies: false, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true })
   renderAt('/payments')
@@ -84,12 +95,21 @@ test('editing: pay from a savings place, skip, end, delete with confirmation', a
   await userEvent.click(await screen.findByRole('button', { name: /Rent/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Skip this one' }))
   await waitFor(async () => expect((await db.recurring.get(r.id))!.next_due).toBe('2027-01-05'))
+  await undo('Skipped · Rent')
+  await waitFor(async () => expect((await db.recurring.get(r.id))!.next_due).toBe('2026-12-05'))
+
+  await userEvent.click(await screen.findByRole('button', { name: /Rent/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'End payment' }))
+  await waitFor(async () => expect((await db.recurring.get(r.id))!.active).toBe(false))
+  await undo('Ended · Rent')
+  await waitFor(async () => expect((await db.recurring.get(r.id))!.active).toBe(true))
 
   await userEvent.click(await screen.findByRole('button', { name: /Rent/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
-  expect(screen.getByText('Delete this payment? Its past payments stay in History.')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Delete payment' }))
   await waitFor(async () => expect((await db.recurring.get(r.id))!.deleted).toBe(true))
+  await undo('Deleted · Rent')
+  await waitFor(async () => expect(await db.recurring.get(r.id)).toMatchObject({ deleted: false, sync_status: 'pending', created_at: r.created_at, pay_from: sav.id }))
+  expect(await screen.findByRole('button', { name: /^Rent/ })).toBeInTheDocument()
   expect(pushPending).toHaveBeenCalled()
 })
 
@@ -141,4 +161,15 @@ test('a new payment form opens without errors; they appear once you start fillin
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   await userEvent.type(screen.getByLabelText('Name'), 'Gym')
   expect(screen.getByRole('alert')).toHaveTextContent('Enter an amount above 0')
+})
+
+test('switching a dollar amount to dinars does not turn its cents into hundreds', async () => {
+  localStorage.clear()
+  renderAt('/payments')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add payment' }))
+  await userEvent.click(screen.getByText('More'))
+  await userEvent.selectOptions(screen.getByLabelText('Currency'), 'USD')
+  await userEvent.type(screen.getByLabelText('Amount'), '12.50')
+  await userEvent.selectOptions(screen.getByLabelText('Currency'), 'IQD')
+  expect(screen.getByLabelText('Amount')).toHaveValue('12')
 })

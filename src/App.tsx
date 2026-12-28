@@ -5,6 +5,7 @@ import { useSettings } from './hooks/useSettings'
 import { BudgetsScreen } from './screens/BudgetsScreen'
 import { AddButton } from './screens/components/AddButton'
 import { TabBar } from './screens/components/TabBar'
+import { ScrollKeeper } from './screens/components/ScrollKeeper'
 import { ToastHost } from './screens/components/Toast'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { HomeScreen } from './screens/HomeScreen'
@@ -34,6 +35,7 @@ export function AppRoutes() {
         <Route path="/review" element={<ReviewScreen />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <ScrollKeeper />
       <AddButton />
       <ToastHost />
     </>

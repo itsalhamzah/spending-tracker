@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
@@ -8,7 +8,7 @@ import { saveRecord } from '../../src/db/records'
 import type { DraftItem, ParsedDraft } from '../../src/domain/types'
 import { completeDraft } from '../../src/domain/validate'
 import { pushPending } from '../../src/sync/sync'
-import { renderAt } from './helpers'
+import { amounts, renderAt } from './helpers'
 
 vi.mock('../../src/sync/sync', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -35,16 +35,22 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test('groups by Today and Yesterday', async () => {
+test('groups by month with its total, and by Today and Yesterday inside it', async () => {
   await save({ date: '2026-11-30', store: 'Mazi' })
   await save({ date: '2026-11-29', store: 'Corner Shop' })
   await save({ date: '2026-11-24', store: 'Carrefour' })
+  await save({ date: '2026-10-31', store: 'Zara' }, [{ line_total: 60000, unit_price: 60000 }])
+  await inc({ date: '2026-11-24' })
   renderAt('/history')
-  const headings = await screen.findAllByRole('heading', { level: 2 })
-  expect(headings.map((h) => h.textContent)).toEqual(['Today', 'Yesterday', 'Tue 24 Nov'])
+  const texts = (level: number) => screen.getAllByRole('heading', { level }).map((h) => h.textContent)
+  const november = await screen.findByRole('region', { name: 'Nov 2026' })
+  expect(texts(2)).toEqual(['Nov 2026', 'Oct 2026'])
+  expect(texts(3)).toEqual(['Today', 'Yesterday', 'Tue 24 Nov', 'Sat 31 Oct'])
+  expect(within(november).getByLabelText('This month in all')).toHaveTextContent('3,000 IQD spent')
+  expect(within(screen.getByRole('region', { name: 'Oct 2026' })).getByLabelText('This month in all')).toHaveTextContent('60,000 IQD spent')
 })
 
-test('a card shows the store, item count, total and a dot while waiting to sync', async () => {
+test('a row shows the store, category, item count and total, and says when it waits to sync', async () => {
   const usd = await save({ store: 'Carrefour Erbil', currency: 'USD' }, [{ unit_price: 10, line_total: 10 }, { item: 'Rice', unit_price: 2.5, line_total: 2.5 }], 1300)
   const synced = await save({ store: '' })
   await db.receipts.update(synced.id, { sync_status: 'synced' })
@@ -55,13 +61,17 @@ test('a card shows the store, item count, total and a dot while waiting to sync'
   expect(within(usdCard).getByText('2 items')).toBeInTheDocument()
   expect(within(usdCard).getByText('$12.50')).toBeInTheDocument()
   expect(within(usdCard).getByText('16,250 IQD')).toBeInTheDocument()
-  expect(within(usdCard).getByLabelText('Waiting to sync')).toBeInTheDocument()
+  expect(within(usdCard).getByText('Groceries')).toBeInTheDocument()
+  expect(within(usdCard).getByText('Waiting to sync')).toBeInTheDocument()
+  expect(usdCard).toHaveAccessibleName('Carrefour Erbil, $12.50, 16,250 IQD, Groceries, 2 items, waiting to sync')
 
   // With no store, the item names the purchase.
   const noStore = screen.getByRole('link', { name: /^Tomato/ })
   expect(within(noStore).queryByText('1 item')).toBeNull()
-  expect(within(noStore).getByText('1,000 IQD')).toBeInTheDocument()
-  expect(within(noStore).queryByLabelText('Waiting to sync')).toBeNull()
+  // A list of dinars leaves the unit out; the row still says it aloud.
+  expect(within(noStore).getByText('1,000')).toBeInTheDocument()
+  expect(noStore).toHaveAccessibleName('Tomato, 1,000 IQD, Groceries')
+  expect(within(noStore).queryByText('Waiting to sync')).toBeNull()
 })
 
 test('an empty history says so and links Home', async () => {
@@ -85,11 +95,12 @@ test('History shows money in, moves and payments with the purchases', async () =
   await mv({ type: 'update', savings_id: null, amount: -2000, amount_iqd: -2000 })
   await mv({ type: 'to_savings', savings_id: 'gone' })
   renderAt('/history')
-  expect(await screen.findAllByText('+50,000 IQD')).toHaveLength(2)
+  expect(await screen.findAllByText('+50,000')).toHaveLength(2)
+  expect(screen.getByRole('button', { name: 'From dad, +50,000 IQD, Received, waiting to sync' })).toBeInTheDocument()
   expect(screen.getByText('From dad')).toBeInTheDocument()
   expect(screen.getByText('Money in')).toBeInTheDocument()
   expect(screen.getByText('To Bank')).toBeInTheDocument()
-  expect(within(screen.getByRole('button', { name: /To Bank/ })).getByText('100,000 IQD')).toBeInTheDocument()
+  expect(within(screen.getByRole('button', { name: /^To Bank, 100,000 IQD/ })).getByText('100,000')).toBeInTheDocument()
   expect(screen.getByText('From Bank')).toBeInTheDocument()
   expect(screen.getByText('To Savings')).toBeInTheDocument()
   expect(screen.getByText('Balance update')).toBeInTheDocument()
@@ -105,12 +116,14 @@ test('deleting money in from History', async () => {
   renderAt('/history')
   await userEvent.click(await screen.findByRole('button', { name: /From dad/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
-  const confirm = screen.getAllByRole('dialog').at(-1)!
-  expect(confirm).toHaveTextContent('Delete this? It will also be removed from the Sheet.')
-  await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }))
-  await waitFor(() => expect(screen.queryByText('From dad')).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('button', { name: /From dad/ })).toBeNull())
   expect(await db.income.get(i.id)).toMatchObject({ deleted: true, sync_status: 'pending' })
   expect(pushPending).toHaveBeenCalled()
+  // Nothing is asked first, so it can be taken back.
+  expect(screen.getByRole('status')).toHaveTextContent('Deleted · From dad · +50,000 IQD')
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(await screen.findByRole('button', { name: /From dad/ })).toBeInTheDocument()
+  expect(await db.income.get(i.id)).toMatchObject({ deleted: false, sync_status: 'pending', created_at: i.created_at, amount: 50000 })
 })
 
 test('editing money in updates the amount and the IQD value', async () => {
@@ -132,34 +145,129 @@ test('deleting a move from History', async () => {
   renderAt('/history')
   await userEvent.click(await screen.findByRole('button', { name: /To Bank/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
-  const confirm = screen.getAllByRole('dialog').at(-1)!
-  await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }))
-  await waitFor(() => expect(screen.queryByText('To Bank')).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('button', { name: /To Bank/ })).toBeNull())
   expect((await db.moves.get(m.id))!.deleted).toBe(true)
   expect(pushPending).toHaveBeenCalled()
+  expect(screen.getByRole('status')).toHaveTextContent('Deleted · To Bank · 100,000 IQD')
 })
 
 test('deleting from review removes it from history', async () => {
   const r = await save({ store: 'Mazi' })
   renderAt(`/review?receipt=${r.id}`)
   await userEvent.click(await screen.findByRole('button', { name: 'Delete receipt' }))
-  const dialog = screen.getByRole('dialog')
-  expect(dialog).toHaveTextContent('Delete this receipt? It will also be removed from the Sheet.')
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
   expect(await screen.findByRole('heading', { name: 'History' })).toBeInTheDocument()
-  await waitFor(() => expect(screen.queryByText('Mazi')).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('link', { name: /Mazi/ })).toBeNull())
   expect(await db.receipts.get(r.id)).toMatchObject({ deleted: true, sync_status: 'pending' })
   expect(pushPending).toHaveBeenCalled()
 })
 
-test('cancelling the delete keeps the receipt', async () => {
-  const r = await save({ store: 'Mazi' })
+test('Undo brings a deleted receipt back as it was, also after the Sheet dropped it', async () => {
+  const r = await save({ store: 'Mazi' }, [{ item: 'Pepsi' }, { item: 'Bread' }])
+  const items = await db.items.where('receipt_id').equals(r.id).toArray()
   renderAt(`/review?receipt=${r.id}`)
   await userEvent.click(await screen.findByRole('button', { name: 'Delete receipt' }))
-  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
-  expect(screen.queryByRole('dialog')).toBeNull()
-  expect((await db.receipts.get(r.id))!.deleted).toBe(false)
+  expect(await screen.findByRole('status')).toHaveTextContent('Deleted · Mazi · 2,000 IQD')
+  // Once the Sheet confirms a delete, the row leaves this phone too.
+  await db.receipts.delete(r.id)
+  await db.items.where('receipt_id').equals(r.id).delete()
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(await screen.findByRole('link', { name: /^Mazi/ })).toBeInTheDocument()
+  expect(await db.receipts.get(r.id)).toMatchObject({ deleted: false, sync_status: 'pending', created_at: r.created_at, store: 'Mazi' })
+  expect(await db.items.where('receipt_id').equals(r.id).toArray()).toEqual(items)
+})
+
+test('a move says what it was, how much and when', async () => {
+  const bank = await place('Bank')
+  await mv({ savings_id: bank.id, date: '2026-11-29', note: 'For the trip' })
+  renderAt('/history')
+  await userEvent.click(await screen.findByRole('button', { name: /^To Bank/ }))
+  const sheet = await screen.findByRole('dialog', { name: 'Move' })
+  expect(await within(sheet).findByRole('heading', { name: 'To Bank' })).toBeInTheDocument()
+  expect(amounts('100,000 IQD', sheet)).toHaveLength(1)
+  expect(within(sheet).getByText('Yesterday · Moved to savings · For the trip')).toBeInTheDocument()
+})
+
+test('the date of money in can be corrected', async () => {
+  const i = await inc()
+  renderAt('/history')
+  await userEvent.click(await screen.findByRole('button', { name: /From dad/ }))
+  fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-11-02' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('heading', { name: 'Mon 2 Nov' })).toBeInTheDocument()
+  expect(await db.income.get(i.id)).toMatchObject({ date: '2026-11-02', amount: 50000, created_at: i.created_at })
+})
+
+test('search finds amounts from their first digit, however they are typed, and names without accents', async () => {
+  await save({ store: 'Mazi' }, [{ item: 'Pepsi', line_total: 5000, unit_price: 5000 }])
+  await save({ store: 'Carrefour' }, [{ item: 'Rice', line_total: 15000, unit_price: 15000 }])
+  await save({ store: 'Café Müller' }, [{ item: 'Tea', line_total: 2000, unit_price: 2000 }])
+  await inc({ amount: 5000, amount_iqd: 5000 })
+  await save({ store: 'Amazon', currency: 'USD' }, [{ item: 'Cable', line_total: 14.99, unit_price: 14.99 }], 1310)
+  renderAt('/history')
+  const field = await screen.findByLabelText('Search history')
+  const rows = async (text: string) => {
+    await userEvent.clear(field)
+    await userEvent.type(field, text)
+    return screen.queryAllByRole('listitem').map((li) => li.querySelector('a, button')!.getAttribute('aria-label')!.split(',')[0])
+  }
+  for (const typed of ['5000', '5,000', '٥٠٠٠', '5,000 IQD']) expect((await rows(typed)).sort()).toEqual(['From dad', 'Mazi'])
+  expect(await rows('14.99')).toEqual(['Amazon'])
+  expect(await rows('$14')).toEqual(['Amazon'])
+  expect(await rows('19637')).toEqual(['Amazon']) // the dinars under the dollars
+  expect(await rows('cafe mul')).toEqual(['Café Müller'])
+  expect(await rows('pepsi')).toEqual(['Mazi'])
+  await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+  expect(screen.getAllByRole('listitem')).toHaveLength(5)
+})
+
+test('kinds come before categories, and one choice is made at a time', async () => {
+  const bank = await place('Bank')
+  await save({ store: 'Mazi' })
+  await save({ store: 'Kebab' }, [{ category: 'Food', line_total: 7000, unit_price: 7000 }])
+  await inc()
+  await mv({ savings_id: bank.id })
+  renderAt('/history')
+  const chips = await screen.findByRole('group', { name: 'Filter by kind or category' })
+  expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Spent', 'Received', 'Moves', 'Food', 'Groceries'])
+  const total = () => screen.getByLabelText('Filtered total')
+  await userEvent.click(within(chips).getByRole('button', { name: 'Received' }))
+  expect(total()).toHaveTextContent('1 entry · 50,000 IQD received')
+  await userEvent.click(within(chips).getByRole('button', { name: 'Moves' }))
+  expect(total()).toHaveTextContent(/^1 entry$/)
+  await userEvent.click(within(chips).getByRole('button', { name: 'Spent' }))
+  expect(total()).toHaveTextContent('2 entries · 8,000 IQD spent')
+  await userEvent.click(within(chips).getByRole('button', { name: 'Food' }))
+  expect(within(chips).getByRole('button', { name: 'Spent' })).toHaveAttribute('aria-pressed', 'false')
+  expect(total()).toHaveTextContent('1 entry · 7,000 IQD spent')
+})
+
+test('Back and Save on a receipt return to the History it came from, with its filters', async () => {
+  await save({ store: 'Mazi' })
+  await save({ store: 'Kebab' }, [{ category: 'Food' }])
+  renderAt('/history?category=Food&q=keb')
+  const back = async () => {
+    expect(await screen.findByLabelText('Search history')).toHaveValue('keb')
+    expect(screen.getByRole('button', { name: 'Food' })).toHaveAttribute('aria-pressed', 'true')
+  }
+  await userEvent.click(await screen.findByRole('link', { name: /^Kebab/ }))
+  await userEvent.click(await screen.findByRole('link', { name: 'Back to History' }))
+  await back()
+  await userEvent.click(screen.getByRole('link', { name: /^Kebab/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+  await back()
+  await userEvent.click(screen.getByRole('link', { name: /^Kebab/ }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+  await back()
+  expect(await screen.findByRole('status')).toHaveTextContent('Saved')
+})
+
+test('a payment named after its item does not say the name twice', async () => {
+  const r = await save({ store: 'Rent' }, [{ item: 'Rent', category: 'Bills', line_total: 400000, unit_price: 400000 }])
+  await db.receipts.update(r.id, { recurring_id: 'rec1', sync_status: 'synced' })
+  renderAt('/history')
+  expect(await screen.findByRole('link', { name: 'Rent, 400,000 IQD, Paid, Bills' })).toBeInTheDocument()
+  expect(screen.getAllByText('Rent')).toHaveLength(1)
 })
 
 test('Delete is only offered for saved receipts', async () => {

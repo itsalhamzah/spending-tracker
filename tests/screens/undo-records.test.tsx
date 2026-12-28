@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { saveRecord } from '../../src/db/records'
 import { pushPending } from '../../src/sync/sync'
-import { renderAt } from './helpers'
+import { amounts, renderAt } from './helpers'
 
 vi.mock('../../src/sync/sync', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -90,12 +90,12 @@ test('Savings Move money offers Undo and the place balance returns', async () =>
   await userEvent.type(screen.getByLabelText('Amount'), '120,000')
   await userEvent.click(screen.getByRole('button', { name: 'Move' }))
   expect(await status()).toHaveTextContent('Saved · From Bank · 120,000 IQD')
-  expect(await screen.findAllByText('380,000 IQD')).not.toHaveLength(0)
+  await waitFor(() => expect(amounts('380,000 IQD')).toHaveLength(2)) // the total and the card
   expect(screen.queryByLabelText('Amount')).toBeNull()
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
   await screen.findByText('Removed')
-  await waitFor(() => expect(screen.getAllByText('500,000 IQD').length).toBeGreaterThan(0))
-  expect(screen.queryByText('380,000 IQD')).toBeNull()
+  await waitFor(() => expect(amounts('500,000 IQD')).toHaveLength(2))
+  expect(amounts('380,000 IQD')).toHaveLength(0)
 })
 
 test('Savings Update balance offers Undo and the place balance returns', async () => {
@@ -105,11 +105,11 @@ test('Savings Update balance offers Undo and the place balance returns', async (
   await userEvent.type(screen.getByLabelText('Actual balance'), '600,000')
   await userEvent.click(screen.getByRole('button', { name: 'Save balance' }))
   expect(await status()).toHaveTextContent('Saved · Bank balance · -50,000 IQD')
-  await waitFor(() => expect(screen.getAllByText('600,000 IQD').length).toBeGreaterThan(0))
+  await waitFor(() => expect(amounts('600,000 IQD')).toHaveLength(2))
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
   await screen.findByText('Removed')
-  await waitFor(() => expect(screen.getAllByText('650,000 IQD').length).toBeGreaterThan(0))
-  expect(screen.queryByText('600,000 IQD')).toBeNull()
+  await waitFor(() => expect(amounts('650,000 IQD')).toHaveLength(2))
+  expect(amounts('600,000 IQD')).toHaveLength(0)
 })
 
 test('Home Everyday update offers Undo and Everyday returns', async () => {

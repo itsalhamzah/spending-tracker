@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { parseEntryText } from '../../src/entry/parseText'
-import { categoryChange, entryText, lastPrices, monthPace, priceChange, priceMoves, usualItems } from '../../src/insights/habits'
+import { categoryChange, comparedWith, entryText, lastPrices, monthPace, priceChange, priceMoves, usualItems } from '../../src/insights/habits'
 import { item } from './fixtures'
 
 const today = '2026-12-08'
@@ -86,4 +86,30 @@ test('categoryChange is this month minus last month', () => {
   const change = categoryChange(items, '2026-12')
   expect(change.get('Food')).toBe(20_000)
   expect(change.get('Café')).toBe(-4_000)
+})
+
+test('in the current month, categoryChange compares the same days of both months', () => {
+  const items = [
+    item({ category: 'Groceries', date: '2026-12-08', amount_iqd: 30_000 }),
+    item({ category: 'Groceries', date: '2026-11-08', amount_iqd: 10_000 }),
+    item({ category: 'Groceries', date: '2026-11-09', amount_iqd: 90_000 }), // later than day 8: not compared yet
+  ]
+  expect(categoryChange(items, '2026-12', '2026-12-08').get('Groceries')).toBe(20_000)
+  // Once December is over, whole months are compared.
+  expect(categoryChange(items, '2026-12', '2027-01-02').get('Groceries')).toBe(-70_000)
+})
+
+test('categoryChange compares with all of a shorter last month once this month has gone further', () => {
+  const items = [
+    item({ category: 'Food', date: '2027-03-30', amount_iqd: 5_000 }),
+    item({ category: 'Food', date: '2027-02-28', amount_iqd: 2_000 }),
+  ]
+  expect(categoryChange(items, '2027-03', '2027-03-30').get('Food')).toBe(3_000)
+})
+
+test('comparedWith names the days a month is compared with', () => {
+  expect(comparedWith('2026-12', '2026-12-18')).toBe('1–18 Nov')
+  expect(comparedWith('2026-12', '2026-12-01')).toBe('1 Nov')
+  expect(comparedWith('2027-03', '2027-03-30')).toBe('1–28 Feb')
+  expect(comparedWith('2026-11', '2026-12-18')).toBe('Oct 2026')
 })

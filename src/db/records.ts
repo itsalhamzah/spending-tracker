@@ -49,6 +49,14 @@ export async function deleteRecord(table: RecordTable, id: string): Promise<void
   })
 }
 
+/**
+ * Undo for a deletion or a change: the record goes back as it was, with its id and created_at. It works after the Sheet
+ * has confirmed the deletion too, when the row is gone from the phone; being pending, it is sent to the Sheet again.
+ */
+export async function restoreRecord<T extends RecordTable>(table: T, record: RecordOf<T>): Promise<void> {
+  await tableOf(table).put({ ...record, deleted: false, sync_status: 'pending', updated_at: new Date().toISOString() })
+}
+
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 /** Records that aren't deleted. Income, moves and debts: newest first. Savings: by name. Recurring: by next due date, then name. */

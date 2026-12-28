@@ -1,17 +1,23 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { deleteRecord, listRecords, saveRecord } from '../../db/records'
+import { db } from '../../db/db'
+import { deleteRecord, listRecords, restoreRecord, saveRecord } from '../../db/records'
 import { formatForInput, parseAmount } from '../../domain/money'
 import { CATEGORIES, type Category, type Currency, type EveryMonths, type Recurring } from '../../domain/types'
 import { endRecurring, skipRecurring } from '../../money/payments'
 import { scheduleLabel } from '../../money/schedule'
 import { useSettings } from '../../hooks/useSettings'
 import { pushPending } from '../../sync/sync'
-import { Field, inputClass, primaryButton, secondaryButton } from './ui'
+import { AmountInput } from './AmountInput'
+import { deletedWithUndo } from './saved-toast'
+import { Sheet } from './Sheet'
+import { showToast, type ToastMessage } from './toast-store'
+import { inCurrency } from './typing'
+import { dangerButton, Field, inputClass, primaryButton, secondaryButton, selectClass } from './ui'
 
 const SCHEDULES: EveryMonths[] = [0, 1, 3, 6, 12]
 
-/** Add or edit a recurring payment, in a full-screen dialog. */
+/** Add or edit a recurring payment. Skipping, ending and deleting happen at once, with Undo. */
 export function PaymentForm({ existing, today, onClose }: { existing?: Recurring; today: string; onClose: () => void }) {
   const settings = useSettings()
   const savings = useLiveQuery(() => listRecords('savings'), [])
@@ -24,11 +30,10 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
   const [nextDue, setNextDue] = useState(existing?.next_due ?? '')
   const [payFrom, setPayFrom] = useState(existing?.pay_from ?? 'everyday')
   const [moreOpen, setMoreOpen] = useState(existing?.currency === 'USD')
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   // A new, empty form doesn't open with a list of errors: they show once something has been changed.
-  const [touched, setTouched] = useState(!!existing)
+  const [touched, setTouched] = useState(false)
 
   const amount = parseAmount(amountText, currency)
   const errors: string[] = []
@@ -39,11 +44,11 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
 
   const places = (savings ?? []).filter((s) => !s.archived || s.id === payFrom)
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<string | ToastMessage>) {
     setBusy(true)
     setFailure(null)
     try {
-      await action()
+      showToast(await action())
       pushPending().catch(() => {})
       onClose()
     } catch (e) {
@@ -53,80 +58,83 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
     }
   }
 
-  const save = () => run(() => saveRecord('recurring', {
-    id: existing?.id, name: name.trim(), category, amount: amount!, varies, currency, every_months: every,
-    // The due day is kept unless the date was changed here (a "31st" payment due 28 Feb is still a 31st payment).
-    due_day: existing && nextDue === existing.next_due ? existing.due_day : Number(nextDue.slice(8, 10)), next_due: nextDue, pay_from: payFrom, active: existing?.active ?? true,
-  }))
+  const save = () => run(async () => {
+    await saveRecord('recurring', {
+      id: existing?.id, name: name.trim(), category, amount: amount!, varies, currency, every_months: every,
+      // The due day is kept unless the date was changed here (a "31st" payment due 28 Feb is still a 31st payment).
+      due_day: existing && nextDue === existing.next_due ? existing.due_day : Number(nextDue.slice(8, 10)), next_due: nextDue, pay_from: payFrom, active: existing?.active ?? true,
+    })
+    return 'Saved'
+  })
+  /** Skip, end or delete, and say so with an Undo that puts the payment back as it was. */
+  const change = (text: string, action: (id: string) => Promise<void>) => run(async () => {
+    const before = (await db.recurring.get(existing!.id)) ?? existing!
+    await action(existing!.id)
+    return deletedWithUndo(before.name, () => restoreRecord('recurring', before), text)
+  })
+  const choose = (next: Currency) => {
+    setCurrency(next)
+    setAmountText(inCurrency(amountText, next))
+  }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={existing ? 'Edit payment' : 'Add payment'} className="fixed inset-0 z-40 overflow-y-auto bg-bg">
-      <div className="mx-auto max-w-[480px] space-y-4 px-4 pb-8 pt-4" onChange={() => setTouched(true)}>
-        <h2 className="text-xl font-semibold">{existing ? 'Edit payment' : 'Add payment'}</h2>
-        <Field label="Name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Amount">
-          <input className={inputClass} inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} />
-        </Field>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={varies} onChange={(e) => setVaries(e.target.checked)} />
-          The amount changes each time
-        </label>
-        <Field label="Category">
-          <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value as Category)}>
-            {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
-          </select>
-        </Field>
-        <Field label="Schedule">
-          <select className={inputClass} value={every} onChange={(e) => setEvery(Number(e.target.value) as EveryMonths)}>
-            {SCHEDULES.map((s) => <option key={s} value={s}>{scheduleLabel(s)}</option>)}
-          </select>
-        </Field>
-        <Field label="Next due">
-          <input type="date" className={inputClass} value={nextDue} min={existing ? undefined : today} onChange={(e) => setNextDue(e.target.value)} />
-        </Field>
-        <Field label="Pay from">
-          <select className={inputClass} value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
-            <option value="everyday">Everyday money</option>
-            {places.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </Field>
+    <Sheet title={existing ? 'Edit payment' : 'Add payment'} typed={touched} onClose={onClose}>
+      <div className="space-y-4" onChange={() => setTouched(true)}>
+        <Field label="Name"><input className={inputClass} placeholder={existing ? undefined : 'Internet, rent…'} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <div>
+          <AmountInput label="Amount" value={amountText} currency={currency} onChange={(t) => { setAmountText(t); setTouched(true) }} />
+          <label className="mt-1 flex min-h-11 items-center gap-3 text-sm">
+            <input type="checkbox" className="h-5 w-5 accent-text" checked={varies} onChange={(e) => setVaries(e.target.checked)} />
+            The amount changes each time
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Schedule">
+            <select className={selectClass} value={every} onChange={(e) => setEvery(Number(e.target.value) as EveryMonths)}>
+              {SCHEDULES.map((s) => <option key={s} value={s}>{scheduleLabel(s)}</option>)}
+            </select>
+          </Field>
+          <Field label="Next due">
+            <input type="date" className={inputClass} value={nextDue} min={existing ? undefined : today} onChange={(e) => setNextDue(e.target.value)} />
+          </Field>
+          <Field label="Category">
+            <select className={selectClass} value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+              {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </Field>
+          <Field label="Pay from">
+            <select className={selectClass} value={payFrom} onChange={(e) => setPayFrom(e.target.value)}>
+              <option value="everyday">Everyday money</option>
+              {places.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </Field>
+        </div>
         <details open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
-          <summary className="cursor-pointer text-sm text-muted">More</summary>
-          <Field label="Currency" className="mt-2">
-            <select className={inputClass} value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm text-muted">More</summary>
+          <Field label="Currency">
+            <select className={selectClass} value={currency} onChange={(e) => choose(e.target.value as Currency)}>
               <option value="IQD">IQD</option>
               <option value="USD">USD</option>
             </select>
           </Field>
         </details>
 
-        {errors.length > 0 && touched && <ul role="alert" className="space-y-1 text-sm text-red-300">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
-        {failure && <p role="alert" className="text-sm text-red-300">{failure}</p>}
-        <div className="flex gap-3">
-          <button type="button" className={`${primaryButton} flex-1`} disabled={errors.length > 0 || busy} onClick={() => void save()}>Save</button>
-          <button type="button" className={secondaryButton} onClick={onClose}>Cancel</button>
-        </div>
-
-        {existing && (
-          <div className="flex flex-wrap gap-3 border-t border-line pt-4">
-            <button type="button" className={secondaryButton} disabled={busy || !existing.active} onClick={() => void run(() => skipRecurring(existing.id))}>Skip this one</button>
-            <button type="button" className={secondaryButton} disabled={busy || !existing.active} onClick={() => void run(() => endRecurring(existing.id))}>End payment</button>
-            <button type="button" className={`${secondaryButton} text-red-300`} onClick={() => setConfirmDelete(true)}>Delete</button>
-          </div>
-        )}
+        {errors.length > 0 && (touched || !!existing) && <ul role="alert" className="space-y-1 text-sm text-bad">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+        {failure && <p role="alert" className="text-sm text-bad">{failure}</p>}
+        <button type="button" className={`${primaryButton} w-full`} disabled={errors.length > 0 || busy} onClick={() => void save()}>Save</button>
       </div>
 
-      {confirmDelete && existing && (
-        <div role="alertdialog" aria-modal="true" aria-label="Delete payment" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-4">
-            <p>Delete this payment? Its past payments stay in History.</p>
-            <div className="flex gap-3">
-              <button type="button" className={`${primaryButton} flex-1`} disabled={busy} onClick={() => { setConfirmDelete(false); void run(() => deleteRecord('recurring', existing.id)) }}>Delete payment</button>
-              <button type="button" className={secondaryButton} onClick={() => setConfirmDelete(false)}>Keep it</button>
-            </div>
-          </div>
+      {existing && (
+        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4">
+          {existing.active && (
+            <>
+              <button type="button" className={secondaryButton} disabled={busy} onClick={() => void change('Skipped', skipRecurring)}>Skip this one</button>
+              <button type="button" className={secondaryButton} disabled={busy} onClick={() => void change('Ended', endRecurring)}>End payment</button>
+            </>
+          )}
+          <button type="button" className={`${dangerButton} col-span-2`} disabled={busy} onClick={() => void change('Deleted', (id) => deleteRecord('recurring', id))}>Delete</button>
         </div>
       )}
-    </div>
+    </Sheet>
   )
 }

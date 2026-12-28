@@ -3,7 +3,7 @@ import { AlertTriangle, CircleX, FileText, Image as ImageIcon, Paperclip, Plus, 
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { compressImage } from '../capture/image'
-import { deleteReceipt, getReceipt, knownItemNames, knownStores, saveReceipt } from '../db/repo'
+import { deleteReceipt, getReceipt, knownItemNames, knownStores, restoreReceipt, saveReceipt } from '../db/repo'
 import { localDate } from '../domain/dates'
 import { formatAmount, formatForInput, parseAmount, parseQuantity } from '../domain/money'
 import {
@@ -14,9 +14,12 @@ import { completeDraft, draftErrors, draftWarnings, itemsTotal, totalsMatch } fr
 import { useObjectUrl } from '../hooks/useObjectUrl'
 import { loadSettings, type Settings } from '../settings'
 import { pushPending } from '../sync/sync'
+import { Amount, AmountText } from './components/Amount'
 import { type FormItem, ItemRow } from './components/ItemRow'
+import { deletedWithUndo } from './components/saved-toast'
 import { Screen } from './components/Screen'
-import { Field, inputClass, primaryButton, secondaryButton, smallButton } from './components/ui'
+import { toastOnNextScreen } from './components/toast-store'
+import { dangerButton, Field, inputClass, primaryButton, secondaryButton, selectClass, smallButton } from './components/ui'
 
 interface Form {
   store: string
@@ -82,7 +85,7 @@ export function ReviewScreen() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
-  const startState = location.state as { draft?: ParsedDraft; source?: ReceiptSource } | null
+  const startState = location.state as { draft?: ParsedDraft; source?: ReceiptSource; from?: string } | null
   const receiptId = params.get('receipt')
   const settings = useMemo(() => loadSettings(), [])
   const [source, setSource] = useState<Source | 'missing' | null>(null)
@@ -93,7 +96,6 @@ export function ReviewScreen() {
   const [touched, setTouched] = useState(false)
   const [attached, setAttached] = useState<Blob | null>(null)
   const [attachError, setAttachError] = useState<string | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const itemNames = useLiveQuery(() => knownItemNames(), [], [])
   const stores = useLiveQuery(() => knownStores(), [], [])
 
@@ -122,6 +124,10 @@ export function ReviewScreen() {
   // startState is the navigation state at arrival; it must not restart the form if the router re-renders
   // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [receiptId, settings])
+
+  // Back to where the receipt was opened, with its filters and its place in the list. One opened by its address goes to History.
+  const from = startState?.from ?? '/history'
+  const leave = () => (location.key === 'default' ? navigate(from, { replace: true }) : navigate(-1))
 
   if (source === 'missing')
     return (
@@ -159,7 +165,10 @@ export function ReviewScreen() {
         local_image: attached ?? (existing ? undefined : null),
       })
       pushPending().catch(() => {})
-      navigate('/', { state: { toast: 'Saved' } })
+      if (existing) {
+        toastOnNextScreen('Saved')
+        leave()
+      } else navigate('/', { state: { toast: 'Saved' } })
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
       setSaving(false)
@@ -181,43 +190,47 @@ export function ReviewScreen() {
   }
 
   async function remove() {
-    if (!existing) return
-    await deleteReceipt(existing.id)
+    if (saving) return
+    setSaving(true)
+    const before = existing && (await getReceipt(existing.id))
+    if (!before) return
+    const { receipt, items } = before
+    await deleteReceipt(receipt.id)
     pushPending().catch(() => {})
-    navigate('/history')
+    toastOnNextScreen(deletedWithUndo(`${receipt.store || items[0]?.item || 'Receipt'} · ${formatAmount(receipt.items_total, receipt.currency)}`, () => restoreReceipt(before)))
+    leave()
   }
 
-  async function discard() {
-    navigate(existing ? '/history' : '/')
-  }
+  /** "Line 2: line total is missing" → "Bread: line total is missing", for lines that have a name. */
+  const named = (text: string) => text.replace(/^Line (\d+)/, (line, n) => completed.items[Number(n) - 1]?.item.trim() || line)
 
   return (
-    <Screen title={existing ? 'Edit receipt' : 'Review'}>
+    <Screen title={existing ? 'Edit receipt' : 'Review'} back={existing && { to: from, label: from.startsWith('/history') ? 'History' : 'Home', go: leave }}>
       <Attachment receipt={existing} attached={attached} />
       <label className={`${smallButton} mb-4 cursor-pointer`}>
         <Paperclip size={16} aria-hidden="true" /> Attach photo or PDF
         <input type="file" accept="image/*,application/pdf" className="sr-only" aria-label="Attach photo or PDF"
           onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = '' }} />
       </label>
-      {attachError && <p role="alert" className="mb-3 text-sm text-red-300">{attachError}</p>}
+      {attachError && <p role="alert" className="mb-3 text-sm text-bad">{attachError}</p>}
 
       <div className="space-y-3">
         <Field label="Store">
           <input className={inputClass} list="store-names" value={form.store} placeholder="Store" autoCapitalize="words"
             onChange={(e) => update({ store: e.target.value })} />
         </Field>
-        <div className="grid grid-cols-[1fr_6.5rem] gap-3">
+        <div className="grid grid-cols-[1fr_7rem] gap-3">
           <Field label="Date">
             <input type="date" className={inputClass} value={form.date} onChange={(e) => update({ date: e.target.value })} />
           </Field>
           <Field label="Currency">
-            <select className={inputClass} value={form.currency} onChange={(e) => update({ currency: e.target.value as Currency })}>
+            <select className={selectClass} value={form.currency} onChange={(e) => update({ currency: e.target.value as Currency })}>
               {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </Field>
         </div>
         <Field label="Payment">
-          <select className={inputClass} value={form.payment_method} onChange={(e) => update({ payment_method: e.target.value as PaymentMethod })}>
+          <select className={selectClass} value={form.payment_method} onChange={(e) => update({ payment_method: e.target.value as PaymentMethod })}>
             {PAYMENT_METHODS.map((p) => <option key={p} value={p}>{PAYMENT_METHOD_LABELS[p]}</option>)}
           </select>
         </Field>
@@ -232,56 +245,45 @@ export function ReviewScreen() {
             onChange={(patch) => updateItem(i, patch)}
             onRemove={() => update({ items: form.items.filter((_, j) => j !== i) })} />
         ))}
-        <button type="button" className={`${smallButton} w-full py-2.5`} onClick={() => update({ items: [...form.items, emptyItem()] })}>
-          <Plus size={16} aria-hidden="true" /> Add item
+        <button type="button" className={`${secondaryButton} w-full`} onClick={() => update({ items: [...form.items, emptyItem()] })}>
+          <Plus size={16} aria-hidden="true" />Add item
         </button>
       </div>
 
-      <p className="mt-4 text-sm text-muted">
-        {`Items ${formatAmount(total, currency)}`}
-        {form.receipt_total !== null && ` · Receipt ${formatAmount(form.receipt_total, currency)}`}
-        {totalsOk && ' ✓'}
-      </p>
+      <div className="mt-4 flex items-baseline justify-between gap-3 px-1">
+        <span className="font-medium">Total</span>
+        <span className="text-xl font-semibold"><Amount value={total} currency={currency} /></span>
+      </div>
+      {form.receipt_total !== null && (
+        <p className="mt-1 px-1 text-right text-sm text-muted">
+          <AmountText>{`Items ${formatAmount(total, currency)} · Receipt ${formatAmount(form.receipt_total, currency)}${totalsOk ? ' ✓' : ''}`}</AmountText>
+        </p>
+      )}
 
       {warnings.length > 0 && (
-        <section aria-label="Warnings" className="mt-3 space-y-1 rounded-xl border border-accent/30 bg-accent/10 p-3 text-sm text-amber-200">
+        <section aria-label="Warnings" className="mt-3 space-y-1 rounded-xl border border-line bg-surface p-3 text-sm text-text">
           {warnings.map((w) => (
-            <p key={w} className="flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />{w}</p>
+            <p key={w} className="flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" /><span className="min-w-0"><AmountText>{named(w)}</AmountText></span></p>
           ))}
         </section>
       )}
       {errors.length > 0 && (touched || !!existing || !!startState?.draft) && (
-        <section aria-label="Before you can save" className="mt-3 space-y-1 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">
+        <section aria-label="Before you can save" className="mt-3 space-y-1 rounded-xl border border-line bg-surface p-3 text-sm text-text">
           {errors.map((e) => (
-            <p key={e} className="flex gap-2"><CircleX size={16} className="mt-0.5 shrink-0 text-red-400" aria-hidden="true" />{e}</p>
+            <p key={e} className="flex gap-2"><CircleX size={16} className="mt-0.5 shrink-0 text-bad" aria-hidden="true" /><span className="min-w-0">{named(e)}</span></p>
           ))}
         </section>
       )}
-      {saveError && <p role="alert" className="mt-3 text-sm text-red-300">{saveError}</p>}
+      {saveError && <p role="alert" className="mt-3 text-sm text-bad">{saveError}</p>}
 
       {existing && (
-        <button type="button" className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-red-300 active:opacity-70"
-          onClick={() => setConfirmDelete(true)}>
-          <Trash2 size={16} aria-hidden="true" /> Delete receipt
+        <button type="button" className={`${dangerButton} mt-5 w-full`} disabled={saving} onClick={() => void remove()}>
+          <Trash2 size={16} aria-hidden="true" />Delete receipt
         </button>
-      )}
-      {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
-          <div role="dialog" aria-modal="true" aria-labelledby="delete-question" className="w-full max-w-[448px] rounded-2xl border border-line bg-surface p-5">
-            <p id="delete-question" className="font-medium">Delete this receipt? It will also be removed from the Sheet.</p>
-            <div className="mt-5 flex gap-3">
-              <button type="button" className={`${secondaryButton} flex-1`} onClick={() => setConfirmDelete(false)}>Cancel</button>
-              <button type="button" className="flex-1 rounded-xl bg-red-600 px-4 py-3 font-semibold text-white active:opacity-80"
-                onClick={() => void remove()}>
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       <div className="action-bar -mx-4 mt-5 flex gap-3 bg-bg/95 px-4 py-3 backdrop-blur">
-        <button type="button" className={`${secondaryButton} flex-1`} onClick={() => void discard()}>
+        <button type="button" className={`${secondaryButton} flex-1`} onClick={() => (existing ? leave() : navigate('/'))}>
           {existing ? 'Cancel' : 'Discard'}
         </button>
         <button type="button" className={`${primaryButton} flex-[2]`} disabled={errors.length > 0 || saving} onClick={() => void save()}>

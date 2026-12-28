@@ -1,4 +1,4 @@
-import { addDays, addMonths } from '../domain/dates'
+import { addDays, addMonths, monthLabel } from '../domain/dates'
 import type { Category, Item, Unit } from '../domain/types'
 
 /** A purchase made often enough to offer as a one-tap shortcut. */
@@ -116,14 +116,37 @@ export function monthPace(items: Item[], today: string, skipReceipts: Set<string
   return { spent: thisMonth[day - 1] ?? 0, lastSameDay: lastMonth[Math.min(day, lastMonth.length) - 1] ?? 0, thisMonth, lastMonth, day }
 }
 
-/** Change of each category from the month before, by category: positive is more spent. */
-export function categoryChange(items: Item[], month: string): Map<Category, number> {
+/**
+ * The last day of the month before that counts in a comparison with `month`: all of it for a month that is over, and for
+ * the current one only as far as today, because a part of a month against a whole one always looks like less.
+ */
+function lastComparedDay(month: string, today: string): number {
+  const [y, m] = addMonths(month, -1).split('-').map(Number)
+  const days = new Date(y, m, 0).getDate()
+  return today.slice(0, 7) === month ? Math.min(days, Number(today.slice(8, 10))) : days
+}
+
+/** What `month` is compared with: "1–18 Nov" while it is the current one, "Nov 2026" once it is over. */
+export function comparedWith(month: string, today: string): string {
+  const before = monthLabel(addMonths(month, -1))
+  if (today.slice(0, 7) !== month) return before
+  const day = lastComparedDay(month, today)
+  return `${day === 1 ? '1' : `1–${day}`} ${before.slice(0, 3)}`
+}
+
+/**
+ * Change of each category from the month before, by category: positive is more spent. With `today` in `month`, both months
+ * count only up to that day (or to the end of a shorter last month).
+ */
+export function categoryChange(items: Item[], month: string, today = ''): Map<Category, number> {
   const prev = addMonths(month, -1)
+  const until = today.slice(0, 7) === month ? today : `${month}-31`
+  const prevUntil = `${prev}-${String(lastComparedDay(month, today)).padStart(2, '0')}`
   const change = new Map<Category, number>()
   for (const i of items) {
     const m = i.date.slice(0, 7)
-    if (m === month) change.set(i.category, (change.get(i.category) ?? 0) + i.amount_iqd)
-    else if (m === prev) change.set(i.category, (change.get(i.category) ?? 0) - i.amount_iqd)
+    if (m === month && i.date <= until) change.set(i.category, (change.get(i.category) ?? 0) + i.amount_iqd)
+    else if (m === prev && i.date <= prevUntil) change.set(i.category, (change.get(i.category) ?? 0) - i.amount_iqd)
   }
   return change
 }

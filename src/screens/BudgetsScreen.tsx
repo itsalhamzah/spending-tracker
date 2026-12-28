@@ -1,20 +1,21 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { AlertTriangle, CircleAlert } from 'lucide-react'
+import { AlertTriangle, ChevronDown, CircleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { itemsBetween, listBudgets, setBudget } from '../db/repo'
 import { monthLabel } from '../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../domain/money'
 import { CATEGORIES, type Category } from '../domain/types'
-import { type BudgetLevel, monthBudgets, monthProgress, perDayLeft } from '../insights/budgets'
-import { CATEGORY_COLORS } from '../insights/colors'
+import { type BudgetLevel, type MonthBudget, monthBudgets, monthProgress, perDayLeft } from '../insights/budgets'
 import { pushPending } from '../sync/sync'
+import { AmountText } from './components/Amount'
+import { AmountInput } from './components/AmountInput'
+import { CategoryDisc } from './components/discs'
 import { Screen } from './components/Screen'
-import { cardClass, inputClass } from './components/ui'
+import { cardClass } from './components/ui'
 import { useToday } from '../hooks/useToday'
 
-// Status colours by pace: green on pace, light orange a little ahead, deep orange well ahead, red over. Warnings use
-// orange, not the amber accent, so a warning never looks like a button. Each state also has a text label.
-const LEVEL_COLOR: Record<BudgetLevel, string> = { ok: '#0aac23', ahead: '#fdba74', warn: '#f97316', over: '#dc3c3d' }
+// The bar is grey while all is well, so a green one is never mistaken for the Café colour; the words say the rest.
+const LEVEL_BAR: Record<BudgetLevel, string> = { ok: 'bg-muted', ahead: 'bg-warn', warn: 'bg-warn', over: 'bg-bad' }
 
 export function BudgetsScreen() {
   const today = useToday()
@@ -26,8 +27,14 @@ export function BudgetsScreen() {
   const progress = monthProgress(month, today)
   // What is being typed, per category, until the field loses focus.
   const [drafts, setDrafts] = useState<Partial<Record<Category, string>>>({})
+  // The categories that had a limit when the screen opened. They don't change place while he is here: a card that jumps
+  // as its field loses focus would put another one under his finger.
+  const [limited, setLimited] = useState<Set<Category> | null>(null)
+  const [adding, setAdding] = useState<boolean | null>(null)
+  const back = { to: '/money', label: 'Money' }
 
-  if (!data) return <Screen title="Budgets" />
+  if (data && !limited) setLimited(new Set(data.budgets.filter((b) => b.monthly_limit_iqd > 0).map((b) => b.category)))
+  if (!data || !limited) return <Screen title="Budgets" back={back} />
   const limitOf = (c: Category) => data.budgets.find((b) => b.category === c)?.monthly_limit_iqd ?? 0
 
   async function commit(category: Category) {
@@ -46,60 +53,89 @@ export function BudgetsScreen() {
     pushPending().catch(() => {})
   }
 
-  return (
-    <Screen title="Budgets">
-      <p className="-mt-2 mb-4 text-sm text-muted">{`Monthly limits in IQD · ${monthLabel(month)} · day ${progress.day} of ${progress.days}`}</p>
-      <p className="mb-4 text-sm text-muted">The line on each bar is today. Spending left of it is on pace. A few limits work better than many.</p>
-      <ul className="space-y-2">
-        {CATEGORIES.map((category) => {
-          const limit = limitOf(category)
-          const status = data.status.find((s) => s.category === category)
-          const shown = drafts[category] ?? (limit > 0 ? formatForInput(limit, 'IQD') : '')
-          return (
-            <li key={category}>
-              <div role="group" aria-label={category} className={`${cardClass} p-3`}>
-                <div className="flex items-center gap-3">
-                  <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: CATEGORY_COLORS[category] }} />
-                  <span className="flex-1 font-medium">{category}</span>
-                  <input aria-label={`${category} monthly limit`} inputMode="numeric" placeholder="No limit" value={shown}
-                    className={`${inputClass.replace('w-full ', '')} w-36 shrink-0 py-2 text-right`}
-                    onChange={(e) => setDrafts((d) => ({ ...d, [category]: e.target.value }))}
-                    onBlur={() => void commit(category)} />
-                </div>
-                {status && (
-                  <div className="mt-3">
-                    <div className="relative">
-                      <div role="progressbar" aria-label={`${category} budget used`} aria-valuemin={0} aria-valuemax={100}
-                        aria-valuenow={Math.round(status.ratio * 100)} className="h-2.5 overflow-hidden rounded-full bg-line">
-                        <div className="h-full rounded-full" style={{ width: `${Math.min(1, Math.max(0, status.ratio)) * 100}%`, background: LEVEL_COLOR[status.level] }} />
-                      </div>
-                      {status.day_share > 0 && status.day_share < 1 && (
-                        <span aria-hidden="true" className="absolute -top-1 h-[18px] w-0.5 rounded bg-text/80" style={{ left: `calc(${status.day_share * 100}% - 1px)` }} />
-                      )}
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between gap-2 text-sm">
-                      <span className="tabular-nums text-muted">{`${status.spent_iqd.toLocaleString('en-US')} / ${formatAmount(status.limit_iqd, 'IQD')}`}</span>
-                      <LevelLabel level={status.level} percent={Math.floor(status.ratio * 100 + 1e-9)} />
-                    </div>
-                    {status.level !== 'over' && perDayLeft(status) !== null && (
-                      <p className="mt-0.5 text-xs text-muted">{`About ${formatAmount(perDayLeft(status)!, 'IQD')} a day for the rest of the month`}</p>
-                    )}
-                  </div>
-                )}
+  const cards = (categories: readonly Category[]) => (
+    <ul className="space-y-2">
+      {categories.map((category) => {
+        const limit = limitOf(category)
+        const status = data.status.find((s) => s.category === category)
+        return (
+          <li key={category}>
+            <div role="group" aria-label={category} className={`${cardClass} p-3`}>
+              <div className="flex items-center gap-3">
+                <CategoryDisc category={category} />
+                <span className="min-w-0 flex-1 font-medium">{category}</span>
+                <span className="w-36 shrink-0">
+                  <AmountInput compact label={`${category} monthly limit`} placeholder="No limit" currency="IQD"
+                    value={drafts[category] ?? (limit > 0 ? formatForInput(limit, 'IQD') : '')}
+                    onChange={(text) => setDrafts((d) => ({ ...d, [category]: text }))} onBlur={() => void commit(category)} />
+                </span>
               </div>
-            </li>
-          )
-        })}
-      </ul>
+              {status && <Progress status={status} />}
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+  const rest = CATEGORIES.filter((c) => !limited.has(c))
+  const none = limited.size === 0
+  const open = adding ?? none
+
+  return (
+    <Screen title="Budgets" back={back}>
+      <p className="mb-4 text-sm text-muted">
+        {none
+          ? `No limits yet. Type a monthly limit in IQD beside what you want to watch: one or two work better than many. ${monthLabel(month)}, day ${progress.day} of ${progress.days}.`
+          : `Monthly limits in IQD · ${monthLabel(month)} · day ${progress.day} of ${progress.days}. The line on each bar is today: spending left of it is on pace.`}
+      </p>
+      {!none && cards(CATEGORIES.filter((c) => limited.has(c)))}
+      {rest.length > 0 && !none && (
+        <button type="button" aria-expanded={open} onClick={() => setAdding(!open)}
+          className="mt-2 flex min-h-11 items-center gap-1.5 px-1 text-sm font-medium text-muted active:text-text">
+          Add a limit<ChevronDown size={16} aria-hidden="true" className={open ? 'rotate-180' : ''} />
+        </button>
+      )}
+      {open && cards(rest)}
     </Screen>
   )
 }
 
-function LevelLabel({ level, percent }: { level: BudgetLevel; percent: number }) {
+function Progress({ status }: { status: MonthBudget }) {
+  const perDay = perDayLeft(status)
+  return (
+    <div className="mt-3">
+      <div className="relative">
+        <div role="progressbar" aria-label={`${status.category} budget used`} aria-valuemin={0} aria-valuemax={100}
+          aria-valuenow={Math.round(status.ratio * 100)} className="h-2 overflow-hidden rounded-full bg-line">
+          <div className={`h-full rounded-full ${LEVEL_BAR[status.level]}`} style={{ width: `${Math.min(1, Math.max(0, status.ratio)) * 100}%` }} />
+        </div>
+        {status.day_share > 0 && status.day_share < 1 && (
+          <span aria-hidden="true" className="absolute -top-1 h-4 w-0.5 rounded bg-text" style={{ left: `calc(${status.day_share * 100}% - 1px)` }} />
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-sm">
+        <span className="amount tabular-nums text-muted">{`${status.spent_iqd.toLocaleString('en-US')} / ${formatAmount(status.limit_iqd, 'IQD')}`}</span>
+        <LevelLabel status={status} />
+      </div>
+      {status.level !== 'over' && perDay !== null && (
+        <p className="mt-0.5 text-sm text-muted"><AmountText>{`About ${formatAmount(perDay, 'IQD')} a day for the rest of the month`}</AmountText></p>
+      )}
+    </div>
+  )
+}
+
+function LevelLabel({ status: { level, ratio, spent_iqd, limit_iqd } }: { status: MonthBudget }) {
+  const percent = Math.floor(ratio * 100 + 1e-9)
+  const over = spent_iqd - limit_iqd
   if (level === 'over')
-    return <span className="inline-flex items-center gap-1 font-medium text-red-300"><CircleAlert size={14} aria-hidden="true" />Over budget</span>
+    return (
+      <span className="inline-flex items-center gap-1 font-medium text-bad">
+        <CircleAlert size={14} aria-hidden="true" />
+        <span>{over > 0 ? <AmountText>{`Over by ${formatAmount(over, 'IQD')}`}</AmountText> : 'Limit reached'}</span>
+      </span>
+    )
   if (level === 'warn')
-    return <span className="inline-flex items-center gap-1 font-medium text-orange-300"><AlertTriangle size={14} aria-hidden="true" />{percent}% used</span>
-  if (level === 'ahead') return <span className="text-orange-200">{percent}% used · ahead of pace</span>
+    return <span className="inline-flex items-center gap-1 font-medium text-warn"><AlertTriangle size={14} aria-hidden="true" />{percent}% used</span>
+  if (level === 'ahead') return <span className="text-warn">{percent}% used · ahead of pace</span>
   return <span className="text-muted">{percent}% used</span>
 }

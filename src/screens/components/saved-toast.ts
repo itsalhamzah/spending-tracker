@@ -27,3 +27,17 @@ export function savedWithUndo(detail: string, undo: () => Promise<void>): ToastM
 /** Same, for a money-in or move record: Undo marks it deleted. */
 export const savedRecordWithUndo = (table: 'income' | 'moves', id: string, detail: string) =>
   savedWithUndo(detail, () => deleteRecord(table, id))
+
+/** "Deleted · <detail>" with Undo, or another word for what was done. Undo runs `restore` and starts a sync, so the Sheet follows. */
+export const deletedWithUndo = (detail: string, restore: () => Promise<void>, text = 'Deleted'): ToastMessage => ({
+  text,
+  detail,
+  action: {
+    label: 'Undo',
+    run: async () => {
+      await restore()
+      pushPending().catch(() => {})
+      showToast('Restored')
+    },
+  },
+})

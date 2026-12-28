@@ -7,7 +7,7 @@ import { saveRecord } from '../../src/db/records'
 import { saveSettings } from '../../src/settings'
 import { recordMove } from '../../src/money/moves'
 import { pushPending } from '../../src/sync/sync'
-import { renderAt } from './helpers'
+import { amounts, renderAt } from './helpers'
 
 vi.mock('../../src/money/moves', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/money/moves')>()
@@ -46,7 +46,7 @@ test('add a savings place with a starting balance and a goal', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('Tuition fund')).toBeInTheDocument()
   expect(await screen.findByText('650,000 of 1,500,000')).toBeInTheDocument()
-  expect((await screen.findAllByText('650,000 IQD')).length).toBeGreaterThan(0)
+  await waitFor(() => expect(amounts('650,000 IQD')).toHaveLength(2)) // the total and the card
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '650000')
   const moves = await db.moves.toArray()
   expect(moves).toHaveLength(1)
@@ -71,7 +71,7 @@ test('a dollar place shows dollars and IQD', async () => {
   await userEvent.selectOptions(screen.getByLabelText('Currency'), 'USD')
   await userEvent.type(screen.getByLabelText('Starting balance (optional)'), '1,000')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-  expect(await screen.findByText('$1,000.00')).toBeInTheDocument()
+  await waitFor(() => expect(amounts('$1,000.00')).toHaveLength(1))
   expect(await screen.findByText('≈ 1,310,000 IQD')).toBeInTheDocument()
 })
 
@@ -106,7 +106,7 @@ test('update balance records the difference', async () => {
   await waitFor(async () => expect(await db.moves.count()).toBe(2))
   const moves = await db.moves.toArray()
   expect(moves.find((m) => m.amount === -50000)).toMatchObject({ type: 'update', savings_id: p.id })
-  expect(await screen.findAllByText('600,000 IQD')).not.toHaveLength(0)
+  await waitFor(() => expect(amounts('600,000 IQD')).toHaveLength(2))
 })
 
 test('update balance with no difference says No change', async () => {
@@ -131,21 +131,51 @@ test('move money to savings', async () => {
   expect((await db.moves.toArray())[0]).toMatchObject({ type: 'to_savings', amount: 25000, savings_id: p.id })
 })
 
+const openMore = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'More' }))
+  return screen.findByRole('dialog')
+}
+
 test('a place with money cannot be archived', async () => {
   const p = await place()
   await update(p.id, 1000)
   renderAt('/savings')
-  expect(await screen.findByText('To archive this place, move the money out first.')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull()
+  const more = await openMore()
+  // The rule is said when it gets in the way, not on every card.
+  const rule = 'To archive this place, move the money out first.'
+  expect(screen.queryByText(rule)).toBeNull()
+  await userEvent.click(within(more).getByRole('button', { name: 'Archive' }))
+  expect(within(more).getByText(rule)).toBeInTheDocument()
+  expect((await db.savings.get(p.id))!.archived).toBe(false)
 })
 
 test('an empty place can be archived and disappears', async () => {
   const p = await place()
   renderAt('/savings')
-  await userEvent.click(await screen.findByRole('button', { name: 'Archive' }))
+  await userEvent.click(within(await openMore()).getByRole('button', { name: 'Archive' }))
   await waitFor(async () => expect((await db.savings.get(p.id))!.archived).toBe(true))
-  await waitFor(() => expect(screen.queryByText('Tuition fund')).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Tuition fund' })).toBeNull())
   expect(pushPending).toHaveBeenCalled()
+  expect(await screen.findByRole('status')).toHaveTextContent('Archived · Tuition fund')
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(await screen.findByRole('heading', { name: 'Tuition fund' })).toBeInTheDocument()
+  expect(await db.savings.get(p.id)).toMatchObject({ archived: false, sync_status: 'pending', created_at: p.created_at })
+})
+
+test('a place can be renamed and its goal changed or removed', async () => {
+  const p = await place({ goal: 1_500_000 })
+  await update(p.id, 650000)
+  renderAt('/savings')
+  const more = await openMore()
+  expect(within(more).getByLabelText('Goal (optional)')).toHaveValue('1,500,000')
+  await userEvent.clear(within(more).getByLabelText('Name'))
+  await userEvent.type(within(more).getByLabelText('Name'), 'Spring tuition')
+  await userEvent.clear(within(more).getByLabelText('Goal (optional)'))
+  await userEvent.click(within(more).getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('heading', { name: 'Spring tuition' })).toBeInTheDocument()
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  expect(await db.savings.get(p.id)).toMatchObject({ name: 'Spring tuition', goal: null, sync_status: 'pending' })
+  expect(await db.moves.count()).toBe(1) // the balance is not touched
 })
 
 test('the total is shown on top', async () => {
@@ -153,7 +183,7 @@ test('the total is shown on top', async () => {
   await update(p.id, 650000)
   renderAt('/savings')
   const total = await screen.findByLabelText('Savings total')
-  await waitFor(() => expect(within(total).getByText('650,000 IQD')).toBeInTheDocument())
+  await waitFor(() => expect(amounts('650,000 IQD', total)).toHaveLength(1))
 })
 
 test('the Move panel closes after a successful move so a second tap cannot repeat it', async () => {
@@ -182,7 +212,7 @@ test('a place that an active payment is paid from cannot be archived', async () 
   const p = await place()
   await payment({ pay_from: p.id })
   renderAt('/savings')
-  await userEvent.click(await screen.findByRole('button', { name: 'Archive' }))
+  await userEvent.click(within(await openMore()).getByRole('button', { name: 'Archive' }))
   expect(await screen.findByText('A payment is paid from here')).toBeInTheDocument()
   expect((await db.savings.get(p.id))!.archived).toBe(false)
 })
@@ -191,7 +221,7 @@ test('an ended payment does not block archiving', async () => {
   const p = await place()
   await payment({ pay_from: p.id, active: false })
   renderAt('/savings')
-  await userEvent.click(await screen.findByRole('button', { name: 'Archive' }))
+  await userEvent.click(within(await openMore()).getByRole('button', { name: 'Archive' }))
   await waitFor(async () => expect((await db.savings.get(p.id))!.archived).toBe(true))
 })
 

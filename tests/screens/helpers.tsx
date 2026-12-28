@@ -12,6 +12,10 @@ export function renderAt(path: string, state?: unknown) {
   )
 }
 
+/** The amounts on screen that read `text` ("650,000 IQD"), whose small unit is an element of its own. */
+export const amounts = (text: string, within: ParentNode = document) =>
+  [...within.querySelectorAll('.amount')].filter((e) => e.textContent === text)
+
 export const sampleDraft = (over: Partial<ParsedDraft> = {}): ParsedDraft => ({
   store: 'Corner Shop', date: '2026-11-29', currency: 'IQD', payment_method: 'cash', receipt_total: 4000, warnings: [],
   items: [

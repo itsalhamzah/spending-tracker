@@ -9,6 +9,9 @@ import { afterEach } from 'vitest'
 globalThis.Blob = NodeBlob as unknown as typeof Blob
 globalThis.File = NodeFile as unknown as typeof File
 
+// jsdom has no layout, so it can't scroll; it would print an error for every change of screen.
+window.scrollTo = () => {}
+
 afterEach(() => {
   cleanup()
   window.location.hash = ''

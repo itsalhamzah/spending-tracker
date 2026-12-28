@@ -68,16 +68,38 @@ test('a category over its limit says so', async () => {
   await spend('Café', 5_600)
   renderAt('/budgets')
   const row = await screen.findByRole('group', { name: 'Café' })
-  expect(await within(row).findByText('Over budget')).toBeInTheDocument()
+  expect(await within(row).findByText(/^Over by/)).toHaveTextContent('Over by 600 IQD')
   expect(within(row).getByText('5,600 / 5,000 IQD')).toBeInTheDocument()
 })
 
-test('clearing a limit removes it, and text that is not a number is ignored', async () => {
+test('a limit that is used up exactly says so', async () => {
+  await setBudget('Café', 5_000)
+  await spend('Café', 5_000)
+  renderAt('/budgets')
+  expect(await within(await screen.findByRole('group', { name: 'Café' })).findByText('Limit reached')).toBeInTheDocument()
+})
+
+test('limits come first, and the rest open under Add a limit without moving while typing', async () => {
+  await setBudget('Food', 40_000)
+  renderAt('/budgets')
+  await screen.findByRole('group', { name: 'Food' })
+  expect(screen.getAllByRole('group')).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Add a limit' }))
+  await userEvent.type(screen.getByLabelText('Groceries monthly limit'), '150000')
+  expect(screen.getByLabelText('Groceries monthly limit')).toHaveValue('150,000')
+  const order = screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))
+  expect(order[0]).toBe('Food')
+  await userEvent.tab()
+  await waitFor(async () => expect((await db.budgets.get('Groceries'))!.monthly_limit_iqd).toBe(150_000))
+  await within(screen.getByRole('group', { name: 'Groceries' })).findByRole('progressbar')
+  expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(order)
+})
+
+test('clearing a limit removes it, and letters cannot be typed', async () => {
   await setBudget('Food', 40_000)
   renderAt('/budgets')
   const field = await screen.findByLabelText('Food monthly limit')
   await waitFor(() => expect(field).toHaveValue('40,000'))
-  await userEvent.clear(field)
   await userEvent.type(field, 'lots')
   await userEvent.tab()
   expect(field).toHaveValue('40,000')

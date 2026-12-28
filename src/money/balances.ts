@@ -1,6 +1,7 @@
 import { addDays } from '../domain/dates'
 import { roundMoney, toIqd } from '../domain/money'
-import type { Income, Move, Receipt, Recurring, SavingsPlace } from '../domain/types'
+import type { Debt, Income, Move, Receipt, Recurring, SavingsPlace } from '../domain/types'
+import { DEBT_SIGN, type OpenDebt, personBalances } from './debts'
 import { addMonthsKeepingDay, daysUntil } from './schedule'
 
 export interface SavingsBalance {
@@ -15,7 +16,9 @@ export interface Balances {
   safeToSpend: number
   savings: SavingsBalance[]
   savingsTotal: number
-  total: number
+  total: number // money he holds, so what he is owed isn't in it
+  owedToYou: number
+  youOwe: number
 }
 
 /** How much of an upcoming everyday payment to hold back today. */
@@ -37,12 +40,22 @@ export function setAsideFor(r: Recurring, today: string, usdToIqd: number | null
   return Math.round(amountIqd * fraction)
 }
 
+/**
+ * How much of what he owes to hold back today: money borrowed into everyday money, so that borrowing never raises
+ * Safe to spend, and any debt due within 30 days or late.
+ */
+function setAsideForDebt({ debt, remaining }: OpenDebt, today: string, usdToIqd: number | null): number {
+  if (!debt.from_everyday && (debt.due === null || daysUntil(debt.due, today) > 30)) return 0
+  return toIqd(remaining, debt.currency, usdToIqd ?? 0)
+}
+
 export function computeBalances(input: {
   receipts: Receipt[]
   income: Income[]
   moves: Move[]
   savings: SavingsPlace[]
   recurring: Recurring[]
+  debts?: Debt[]
   today: string
   usdToIqd: number | null
 }): Balances {
@@ -50,6 +63,7 @@ export function computeBalances(input: {
   const places = input.savings.filter((p) => !p.deleted && !p.archived)
   const receipts = input.receipts.filter((r) => !r.deleted)
   const moves = input.moves.filter((m) => !m.deleted)
+  const debts = (input.debts ?? []).filter((d) => !d.deleted)
 
   let everyday = input.income.filter((i) => !i.deleted).reduce((s, i) => s + i.amount_iqd, 0)
   // The everyday side of a move always counts, whatever later happens to the place.
@@ -61,6 +75,8 @@ export function computeBalances(input: {
   for (const r of receipts) {
     if (r.paid_from === 'everyday') everyday -= toIqd(r.items_total, r.currency, r.fx_rate)
   }
+  // Money he hands over leaves everyday money, and money he is given enters it.
+  for (const d of debts) if (d.from_everyday) everyday -= DEBT_SIGN[d.type] * d.amount_iqd
 
   const savings: SavingsBalance[] = places.map((place) => {
     let balance = 0
@@ -79,7 +95,12 @@ export function computeBalances(input: {
     return { place, balance, balance_iqd }
   })
 
+  const { people, owedToYou, youOwe } = personBalances(debts, today, usdToIqd)
+  const owed = people.filter((p) => p.balance < 0).flatMap((p) => p.open)
   const setAside = input.recurring.reduce((s, r) => s + setAsideFor(r, today, usdToIqd), 0)
+    + owed.reduce((s, o) => s + setAsideForDebt(o, today, usdToIqd), 0)
   const savingsTotal = savings.reduce((s, x) => s + x.balance_iqd, 0)
-  return { everyday, setAside, safeToSpend: everyday - setAside, savings, savingsTotal, total: everyday + savingsTotal }
+  return {
+    everyday, setAside, safeToSpend: everyday - setAside, savings, savingsTotal, total: everyday + savingsTotal, owedToYou, youOwe,
+  }
 }

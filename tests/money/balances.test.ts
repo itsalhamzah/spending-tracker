@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { computeBalances, setAsideFor } from '../../src/money/balances'
-import type { Income, Move, Receipt, Recurring, SavingsPlace } from '../../src/domain/types'
+import type { Debt, DebtType, Income, Move, Receipt, Recurring, SavingsPlace } from '../../src/domain/types'
 
 const T = '2026-01-01T00:00:00.000Z'
 
@@ -151,4 +151,78 @@ test('a dollar place balance is in whole cents, and its IQD figure matches it', 
   })
   expect(b.savings[0].balance).toBe(92.37)
   expect(b.savings[0].balance_iqd).toBe(Math.round(92.37 * 1310))
+})
+
+describe('debts', () => {
+  const today = '2026-12-01'
+  let made = 0
+  function debt(type: DebtType, amount: number, over: Partial<Debt> = {}): Debt {
+    const at = new Date(Date.UTC(2026, 10, 1, 0, 0, ++made)).toISOString()
+    return {
+      id: `d${made}`, date: '2026-11-20', person: 'Ali', type, amount, currency: 'IQD', fx_rate: 1, amount_iqd: amount, due: null,
+      from_everyday: true, note: '', created_at: at, updated_at: at, sync_status: 'pending', deleted: false, ...over,
+    }
+  }
+  const usd = (type: DebtType, amount: number, over: Partial<Debt> = {}) =>
+    debt(type, amount, { currency: 'USD', fx_rate: 1300, amount_iqd: amount * 1300, ...over })
+  const old = { from_everyday: false }
+  const balances = (debts: Debt[], usdToIqd: number | null = 1310) => {
+    const { everyday, setAside, safeToSpend, total, owedToYou, youOwe } = computeBalances({
+      receipts: [], income: [income(100000)], moves: [move('to_savings', 'S', 10000)], savings: [place('S', 'IQD')], recurring: [], debts, today, usdToIqd,
+    })
+    return { everyday, setAside, safeToSpend, total, owedToYou, youOwe }
+  }
+  const none = { everyday: 90000, setAside: 0, safeToSpend: 90000, total: 100000, owedToYou: 0, youOwe: 0 }
+
+  test('no debts change nothing, and a caller without debts gets zeros', () => {
+    expect(balances([])).toEqual(none)
+    expect(computeBalances({ receipts: [], income: [], moves: [], savings: [], recurring: [], today, usdToIqd: null })).toMatchObject({ owedToYou: 0, youOwe: 0 })
+  })
+
+  test('lending takes from everyday money and being paid back returns it', () => {
+    const lent = debt('lent', 20000)
+    expect(balances([lent])).toEqual({ ...none, everyday: 70000, safeToSpend: 70000, total: 80000, owedToYou: 20000 })
+    expect(balances([lent, debt('got_back', 5000)])).toEqual({ ...none, everyday: 75000, safeToSpend: 75000, total: 85000, owedToYou: 15000 })
+    expect(balances([lent, debt('got_back', 20000)])).toEqual(none)
+  })
+
+  test('borrowing into everyday money leaves Safe to spend unchanged, and paying it back too', () => {
+    const borrowed = debt('borrowed', 20000)
+    expect(balances([borrowed])).toEqual({ ...none, everyday: 110000, setAside: 20000, total: 120000, youOwe: 20000 })
+    expect(balances([borrowed, debt('paid_back', 5000)])).toEqual({ ...none, everyday: 105000, setAside: 15000, total: 115000, youOwe: 15000 })
+    expect(balances([borrowed, debt('paid_back', 20000)])).toEqual(none)
+  })
+
+  test('money paid back beyond what was lent is held back as owed', () => {
+    expect(balances([debt('lent', 10000), debt('got_back', 15000)])).toEqual({ ...none, everyday: 95000, setAside: 5000, total: 105000, youOwe: 5000 })
+  })
+
+  test('rows that did not touch everyday money leave it alone', () => {
+    expect(balances([debt('lent', 20000, old)])).toEqual({ ...none, owedToYou: 20000 })
+    expect(balances([debt('borrowed', 20000, old)])).toEqual({ ...none, youOwe: 20000 })
+    // Let go: what was lent is gone, and nothing comes back.
+    expect(balances([debt('lent', 20000), debt('got_back', 20000, old)])).toEqual({ ...none, everyday: 70000, safeToSpend: 70000, total: 80000 })
+  })
+
+  test('an old debt is set aside only when it is due within 30 days or late', () => {
+    const setAside = (due: string | null) => balances([debt('borrowed', 20000, { ...old, due })]).setAside
+    expect(setAside(null)).toBe(0)
+    expect(setAside('2026-12-31')).toBe(20000) // 30 days
+    expect(setAside('2027-01-01')).toBe(0) // 31 days
+    expect(setAside('2026-11-01')).toBe(20000) // late
+  })
+
+  test('only what is left of a due debt is set aside, and money owed to him never is', () => {
+    expect(balances([debt('borrowed', 20000, { ...old, due: '2026-12-05' }), debt('paid_back', 15000)]).setAside).toBe(5000)
+    expect(balances([debt('lent', 20000, { due: '2026-12-05' })]).setAside).toBe(0)
+  })
+
+  test('dollars leave everyday money at the rate of the day and are set aside at the current one', () => {
+    expect(balances([usd('borrowed', 10)])).toEqual({ ...none, everyday: 103000, setAside: 13100, safeToSpend: 89900, total: 113000, youOwe: 13100 })
+    expect(balances([usd('borrowed', 10)], null)).toMatchObject({ everyday: 103000, setAside: 0, youOwe: 0 })
+  })
+
+  test('deleted debts are ignored', () => {
+    expect(balances([debt('lent', 20000, { deleted: true }), debt('borrowed', 5000, { deleted: true })])).toEqual(none)
+  })
 })

@@ -5,7 +5,7 @@ import type { RecordOf, RecordTable } from '../db/records'
 import { toIqd } from '../domain/money'
 import type { Budget, Item, Receipt } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
-import { saveSettings } from '../settings'
+import { loadSettings, saveSettings } from '../settings'
 
 // What the Sheet stores: the phone's records without their phone-only fields (spec §7.3).
 export type ReceiptRecord = Omit<Receipt, 'sync_status' | 'deleted' | 'local_image'>
@@ -20,6 +20,7 @@ const RECORD_TABLES: ReadonlyArray<{ table: RecordTable; tab: string }> = [
   { table: 'savings', tab: 'Savings' },
   { table: 'moves', tab: 'Moves' },
   { table: 'recurring', tab: 'Recurring' },
+  { table: 'debts', tab: 'Debts' }, // last, because an old Google script refuses it
 ]
 const RECORDS_PER_REQUEST = 50
 type AnyRecord = RecordOf<RecordTable>
@@ -41,6 +42,7 @@ interface PullData {
   savings?: SheetRecord<'savings'>[]
   moves?: SheetRecord<'moves'>[]
   recurring?: SheetRecord<'recurring'>[]
+  debts?: SheetRecord<'debts'>[]
   skipped: number
 }
 interface Bundle {
@@ -113,6 +115,14 @@ async function markReceiptsSynced(sent: Receipt[], saved: Array<{ id: string; re
     }
   })
   return count
+}
+
+/** How a Google script from before debts refuses the Debts tab (recordAction in apps-script/Code.js). */
+const isUnknownTab = (e: ApiError) => e.code === 'BAD_REQUEST' && e.message.startsWith('tab must be one of')
+
+/** Saved only when it changes, because every save refreshes the open screens. */
+function setScriptOutdated(scriptOutdated: boolean) {
+  if (loadSettings().scriptOutdated !== scriptOutdated) saveSettings({ scriptOutdated })
 }
 
 async function pushOnce(): Promise<PushResult> {
@@ -188,9 +198,15 @@ async function pushOnce(): Promise<PushResult> {
         await callApi(action, payload)
       } catch (e) {
         if (!(e instanceof ApiError)) throw e
+        // Only updating the script helps, so this isn't counted as failed: debts wait on the phone, the rest is synced.
+        if (table === 'debts' && isUnknownTab(e)) {
+          setScriptOutdated(true)
+          break
+        }
         return stop(recordCount - sent)
       }
       sent += rows.length
+      if (table === 'debts') setScriptOutdated(false)
       await db.transaction('rw', t, async () => {
         for (const r of rows) {
           const current = await t.get(r.id)
@@ -258,9 +274,9 @@ async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[
   const pendingIds = new Set(local.filter((r) => r.sync_status === 'pending').map((r) => r.id))
   const serverIds = new Set(server.map((r) => r.id))
   await t.bulkDelete(local.filter((r) => r.sync_status === 'synced' && !serverIds.has(r.id)).map((r) => r.id))
-  // Money in and moves: amount_iqd is recalculated from the amount the Sheet holds (the owner may have edited it).
+  // Money in, moves and debts: amount_iqd is recalculated from the amount the Sheet holds (the owner may have edited it).
   const fresh = (r: SheetRecord<RecordTable>) => {
-    if (table !== 'income' && table !== 'moves') return r
+    if (table !== 'income' && table !== 'moves' && table !== 'debts') return r
     const m = r as unknown as SheetRecord<'income'>
     return { ...r, amount_iqd: toIqd(m.amount, m.currency, m.fx_rate) }
   }
@@ -269,7 +285,7 @@ async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[
 
 /**
  * Copies the Sheet over the phone's synced records (spec §7.6): pending records stay, synced records the
- * Sheet no longer has are removed, and amount_iqd (items, income, moves) and each receipt's items_total are
+ * Sheet no longer has are removed, and amount_iqd (items, income, moves, debts) and each receipt's items_total are
  * recalculated from what the Sheet holds. Runs in one transaction.
  */
 export async function pullAll(): Promise<{ skipped: number }> {
@@ -281,7 +297,7 @@ export async function pullAll(): Promise<{ skipped: number }> {
     else itemsByReceipt.set(item.receipt_id, [item])
   }
 
-  await db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring], async () => {
+  await db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts], async () => {
     const local = await db.receipts.toArray()
     const pendingIds = new Set(local.filter((r) => r.sync_status === 'pending').map((r) => r.id))
     const serverIds = new Set(data.receipts.map((r) => r.id))
@@ -309,6 +325,7 @@ export async function pullAll(): Promise<{ skipped: number }> {
   })
 
   saveSettings({ skippedRows: data.skipped })
+  if (data.debts) setScriptOutdated(false)
   return { skipped: data.skipped }
 }
 

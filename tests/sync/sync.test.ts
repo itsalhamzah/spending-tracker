@@ -349,3 +349,94 @@ test('a record request failing part way keeps what went out synced and the rest 
   await expect(pushPending()).resolves.toEqual({ pushed: 2, failed: 0 })
   expect(calls.map((c) => c.data.tab)).toEqual(['Savings', 'Recurring'])
 })
+
+const debt20k = { date: '2026-12-01', person: 'Ali', type: 'lent', amount: 20000, currency: 'IQD', fx_rate: 1, amount_iqd: 20000, due: null,
+  from_everyday: true, note: '' } as const
+const unknownTab = { ok: false, code: 'BAD_REQUEST', message: 'tab must be one of Income, Savings, Moves, Recurring.' }
+/** The Google script from before debts: it refuses the tab, and its pull has no debts. */
+const oldScript = (call: Call) => (call.data?.tab === 'Debts' ? unknownTab : confirmAll(call))
+const newScript = (call: Call) => (call.action === 'pull' ? ok({ ...(confirmAll(call) as { data: object }).data, debts: [] }) : confirmAll(call))
+
+test('debts are pushed last and marked synced', async () => {
+  const d = await saveRecord('debts', debt20k)
+  const old = await saveRecord('debts', { ...debt20k, person: 'Sara' })
+  await deleteRecord('debts', old.id)
+  await saveRecord('recurring', internet)
+  await saveRecord('income', income50k)
+  handler = confirmAll
+  await expect(pushPending()).resolves.toEqual({ pushed: 4, failed: 0 })
+  expect(calls.map((c) => [c.action, c.data.tab])).toEqual([
+    ['saveRecords', 'Income'], ['saveRecords', 'Recurring'], ['deleteRecords', 'Debts'], ['saveRecords', 'Debts'],
+  ])
+  const { sync_status: _s, deleted: _d, ...sent } = d
+  expect(calls[3].data.records).toEqual([sent])
+  expect((await db.debts.toArray()).map((r) => [r.id, r.sync_status])).toEqual([[d.id, 'synced']])
+})
+
+test('with an old Google script debts wait on the phone and everything else counts as synced', async () => {
+  const d = await saveRecord('debts', debt20k)
+  const gone = await saveRecord('debts', debt20k)
+  await deleteRecord('debts', gone.id)
+  await saveRecord('income', income50k)
+  handler = oldScript
+  await expect(syncNow()).resolves.toEqual({ pushed: 1, failed: 0, skipped: 0 })
+  expect(calls.map((c) => [c.action, c.data?.tab])).toEqual([['saveRecords', 'Income'], ['deleteRecords', 'Debts'], ['pull', undefined]])
+  expect(await db.debts.get(d.id)).toEqual(d)
+  expect(await db.debts.get(gone.id)).toMatchObject({ deleted: true, sync_status: 'pending' })
+  expect((await db.income.toArray()).filter((r) => r.sync_status === 'pending')).toEqual([])
+  expect(loadSettings().scriptOutdated).toBe(true)
+  expect(loadSettings().lastSyncAt).not.toBeNull()
+
+  // The script is updated: the debts go out and the warning is cleared.
+  handler = newScript
+  await expect(pushPending()).resolves.toEqual({ pushed: 2, failed: 0 })
+  expect(await db.debts.get(d.id)).toMatchObject({ sync_status: 'synced' })
+  expect(await db.debts.get(gone.id)).toBeUndefined()
+  expect(loadSettings().scriptOutdated).toBe(false)
+})
+
+test('a pull from an old script leaves the debts and the warning alone; one with debts clears it', async () => {
+  const d = await saveRecord('debts', debt20k)
+  await db.debts.update(d.id, { sync_status: 'synced' })
+  saveSettings({ scriptOutdated: true })
+  handler = oldScript
+  await pullAll()
+  expect(await db.debts.get(d.id)).toBeDefined()
+  expect(loadSettings().scriptOutdated).toBe(true)
+  handler = newScript
+  await pullAll()
+  expect(await db.debts.get(d.id)).toBeUndefined()
+  expect(loadSettings().scriptOutdated).toBe(false)
+})
+
+test('a real failure on the Debts tab still counts as one', async () => {
+  const d = await saveRecord('debts', debt20k)
+  for (const failure of [
+    { ok: false, code: 'AUTH', message: 'Wrong or missing token.' },
+    { ok: false, code: 'SERVER', message: 'tab must be one of these' },
+    { ok: false, code: 'BAD_REQUEST', message: 'records must be a list.' },
+  ]) {
+    handler = (call) => (call.data?.tab === 'Debts' ? failure : confirmAll(call))
+    await expect(syncNow()).resolves.toEqual({ pushed: 0, failed: 1, skipped: 0 })
+  }
+  handler = (call) => { if (call.data?.tab === 'Debts') throw new TypeError('Failed to fetch'); return confirmAll(call) }
+  await expect(syncNow()).resolves.toEqual({ pushed: 0, failed: 1, skipped: 0 })
+  expect(await db.debts.get(d.id)).toEqual(d)
+  expect(loadSettings()).toMatchObject({ scriptOutdated: false, lastSyncAt: null })
+})
+
+test('pull merges debts like money in, with amount_iqd recalculated', async () => {
+  const mine = await saveRecord('debts', debt20k)
+  const gone = await saveRecord('debts', debt20k)
+  await db.debts.update(gone.id, { sync_status: 'synced' })
+  const row = { ...debt20k, created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-02T00:00:00.000Z' }
+  handler = (call) => ok({ ...(confirmAll(call) as { data: object }).data, debts: [
+    { ...row, id: mine.id, amount: 1 },
+    { ...row, id: 'D2', currency: 'USD', amount: 10, fx_rate: 1500, amount_iqd: 5, due: '2027-01-01', from_everyday: false },
+  ] })
+  await pullAll()
+  expect(await db.debts.get(mine.id)).toEqual(mine)
+  expect(await db.debts.get(gone.id)).toBeUndefined()
+  expect(await db.debts.get('D2')).toEqual({ ...row, id: 'D2', currency: 'USD', amount: 10, fx_rate: 1500, amount_iqd: 15000, due: '2027-01-01',
+    from_everyday: false, sync_status: 'synced', deleted: false })
+})

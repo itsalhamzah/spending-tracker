@@ -6,6 +6,7 @@ export const PAYMENT_METHODS = ['cash', 'card', 'fib', 'zaincash', 'qi', 'other'
 export const CURRENCIES = ['IQD', 'USD'] as const
 export const SOURCES = ['photo', 'file', 'voice', 'manual', 'text', 'recurring'] as const
 export const EVERY_MONTHS = [0, 1, 3, 6, 12] as const
+export const DEBT_TYPES = ['lent', 'borrowed', 'got_back', 'paid_back'] as const
 
 export type Category = (typeof CATEGORIES)[number]
 export type Unit = (typeof UNITS)[number]
@@ -13,6 +14,7 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 export type Currency = (typeof CURRENCIES)[number]
 export type Source = (typeof SOURCES)[number]
 export type EveryMonths = (typeof EVERY_MONTHS)[number]
+export type DebtType = (typeof DEBT_TYPES)[number]
 export type MoveType = 'to_savings' | 'from_savings' | 'update'
 export type NormUnit = 'kg' | 'l' | 'pc' | 'pack'
 
@@ -148,6 +150,23 @@ export interface Recurring extends Synced {
   next_due: string
   pay_from: string
   active: boolean
+  created_at: string
+  updated_at: string
+}
+
+/** One thing that happened between him and a person. What is left is worked out from the rows (money/debts.ts). */
+export interface Debt extends Synced {
+  id: string
+  date: string
+  person: string
+  type: DebtType
+  amount: number
+  currency: Currency
+  fx_rate: number
+  amount_iqd: number
+  due: string | null // only for lent and borrowed
+  from_everyday: boolean // the money left or entered his everyday money
+  note: string
   created_at: string
   updated_at: string
 }

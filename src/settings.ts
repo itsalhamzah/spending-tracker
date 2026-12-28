@@ -10,6 +10,7 @@ export interface Settings {
   sheetUrl: string | null
   sheetId: string | null
   skippedRows: number
+  scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated
 }
 
 const KEY = 'spending.settings'
@@ -26,6 +27,7 @@ const DEFAULTS: Settings = {
   sheetUrl: null,
   sheetId: null,
   skippedRows: 0,
+  scriptOutdated: false,
 }
 
 /** Settings live in localStorage on this device only. Missing or unreadable storage gives the defaults. */

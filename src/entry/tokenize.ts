@@ -28,7 +28,7 @@ export type Tok = NumTok | VerbTok
   | (At & { k: 'break'; mark: 'comma' | 'colon' | 'sentence' | 'line' })
   | (At & { k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad' })
 
-type Word = At & { lw: string }
+export type Word = At & { lw: string }
 
 const D = '\\d٠-٩۰-۹'
 const CHUNK = new RegExp(`\\n|\\$|[،,;!?&]|(?:[^\\s$،,;!?&]|(?<=[${D}]),(?=[${D}]))+`, 'g')
@@ -41,7 +41,7 @@ const own = <T>(map: Record<string, T>, key: string | undefined): T | undefined 
 const isWord = (t: Tok | undefined, ...words: string[]) => t?.k === 'word' && words.includes(t.w.toLowerCase())
 
 /** The text cut into words, numbers and stops. A stop is one of , ; : ! ? a new line, or a full stop that ends a word. */
-function split(text: string): Word[] {
+export function split(text: string): Word[] {
   const out: Word[] = []
   const push = (start: number, w: string) => { if (w) out.push({ start, end: start + w.length, w, lw: w.toLowerCase().replace(/[’‘]/g, "'") }) }
   for (const m of text.matchAll(CHUNK)) {
@@ -62,11 +62,11 @@ function split(text: string): Word[] {
   return out
 }
 
-const isStop = (w: Word | undefined) => !w || STOP.test(w.w)
+export const isStop = (w: Word | undefined) => !w || STOP.test(w.w)
 const isCurrency = (w: Word | undefined) => !!w && (DOLLAR_WORDS.has(w.lw) || DINAR_WORDS.has(w.lw))
 
 /** Matches "on my|the way home?" at `i`; returns where it ends, or null. */
-function phraseAt(ws: Word[], i: number, phrase: string): number | null {
+export function phraseAt(ws: Word[], i: number, phrase: string): number | null {
   let j = i
   for (const part of phrase.split(' ')) {
     const optional = part.endsWith('?')
@@ -75,7 +75,7 @@ function phraseAt(ws: Word[], i: number, phrase: string): number | null {
   }
   return j > i ? j : null
 }
-function firstPhrase(ws: Word[], i: number, phrases: string[]): number | null {
+export function firstPhrase(ws: Word[], i: number, phrases: string[]): number | null {
   for (const p of phrases) { const end = phraseAt(ws, i, p); if (end) return end }
   return null
 }
@@ -93,14 +93,14 @@ function belowHundred(ws: Word[], i: number): { value: number; next: number } | 
   return small === undefined ? null : { value: small, next: i + 1 }
 }
 
-interface Reading { raw: string; value: number | null; next: number }
+export interface Reading { raw: string; value: number | null; next: number }
 
 /**
  * A number at `i`: digits, or a spoken number like "twenty five thousand" or "two hundred and fifty".
  * After a hundred or a thousand, more is added only when it can't be the next item's quantity:
  * "five hundred and two coffees" is 500 and then 2 coffees.
  */
-function numberAt(ws: Word[], i: number): Reading | null {
+export function numberAt(ws: Word[], i: number): Reading | null {
   const scaleAt = (j: number) => own(SCALES, ws[j]?.lw)
   const says = (j: number, ...words: string[]) => words.every((w, n) => w.split('|').includes(ws[j + n]?.lw))
   const skipA = (j: number) => (says(j, 'a|an') ? j + 1 : j)
@@ -173,7 +173,7 @@ const DAYS: [string, number][] = [
 const DAY_NAME = 'sunday|monday|tuesday|wednesday|thursday|friday|saturday'
 
 /** A day at `i` ("last night", "two days ago", "on Friday"): how many days back, and where it ends. */
-function dayAt(ws: Word[], i: number, today: string): { back: number; next: number } | null {
+export function dayAt(ws: Word[], i: number, today: string): { back: number; next: number } | null {
   for (const [phrase, back] of DAYS) { const next = phraseAt(ws, i, phrase); if (next) return { back, next } }
   const n = own(SMALL_NUMBERS, ws[i].lw) ?? (/^\d{1,2}$/.test(ws[i].w) ? Number(ws[i].w) : null)
   if (n && phraseAt(ws, i + 1, 'days ago')) return { back: -n, next: i + 3 }

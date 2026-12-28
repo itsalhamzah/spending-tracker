@@ -1,9 +1,9 @@
 import { addDays } from '../domain/dates'
-import { parseQuantity } from '../domain/money'
+import { parseAmount, parseQuantity } from '../domain/money'
 import type { Currency, PaymentMethod, Unit } from '../domain/types'
 import {
-  BACK_REFERENCES, BASE_VERBS, DINAR_WORDS, DOLLAR_WORDS, HELPERS, LINKS, NOISE, NOT_SPENDING, OPENERS, PAST_VERBS, ROUGHLY,
-  SMALL_NUMBERS, SPEAKER, TENS, THING, UNIT_WORDS, type VerbKind,
+  BACK_REFERENCES, CARD_KINDS, DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, HELPERS, LINK_PHRASES, LINKS, NEVER_OPENING, NEVER_PHRASES, NEVER_SPENDING, NOISE, NOT_SPENDING, OPENERS, ORDERS,
+  PAST_VERBS, PURPOSE, PURPOSE_AFTER_TO, ROUGHLY, SMALL_NUMBERS, SOFT_OPENERS, SOMEONE, SPEAKER, SPOKEN_VERBS, TENS, THING, UNIT_WORDS, WEEKDAYS, type VerbKind,
 } from './words'
 
 /** Where a token stands in the typed text, and its text (`w`), so a problem or a store name is shown as typed. */
@@ -15,49 +15,72 @@ export type NumTok = At & {
   value: number | null
   cur: Currency | null
 }
-export type Tok = NumTok
+export type VerbTok = At & {
+  k: 'verb'
+  verb: VerbKind
+  /** The verb itself, without "I have just ...". */
+  word: string
+  /** Whether "I" or "we" did it. */
+  spoken: boolean
+}
+export type Tok = NumTok | VerbTok
   | (At & { k: 'unit'; unit: Unit })
-  | (At & { k: 'verb'; verb: VerbKind })
-  | (At & { k: 'break'; strong: boolean }) // strong: a new sentence or line; otherwise a comma
+  | (At & { k: 'break'; mark: 'comma' | 'colon' | 'sentence' | 'line' })
   | (At & { k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad' })
 
 type Word = At & { lw: string }
 
 const D = '\\d٠-٩۰-۹'
-const CHUNK = new RegExp(`\\n|\\$|[،,;!?]|(?:[^\\s$،,;!?]|(?<=[${D}]),(?=[${D}]))+`, 'g')
+const CHUNK = new RegExp(`\\n|\\$|[،,;!?&]|(?:[^\\s$،,;!?&]|(?<=[${D}]),(?=[${D}]))+`, 'g')
 const NUM = new RegExp(`^[${D}][${D}.,٬٫]*$`)
 const GLUED = new RegExp(`^([${D}][${D}.,٬٫]*?)([a-z]+)$`, 'i') // "2kg", "3k", "5000iqd": a number written against a word
 const ABBREVIATION = /^(dr|mr|mrs|ms|st|no)$/i
+const DASH = /^[-–—=]$/
+const STOP = /^[\n.…،,;:!?]$/
+const own = <T>(map: Record<string, T>, key: string | undefined): T | undefined => (key !== undefined && Object.hasOwn(map, key) ? map[key] : undefined)
 const isWord = (t: Tok | undefined, ...words: string[]) => t?.k === 'word' && words.includes(t.w.toLowerCase())
 
-/** The text cut into words, numbers and stops. A stop is one of , ; ! ? a new line, or a full stop that ends a word. */
+/** The text cut into words, numbers and stops. A stop is one of , ; : ! ? a new line, or a full stop that ends a word. */
 function split(text: string): Word[] {
   const out: Word[] = []
   const push = (start: number, w: string) => { if (w) out.push({ start, end: start + w.length, w, lw: w.toLowerCase().replace(/[’‘]/g, "'") }) }
   for (const m of text.matchAll(CHUNK)) {
-    const w = m[0].replace(/(?<=.)[.…]+$/, '')
+    const w = m[0].replace(/(?<=.)[.…:]+$/, '')
     const glued = GLUED.exec(w)
     const tens = /^([a-z]+)-([a-z]+)$/i.exec(w)
     const tail = glued?.[2].toLowerCase() ?? ''
-    if (glued && (tail === 'k' || Object.hasOwn(UNIT_WORDS, tail) || DINAR_WORDS.has(tail) || DOLLAR_WORDS.has(tail))) {
+    if (w.length < m[0].length && ABBREVIATION.test(w)) { push(m.index, m[0]); continue }
+    if (glued && (tail === 'k' || own(UNIT_WORDS, tail) || DINAR_WORDS.has(tail) || DOLLAR_WORDS.has(tail))) {
       push(m.index, glued[1])
       push(m.index + glued[1].length, glued[2])
-    } else if (tens && Object.hasOwn(TENS, tens[1].toLowerCase()) && Object.hasOwn(SMALL_NUMBERS, tens[2].toLowerCase())) {
+    } else if (tens && own(TENS, tens[1].toLowerCase()) && own(SMALL_NUMBERS, tens[2].toLowerCase())) {
       push(m.index, tens[1])
       push(m.index + tens[1].length + 1, tens[2])
-    } else if (w.length < m[0].length && ABBREVIATION.test(w)) push(m.index, m[0])
-    else {
-      push(m.index, w)
-      if (w.length < m[0].length) push(m.index + w.length, '.')
-    }
+    } else push(m.index, w)
+    if (w.length < m[0].length) push(m.index + w.length, m[0].endsWith(':') ? ':' : '.')
   }
   return out
 }
 
-const isStop = (w: Word | undefined) => !w || /^[\n.…،,;!?]$/.test(w.w)
+const isStop = (w: Word | undefined) => !w || STOP.test(w.w)
 const isCurrency = (w: Word | undefined) => !!w && (DOLLAR_WORDS.has(w.lw) || DINAR_WORDS.has(w.lw))
-const own = <T>(map: Record<string, T>, key: string | undefined): T | undefined => (key !== undefined && Object.hasOwn(map, key) ? map[key] : undefined)
-const SCALES: Record<string, number> = { thousand: 1000, million: 1_000_000 }
+
+/** Matches "on my|the way home?" at `i`; returns where it ends, or null. */
+function phraseAt(ws: Word[], i: number, phrase: string): number | null {
+  let j = i
+  for (const part of phrase.split(' ')) {
+    const optional = part.endsWith('?')
+    if (ws[j] && part.replace('?', '').split('|').includes(ws[j].lw)) j++
+    else if (!optional) return null
+  }
+  return j > i ? j : null
+}
+function firstPhrase(ws: Word[], i: number, phrases: string[]): number | null {
+  for (const p of phrases) { const end = phraseAt(ws, i, p); if (end) return end }
+  return null
+}
+
+const SCALES: Record<string, number> = { thousand: 1000, thousands: 1000, million: 1_000_000 }
 
 /** 1–99 in words at `i`: "five", "fifteen", "twenty five". */
 function belowHundred(ws: Word[], i: number): { value: number; next: number } | null {
@@ -70,57 +93,72 @@ function belowHundred(ws: Word[], i: number): { value: number; next: number } | 
   return small === undefined ? null : { value: small, next: i + 1 }
 }
 
+interface Reading { raw: string; value: number | null; next: number }
+
 /**
  * A number at `i`: digits, or a spoken number like "twenty five thousand" or "two hundred and fifty".
  * After a hundred or a thousand, more is added only when it can't be the next item's quantity:
  * "five hundred and two coffees" is 500 and then 2 coffees.
  */
-function numberAt(ws: Word[], i: number): { raw: string; value: number | null; next: number } | null {
+function numberAt(ws: Word[], i: number): Reading | null {
   const scaleAt = (j: number) => own(SCALES, ws[j]?.lw)
-  const skipA = (j: number) => (ws[j]?.lw === 'a' || ws[j]?.lw === 'an' ? j + 1 : j)
+  const says = (j: number, ...words: string[]) => words.every((w, n) => w.split('|').includes(ws[j + n]?.lw))
+  const skipA = (j: number) => (says(j, 'a|an') ? j + 1 : j)
 
-  if (ws[i].lw === 'half') {
-    const j = skipA(i + 1)
-    if (scaleAt(j)) return { raw: '', value: scaleAt(j)! / 2, next: j + 1 }
-    return own(UNIT_WORDS, ws[j]?.lw) ? { raw: '', value: 0.5, next: j } : null
+  // "half a kilo", "a quarter of a kilo", "half a million", "half a dozen", "a couple of"
+  const part = says(skipA(i), 'half') ? 0.5 : says(skipA(i), 'quarter') ? 0.25 : null
+  if (part) {
+    let j = skipA(i) + 1
+    if (says(j, 'of')) j++
+    j = skipA(j)
+    if (scaleAt(j)) return { raw: '', value: scaleAt(j)! * part, next: j + 1 }
+    if (says(j, 'dozen')) return { raw: '', value: 12 * part, next: j + 1 }
+    return own(UNIT_WORDS, ws[j]?.lw) ? { raw: '', value: part, next: j } : null
   }
+  if (says(skipA(i), 'dozen')) return { raw: '', value: 12, next: skipA(i) + 1 }
+  if (says(i, 'a', 'couple')) return { raw: '', value: 2, next: i + 2 }
 
   const digits = NUM.test(ws[i].w)
   let j = i
   let group: number // the part being read, below a thousand
   if (digits) {
     const n = parseQuantity(ws[i].w)
-    if (n != null && ws[i + 1]?.lw === 'k' && ws[i + 1].start === ws[i].end) return { raw: '', value: n * 1000, next: i + 2 }
     if (n == null) return { raw: ws[i].w, value: null, next: i + 1 }
     group = n
     j = i + 1
   } else {
     const first = belowHundred(ws, i)
     if (first) { group = first.value; j = first.next }
-    else if (ws[skipA(i)]?.lw === 'hundred' || scaleAt(skipA(i))) { group = 1; j = skipA(i) }
+    else if (says(skipA(i), 'hundred') || scaleAt(skipA(i))) { group = 1; j = skipA(i) }
     else return null
   }
-  if (ws[j]?.lw === 'and' && skipA(j + 1) > j + 1 && ws[j + 2]?.lw === 'half') { group += 0.5; j += 3 }
-  else if (digits && ws[j]?.lw !== 'hundred' && !scaleAt(j)) return { raw: ws[i].w, value: null, next: j }
+  if (says(j, 'k|grand')) return { raw: '', value: group * 1000, next: j + 1 }
+  if (says(j, 'dozen')) return { raw: '', value: group * 12, next: j + 1 }
+  if (says(j, 'and', 'a', 'half')) { group += 0.5; j += 3 }
+  else if (digits && !says(j, 'hundred') && !scaleAt(j)) return { raw: ws[i].w, value: null, next: j }
 
   const hundreds = (value: number, at: number): { value: number; next: number } => {
-    if (ws[at]?.lw !== 'hundred') return { value, next: at }
-    const joined = ws[at + 1]?.lw === 'and'
-    const rest = belowHundred(ws, at + (joined ? 2 : 1))
+    if (!says(at, 'hundred')) return { value, next: at }
+    const rest = belowHundred(ws, at + (says(at + 1, 'and') ? 2 : 1))
     if (rest && (rest.value % 50 === 0 || scaleAt(rest.next) || isCurrency(ws[rest.next]))) return { value: value * 100 + rest.value, next: rest.next }
     return { value: value * 100, next: at + 1 }
   }
   let total = 0
   ;({ value: group, next: j } = hundreds(group, j))
   while (scaleAt(j)) {
-    total += group * scaleAt(j)!
+    const scale = scaleAt(j)!
+    total += group * scale
     group = 0
     j++
-    const joined = ws[j]?.lw === 'and'
+    if (says(j, 'and', 'a', 'half')) { total += scale / 2; j += 3; break }
+    // "2 thousand 500"
+    const digitsAfter = ws[j] && /^\d{3}$/.test(ws[j].w) ? Number(ws[j].w) : 0
+    if (scale === 1000 && digitsAfter && digitsAfter % 50 === 0 && !says(j + 1, 'each') && !own(UNIT_WORDS, ws[j + 1]?.lw)) { group = digitsAfter; j++; break }
+    const joined = says(j, 'and')
     const more = belowHundred(ws, j + (joined ? 1 : 0))
     if (!more) break
     const h = hundreds(more.value, more.next)
-    const ends = isStop(ws[h.next]) || isCurrency(ws[h.next]) || ['for', 'on', 'at', 'from', 'in'].includes(ws[h.next].lw)
+    const ends = isStop(ws[h.next]) || isCurrency(ws[h.next]) || says(h.next, 'for|on|at|from|in')
     if (scaleAt(h.next) || (h.next > more.next && (!joined || ends))) { group = h.value; j = h.next }
     else break
   }
@@ -128,11 +166,25 @@ function numberAt(ws: Word[], i: number): { raw: string; value: number | null; n
 }
 
 const PAYMENTS: Record<string, PaymentMethod> = { zaincash: 'zaincash', cash: 'cash', card: 'card', fib: 'fib', qi: 'qi' }
-const DAYS: [string[], number][] = [
-  [['the', 'day', 'before', 'yesterday'], -2], [['day', 'before', 'yesterday'], -2], [['yesterday'], -1], [['last', 'night'], -1],
-  [['today'], 0], [['tonight'], 0], [['this', 'morning'], 0], [['this', 'afternoon'], 0], [['this', 'evening'], 0],
+const DAYS: [string, number][] = [
+  ['the? day before yesterday', -2], ['yesterday morning|afternoon|evening|night?', -1], ['last night', -1], ['a day ago', -1], ['a week ago', -7],
+  ["today|tonight|today's|tonight's", 0], ["yesterday's", -1], ['this morning|afternoon|evening|noon', 0],
 ]
-const PHRASES = [['for', 'example'], ['i', 'think'], ['i', 'guess'], ['in', 'total'], ['something', 'like'], ['as', 'well'], ['or', 'so']]
+const DAY_NAME = 'sunday|monday|tuesday|wednesday|thursday|friday|saturday'
+
+/** A day at `i` ("last night", "two days ago", "on Friday"): how many days back, and where it ends. */
+function dayAt(ws: Word[], i: number, today: string): { back: number; next: number } | null {
+  for (const [phrase, back] of DAYS) { const next = phraseAt(ws, i, phrase); if (next) return { back, next } }
+  const n = own(SMALL_NUMBERS, ws[i].lw) ?? (/^\d{1,2}$/.test(ws[i].w) ? Number(ws[i].w) : null)
+  if (n && phraseAt(ws, i + 1, 'days ago')) return { back: -n, next: i + 3 }
+  const last = phraseAt(ws, i, `on? last ${DAY_NAME}`) !== null
+  const next = phraseAt(ws, i, `on? last|this? ${DAY_NAME} morning|afternoon|evening|night?`)
+  if (!next) return null
+  const named = WEEKDAYS.indexOf(ws.slice(i, next).find((w) => WEEKDAYS.includes(w.lw))!.lw)
+  const [y, m, d] = today.split('-').map(Number)
+  const back = (new Date(y, m - 1, d).getDay() - named + 7) % 7
+  return { back: -(back === 0 && last ? 7 : back) + 0, next }
+}
 
 export interface Tokens { toks: Tok[]; payment: PaymentMethod | null; date: string | null; dollarSign: boolean }
 
@@ -142,35 +194,72 @@ export function tokenize(text: string, today: string): Tokens {
   const toks: Tok[] = []
   let payment: PaymentMethod | null = null
   let date: string | null = null
-  const says = (i: number, phrase: string[]) => phrase.every((w, n) => ws[i + n]?.lw === w)
   const span = (i: number, next: number): At => ({ start: ws[i].start, end: ws[next - 1].end, w: text.slice(ws[i].start, ws[next - 1].end) })
-  const atStart = () => toks.length === 0 || toks[toks.length - 1].k === 'break'
+  const prev = () => toks[toks.length - 1] as Tok | undefined
+  const atStart = () => !prev() || prev()!.k === 'break'
+  const clause = () => toks.slice(toks.findLastIndex((t) => t.k === 'break') + 1)
+  const isPrice = (t: Tok) => t.k === 'num' && (!!t.cur || (t.value ?? parseAmount(t.raw, 'IQD') ?? 0) >= 250)
+  const add = (i: number, next: number, k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad') => { toks.push({ ...span(i, next), k }); return next }
 
   for (let i = 0; i < ws.length;) {
-    const { lw } = ws[i]
-    if (isStop(ws[i])) { toks.push({ ...span(i, i + 1), k: 'break', strong: lw !== ',' && lw !== '،' }); i++; continue }
-    if (lw === 'then') { toks.push({ ...span(i, i + 1), k: 'break', strong: true }); i++; continue }
-    if (says(i, ['after', 'that'])) { toks.push({ ...span(i, i + 2), k: 'break', strong: true }); i += 2; continue }
+    const { lw, w } = ws[i]
+    const after = ws[i + 1]
+    const nearNumber = prev()?.k === 'num' || (after && !isStop(after) && numberAt(ws, i + 1) !== null)
 
-    const day = DAYS.find(([phrase]) => says(i, phrase))
-    if (day) { date = addDays(today, day[1]); i += day[0].length; continue }
-    const zain = says(i, ['zain', 'cash'])
-    const method = zain ? 'zaincash' : own(PAYMENTS, lw)
-    if (method) {
-      payment = method
-      if (isWord(toks[toks.length - 1], 'my', 'a', 'the')) toks.pop()
-      if (isWord(toks[toks.length - 1], 'by', 'with', 'in', 'using', 'via', 'on')) toks.pop()
-      i += zain ? 2 : 1
+    // Stops
+    if (w === ':' && !isStop(after) && (numberAt(ws, i + 1) || after.w === '$')) { i++; continue } // "Taxi: 5000"
+    if (DASH.test(w) && nearNumber && prev()?.k !== 'num') { i++; continue } // "taxi - 5000"
+    if (isStop(ws[i]) || DASH.test(w)) {
+      toks.push({ ...span(i, i + 1), k: 'break', mark: w === '\n' ? 'line' : w === ':' ? 'colon' : w === ',' || w === '،' || DASH.test(w) ? 'comma' : 'sentence' })
+      i++
       continue
     }
-    const phrase = PHRASES.find((p) => says(i, p))
-    if (phrase) { i += phrase.length; continue }
-    if (lw === 'for' && ['me', 'us', 'myself', 'everyone'].includes(ws[i + 1]?.lw)) { // "for me and my friends"
-      i += says(i + 2, ['and', 'my']) && !isStop(ws[i + 4]) ? 5 : 2
+    const pause = phraseAt(ws, i, 'then') ?? phraseAt(ws, i, 'after that')
+    if (pause) { toks.push({ ...span(i, pause), k: 'break', mark: 'line' }); i = pause; continue }
+    if (lw === 'so' && !atStart() && SPEAKER.has(after?.lw)) { // "my phone broke, so I paid ...": the reason goes, unless it names a price
+      if (!clause().some(isPrice) && clause()[0].k !== 'verb') toks.length -= clause().length
+      else toks.push({ ...span(i, i + 1), k: 'break', mark: 'comma' })
+      i++
+      continue
+    }
+    if (lw === 'because' || lw === 'cause') { while (!isStop(ws[i]) && ws[i].lw !== 'and' && ws[i].lw !== 'so') i++; continue }
+
+    // When and how it was paid
+    const day = dayAt(ws, i, today)
+    if (day) { date = addDays(today, day.back); i = day.next; continue }
+    const zain = phraseAt(ws, i, 'zain cash')
+    const method = zain ? 'zaincash' : own(PAYMENTS, lw)
+    if (lw === 'card' && ws[i - 1]?.lw === 'qi') { i++; continue } // "Qi card"
+    if (method && !(lw === 'card' && isCardBought(clause(), isPrice))) {
+      payment = method
+      for (const before of [['credit', 'debit', 'bank', 'visa', 'master'], ['my', 'a', 'the'], ['by', 'with', 'in', 'using', 'via', 'on', 'through']]) if (isWord(prev(), ...before)) toks.pop()
+      i = zain ?? i + 1
+      continue
+    }
+
+    // Words that say nothing
+    if (lw === 'when' && prev()?.k === 'num' && SPEAKER.has(after?.lw)) { i = add(i, i + 1, 'and'); continue } // "5000 when I had lunch"
+    if (atStart()) {
+      const order = firstPhrase(ws, i, ORDERS)
+      if (order && !isStop(ws[order])) { i = order; continue }
+    }
+    if (lw === 'new' && /^(expense|spending|entry)$/.test(after?.lw)) { i += 2; continue } // "New expense: lunch 6000"
+    if (/^(expense|spending|entry)$/.test(lw) && atStart() && isStop(after)) { i++; continue }
+    if (lw === 'put' && atStart() && !isStop(after) && ws[numberAt(ws, i + 1)?.next ?? -1]?.lw === 'for') { i++; continue } // "Put 6000 for lunch"
+    if ((lw === 'only' || lw === 'something') && prev()?.k === 'num') { i++; continue } // "5000 only on lunch"
+    const wrong = firstPhrase(ws, i, NEVER_PHRASES) ?? (atStart() ? firstPhrase(ws, i, NEVER_OPENING) : null)
+    if (wrong && !isStop(ws[wrong])) { i = add(i, wrong, 'bad'); continue }
+    const empty = firstPhrase(ws, i, EMPTY_PHRASES)
+    if (empty) { i = empty; continue }
+    if (lw === 'for' && ['me', 'us', 'myself', 'everyone', 'ourselves'].includes(after?.lw)) { // "for me and my friends"
+      i += phraseAt(ws, i + 2, 'and my') && !isStop(ws[i + 4]) ? 5 : 2
       continue
     }
     if (NOISE.has(lw) || (OPENERS.has(lw) && atStart())) { i++; continue }
+    if (SOFT_OPENERS.has(lw) && (atStart() || lw === 'now') && (isStop(after) || SPEAKER.has(after.lw) || own(PAST_VERBS, after.lw))) { i++; continue }
+    if ((lw === 'money' || lw === 'amount') && (nearNumber || prev()?.k === 'verb' || SPEAKER.has(after?.lw))) { if (isWord(prev(), 'the')) toks.pop(); i++; continue }
 
+    // Numbers and currency
     const number = numberAt(ws, i)
     if (number) {
       toks.push({ ...span(i, number.next), k: 'num', raw: number.raw, value: number.value, cur: null })
@@ -178,59 +267,97 @@ export function tokenize(text: string, today: string): Tokens {
       continue
     }
     if (isCurrency(ws[i])) { i = currency(ws, i, toks, span); continue }
-    if ((lw === 'a' || lw === 'an') && ws[i + 1]) {
-      const unit = own(UNIT_WORDS, ws[i + 1].lw)
+    if (/^cents?$/.test(lw) && prev()?.k === 'num') { i = cents(ws, i, toks); continue }
+    if ((lw === 'a' || lw === 'an') && after) {
       // "a dollar", "a kilo of tomatoes"
-      if (unit || (DOLLAR_WORDS.has(ws[i + 1].lw) && ws[i + 1].w !== '$')) {
+      if (own(UNIT_WORDS, after.lw) || (DOLLAR_WORDS.has(after.lw) && after.w !== '$')) {
         toks.push({ ...span(i, i + 1), k: 'num', raw: '1', value: null, cur: null })
         i++
         continue
       }
     }
-    const verb = verbAt(ws, i)
-    if (verb) {
-      if (verb.kind !== 'none') toks.push({ ...span(i, verb.next), ...(verb.kind === 'bad' ? { k: 'bad' } : { k: 'verb', verb: verb.kind }) })
-      i = verb.next
+
+    // Verbs
+    const forWhat = isWord(prev(), 'to', 'for') && ['num', 'verb'].includes(toks[toks.length - 2]?.k)
+    if ((PURPOSE.has(lw) && (forWhat || prev()?.k === 'num' || prev()?.k === 'verb')) || (PURPOSE_AFTER_TO.has(lw) && forWhat && isWord(prev(), 'to'))) { // "8,000 to buy lunch"
+      if (forWhat) toks.pop()
+      toks.push({ ...span(i, i + 1), k: 'word', w: 'for' })
+      i++
       continue
     }
+    const verb = verbAt(ws, i, toks)
+    if (verb) {
+      if (verb.kind === 'bad') toks.push({ ...span(i, verb.next), k: 'bad' })
+      else if (verb.kind === 'link') toks.push({ ...span(i, verb.next), k: 'link' })
+      else if (verb.kind) toks.push({ ...span(i, verb.next), k: 'verb', verb: verb.kind, word: ws[verb.at].lw, spoken: SPEAKER.has(lw) })
+      i = verb.next
+      if (verb.kind && phraseAt(ws, i, 'up|out|off|down') && !isStop(ws[i + 1])) i++ // "filled up the car"
+      continue
+    }
+
+    // Units and the rest
     const unit = own(UNIT_WORDS, lw)
+    if (lw === 'per' && after && (own(UNIT_WORDS, after.lw) || ['one', 'person'].includes(after.lw))) { i = add(i, i + 2, 'each'); continue }
     if (unit) {
-      const before = toks[toks.length - 1]
+      const before = prev()
       toks.push({ ...span(i, i + 1), k: 'unit', unit })
       i++
-      if (before?.k === 'num' && says(i, ['and', 'a', 'half'])) { // "a kilo and a half"
+      if (before?.k === 'num' && phraseAt(ws, i, 'and a half')) { // "a kilo and a half"
         before.value = (before.value ?? parseQuantity(before.raw) ?? 0) + 0.5
         i += 3
       }
       continue
     }
-    const at = span(i, i + 1)
-    if (lw === 'x' || lw === '×') toks.push({ ...at, k: 'x' })
-    else if (lw === 'each') toks.push({ ...at, k: 'each' })
-    else if (lw === 'and') toks.push({ ...at, k: 'and' })
-    else if (LINKS.has(lw)) toks.push({ ...at, k: 'link' })
-    else if (NOT_SPENDING.has(lw) && atStart()) toks.push({ ...at, k: 'bad' })
-    else if (lw === 'total' && !isStop(ws[i + 1]) && (LINKS.has(ws[i + 1].lw) || numberAt(ws, i + 1))) toks.push({ ...at, k: 'verb', verb: 'spend' })
-    else if (lw === 'total' && toks[toks.length - 1]?.k === 'num') { /* "5000 total" */ }
-    else if (BACK_REFERENCES.has(lw) || (ROUGHLY.has(lw) && !isStop(ws[i + 1]) && (numberAt(ws, i + 1) || ROUGHLY.has(ws[i + 1].lw) || ws[i + 1].w === '$'))) { /* says nothing */ }
-    else toks.push({ ...at, k: 'word' })
-    i++
+    const link = firstPhrase(ws, i, LINK_PHRASES)
+    if (link) { i = add(i, link, 'link'); continue }
+    if (lw === 'x' || lw === '×') { i = add(i, i + 1, 'x'); continue }
+    if (lw === 'each') { i = add(i, phraseAt(ws, i, 'each one') ?? i + 1, 'each'); continue }
+    const plus = lw === '+' || (lw === 'plus' && !!prev() && isPrice(prev()!))
+    if (lw === 'and' || lw === '&' || plus) { i = add(i, i + 1, 'and'); continue }
+    if (lw === 'is' && clause().some((t) => isWord(t, 'price'))) { i = add(i, i + 1, 'bad'); continue } // "the price of the phone is 200,000"
+    if (LINKS.has(lw)) { i = add(i, i + 1, 'link'); continue }
+    if (NEVER_SPENDING.has(lw) || (NOT_SPENDING.has(lw) && atStart())) {
+      const paidOut = /^(salary|refund)$/.test(lw) && clause().some((t) => t.k === 'verb' && t.verb === 'spend')
+      i = add(i, i + 1, paidOut ? 'word' : 'bad')
+      continue
+    }
+    if (lw === 'total' && !isStop(after) && (LINKS.has(after.lw) || numberAt(ws, i + 1))) {
+      toks.push({ ...span(i, i + 1), k: 'verb', verb: 'spend', word: 'total', spoken: true })
+      i++
+      continue
+    }
+    if (lw === 'left' && prev()?.k === 'num') { i = add(i, i + 1, 'bad'); continue } // "5000 left"
+    if (lw === 'total' && prev()?.k === 'num') { i++; continue } // "5000 total"
+    const nearly = phraseAt(ws, i, 'close to') ?? phraseAt(ws, i, 'more|less than')
+    if (nearly && !isStop(ws[nearly]) && numberAt(ws, nearly)) { i = nearly; continue }
+    const softens = ROUGHLY.has(lw) && !isStop(after) && (numberAt(ws, i + 1) || ROUGHLY.has(after.lw) || after.w === '$' || (lw === 'all' && after.lw === 'for'))
+    if (BACK_REFERENCES.has(lw) || softens) { i++; continue }
+    i = add(i, i + 1, 'word')
   }
-  return { toks, payment, date, dollarSign: text.includes('$') }
+  // "apples, 3 kilos, 4,500": the measure belongs to the name before it.
+  const joined = toks.filter((t, i) => !(t.k === 'break' && t.mark === 'comma' && toks[i - 1]?.k === 'word' && toks[i + 1]?.k === 'num' && toks[i + 2]?.k === 'unit' && (!toks[i + 3] || toks[i + 3].k === 'break')))
+  return { toks: joined, payment, date, dollarSign: text.includes('$') }
+}
+
+/** "Phone card", "gift card", or any card right after "bought": a thing, not a way to pay. */
+function isCardBought(clause: Tok[], isPrice: (t: Tok) => boolean): boolean {
+  const before = clause[clause.length - 1]
+  if (before?.k !== 'word') return false
+  const kind = before.w.toLowerCase()
+  if (CARD_KINDS.has(kind)) return true
+  const verb = clause.findLast((t) => t.k === 'verb')
+  return verb?.k === 'verb' && verb.verb === 'buy' && !clause.some(isPrice) && !['by', 'with', 'using', 'via', 'on', 'my', 'the', 'a', 'credit', 'debit', 'bank', 'visa', 'master', 'qi'].includes(kind)
 }
 
 /** Puts a currency word or sign on the number it belongs to. Left alone, "dollar" is a word and the rest are dropped. */
 function currency(ws: Word[], i: number, toks: Tok[], span: (i: number, next: number) => At): number {
   const cur: Currency = DOLLAR_WORDS.has(ws[i].lw) ? 'USD' : 'IQD'
-  const goesFirst = ws[i].w === '$' || ws[i].lw === 'usd' || ws[i].lw === 'iqd'
-  const before = toks[toks.length - 1]
-  const after = goesFirst && !isStop(ws[i + 1]) ? numberAt(ws, i + 1) : null
   const sign = ws[i].w === '$'
-  if (sign && after) { // "$5"
-    toks.push({ ...span(i, after.next), k: 'num', raw: after.raw, value: after.value, cur })
-    return after.next
-  }
-  if (isWord(before, 'us', 'american', 'iraqi')) toks.pop()
+  const goesFirst = sign || ws[i].lw === 'usd' || ws[i].lw === 'iqd'
+  const after = goesFirst && !isStop(ws[i + 1]) ? numberAt(ws, i + 1) : null
+  const take = (n: Reading) => { toks.push({ ...span(i, n.next), k: 'num', raw: n.raw, value: n.value, cur }); return n.next }
+  if (sign && after) return take(after) // "$5"
+  if (isWord(toks[toks.length - 1], 'us', 'american', 'iraqi')) toks.pop()
   const number = toks[toks.length - 1]
   if (number?.k === 'num' && !number.cur) {
     number.cur = cur
@@ -238,37 +365,82 @@ function currency(ws: Word[], i: number, toks: Tok[], span: (i: number, next: nu
     number.end = ws[i].end
     return i + 1
   }
-  if (after) {
-    toks.push({ ...span(i, after.next), k: 'num', raw: after.raw, value: after.value, cur })
-    return after.next
-  }
+  if (after) return take(after)
   if (cur === 'USD' && !sign) toks.push({ ...span(i, i + 1), k: 'word' })
   return i + 1
 }
 
-/** "I have just paid", "it cost me", "bought". `bad`: the speaker did something that isn't spending, or not yet. */
-function verbAt(ws: Word[], i: number): { kind: VerbKind | 'bad' | 'none'; next: number } | null {
+/** "12 dollars and 50 cents" is one amount; "50 cents" is half a dollar. */
+function cents(ws: Word[], i: number, toks: Tok[]): number {
+  const part = toks.pop() as NumTok
+  const joined = toks[toks.length - 1]?.k === 'and'
+  const dollars = toks[toks.length - (joined ? 2 : 1)]
+  const value = (part.value ?? parseQuantity(part.raw) ?? 0) / 100
+  if (dollars?.k === 'num' && dollars.cur === 'USD') {
+    if (joined) toks.pop()
+    dollars.value = (dollars.value ?? parseAmount(dollars.raw, 'USD') ?? 0) + value
+    dollars.end = ws[i].end
+  } else toks.push({ ...part, end: ws[i].end, value, cur: 'USD' })
+  return i + 1
+}
+
+/**
+ * "I have just paid", "it cost me", "bought". `bad`: it isn't spending, not yet, or somebody else's; `link`: it only ties a thing
+ * to its price ("the taxi charged me 5000"); no kind: words to skip.
+ */
+function verbAt(ws: Word[], i: number, toks: Tok[]): { kind: VerbKind | 'bad' | 'link' | null; at: number; next: number } | null {
   const { lw } = ws[i]
   const skipNoise = (j: number) => { while (ws[j] && NOISE.has(ws[j].lw)) j++; return j }
-  if (THING.has(lw)) {
+  const says = (j: number, words: string) => words.split('|').includes(ws[j]?.lw)
+
+  // "it was", "they charged me"; "he bought" is somebody else's money.
+  if (THING.has(lw) || SOMEONE.has(lw)) {
     const j = skipNoise(i + 1)
-    if (lw.endsWith("'s")) return { kind: 'spend', next: i + 1 }
-    return ws[j] && LINKS.has(ws[j].lw) ? { kind: 'spend', next: j + 1 } : null
+    if (lw === "it's" || lw === "that's" || (ws[j] && LINKS.has(ws[j].lw) && !SOMEONE.has(lw)) || (lw === 'they' && says(j, 'cost|were|are'))) {
+      const at = lw.includes("'") ? i : j
+      return { kind: 'spend', at, next: at + 1 }
+    }
+    const phrase = firstPhrase(ws, j, LINK_PHRASES)
+    if (phrase) return { kind: 'spend', at: j, next: phrase }
+    return SOMEONE.has(lw) ? { kind: 'bad', at: i, next: i + 1 } : null
   }
+
   const speaker = SPEAKER.has(lw)
-  if (!speaker && !own(PAST_VERBS, lw)) return null
+  if (!speaker && !own(PAST_VERBS, lw)) {
+    // "I go to KFC and spend 5000", "ended up spending"
+    const spoken = toks.some((t) => t.k === 'verb' && t.spoken)
+    const kind = spoken && toks[toks.length - 1]?.k === 'and' ? own(SPOKEN_VERBS, lw) : undefined
+    return kind && kind !== 'do' && !['was', 'were', 'am'].includes(lw) ? { kind, at: i, next: i + 1 } : null
+  }
   let j = skipNoise(speaker ? i + 1 : i)
-  let had = -1
+  if (speaker && SPEAKER.has(ws[j]?.lw)) return { kind: null, at: i, next: j } // "I I spent"
+  if (speaker && /^(i'm|im|we're)$/.test(lw)) return says(j, 'at|in') ? { kind: 'go', at: i, next: j } : { kind: 'bad', at: i, next: j }
+  if (speaker && phraseAt(ws, j, 'ended up')) j += 2
+  const ing: Record<string, VerbKind> = { spending: 'spend', paying: 'spend', buying: 'buy', getting: 'buy' }
+  let fallback = -1 // "I had a coffee", "I did shopping", "I got a coffee"
+  let had = false
   while (ws[j] && HELPERS.has(ws[j].lw)) {
-    if (ws[j].lw === 'had' || ws[j].lw === 'have') had = j
+    if (says(j, 'have') && says(skipNoise(j + 1), 'to')) return { kind: 'bad', at: j, next: j + 1 } // not paid yet
+    if (says(j, 'had|did|got')) { fallback = j; had = true }
     j = skipNoise(j + 1)
   }
-  if (speaker && isStop(ws[j]) && had < 0) return { kind: 'none', next: j } // "I, um, spent"
-  const kind = own(PAST_VERBS, ws[j]?.lw) ?? (speaker || had >= 0 ? own(BASE_VERBS, ws[j]?.lw) : undefined)
-  const next = ws[j + 1]?.lw
-  if ((ws[j]?.lw === 'got' && next === 'paid') || (ws[j]?.lw === 'gave' && (next === 'me' || next === 'us'))) return { kind: 'bad', next: j + 2 } // money in
-  if (kind === 'go' && next === 'to' && own(BASE_VERBS, ws[j + 2]?.lw)) return { kind: own(BASE_VERBS, ws[j + 2].lw)!, next: j + 3 } // "went to buy"
-  if (kind) return { kind, next: j + 1 }
-  if (had >= 0) return { kind: 'buy', next: had + 1 } // "I had a coffee"
-  return speaker ? { kind: 'bad', next: j } : null
+  if (speaker && isStop(ws[j]) && fallback < 0) return { kind: null, at: i, next: j } // "I, um, spent"
+  const word = ws[j]?.lw
+  const kind = own(PAST_VERBS, word) ?? (speaker || had ? own(SPOKEN_VERBS, word) : undefined) ?? (speaker && ws[j - 1]?.lw === 'up' ? own(ing, word) : undefined)
+  if (kind) {
+    if (ws[fallback]?.lw === 'got' && word === 'paid') return { kind: 'bad', at: j, next: j + 1 } // money in
+    if (/^(gave|paid|charged|give|pay)$/.test(word!) && says(j + 1, 'me|us')) return { kind: 'bad', at: j, next: j + 2 }
+    if (word === 'made' && !isStop(ws[j + 1]) && (numberAt(ws, j + 1) && !says(j + 1, 'a|an|one'))) return { kind: 'bad', at: j, next: j + 1 } // "I made 50,000"
+    // "the taxi took 5,000"
+    if (!speaker && word === 'took' && toks[toks.length - 1]?.k === 'word' && !isStop(ws[j + 1]) && numberAt(ws, j + 1) && !says(j + 1, 'a|an')) return { kind: 'link', at: j, next: j + 1 }
+    if (kind === 'go') { // "went to buy", "went out to eat"
+      const to = phraseAt(ws, j + 1, 'out|over? to')
+      const then = to ? own(SPOKEN_VERBS, ws[to]?.lw) : undefined
+      if (to && (then === 'buy' || then === 'spend')) return { kind: then, at: to, next: to + 1 }
+      if (to && (PURPOSE.has(ws[to]?.lw) || PURPOSE_AFTER_TO.has(ws[to]?.lw))) return { kind: 'buy', at: to, next: to + 1 }
+    }
+    return { kind, at: j, next: j + 1 }
+  }
+  if (fallback >= 0) return { kind: 'buy', at: fallback, next: fallback + 1 }
+  return speaker ? { kind: 'bad', at: i, next: j } : null
 }

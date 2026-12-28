@@ -9,38 +9,94 @@ export const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40,
 
 export const DOLLAR_WORDS = new Set(['$', 'dollar', 'dollars', 'buck', 'bucks', 'usd'])
 export const DINAR_WORDS = new Set(['dinar', 'dinars', 'iqd'])
+export const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 
 /** Small words left out of item names. */
 export const FILLERS = new Set(['of', 'for', 'a', 'an', 'the', 'my', 'our', 'some'])
 /** Words that carry nothing in a spoken sentence, wherever they stand. */
-export const NOISE = new Set(['um', 'umm', 'uh', 'uhh', 'uhm', 'erm', 'hmm', 'like', 'just', 'also', 'basically', 'actually', 'there', 'altogether', 'afterwards'])
+export const NOISE = new Set([
+  'um', 'umm', 'uh', 'uhh', 'uhm', 'erm', 'hmm', 'like', 'just', 'also', 'basically', 'actually', 'there', 'altogether', 'afterwards', 'please', 'thanks',
+])
 /** Words that only open a sentence ("so I went ..."). */
-export const OPENERS = new Set(['so', 'ok', 'okay', 'well', 'yeah', 'yes', 'and', 'but'])
+export const OPENERS = new Set(['so', 'ok', 'okay', 'well', 'yeah', 'yes', 'and', 'but', 'hey', 'hi', 'hello', 'oh', 'alright', 'right', 'listen', 'look', 'what'])
+/** Words that open a sentence when somebody or a verb follows ("first I took ..."), and otherwise may start a name ("first aid kit"). */
+export const SOFT_OPENERS = new Set(['first', 'firstly', 'finally', 'next', 'later', 'now', 'earlier', 'when', 'if'])
 /** Words that only soften the amount after them ("about 5000"). */
-export const ROUGHLY = new Set(['about', 'around', 'approximately', 'roughly', 'almost', 'nearly', 'only', 'maybe'])
+export const ROUGHLY = new Set(['about', 'around', 'approximately', 'roughly', 'almost', 'nearly', 'only', 'maybe', 'exactly', 'all'])
 /** What a sentence calls something it has already named ("paid 5000 for it"). */
-export const BACK_REFERENCES = new Set(['it', 'them', 'that', 'this', 'those', 'these', 'everything', 'me', 'us', 'myself'])
+export const BACK_REFERENCES = new Set(['it', 'them', 'that', 'this', 'those', 'these', 'everything', 'me', 'us', 'myself', 'ourselves', 'him', 'her'])
 
-export const SPEAKER = new Set(['i', "i've", "i'd", 'ive', 'we', "we've", "we'd"])
+/**
+ * Phrases that say nothing about the spending. `a|b` is a choice and `a?` may be missing.
+ */
+export const EMPTY_PHRASES = [
+  'for example', 'i think|guess|believe|mean|suppose', 'you know', 'something like', 'as well', 'or so', 'or something', 'in total', 'a? total of', 'right now', 'thank you',
+  "let's say", 'more or less', 'by the way', 'on my|the way to work|school|university|home', 'on my|the way home|back|there|here', 'on my|the way',
+  'after|before work|class|school|university|college', 'in the morning|afternoon|evening|night', 'at night|noon|midnight',
+  'an|one hour ago', 'a few minutes|hours ago', 'a pair of', 'from me|us', "that|which|that's is? all", 'all together',
+  'add|save|record|write it|this|that down?',
+]
+/** "Add 5000 for a taxi", "can you please record ...", "I want to add ...": an order to the app, not part of the entry. */
+export const ORDERS = ['please? can|could you please? add|record|log|write|note|register down?|that? that?', 'i|we want|need|would|have like? to add|record|log|write|note|register down?|that? that?', 'please? add|record|log|write down?|that? that?']
+
+export const SPEAKER = new Set(['i', "i've", "i'd", 'ive', 'we', "we've", "we'd", "i'm", 'im', "we're", "i'll", "we'll"])
 export const THING = new Set(['it', 'that', 'this', 'which', 'they', "it's", "that's"])
+export const SOMEONE = new Set(['he', 'she', 'they', "he's", "she's"])
 /** Words that may stand between the speaker and the verb ("I have just paid", "I had to pay"). */
-export const HELPERS = new Set(['have', 'had', 'did', 'already', 'to'])
+export const HELPERS = new Set(['have', 'had', 'did', 'already', 'to', 'only', 'finally', 'really', 'recently', 'even', 'then', 'got'])
 
-export type VerbKind = 'spend' | 'buy' | 'go'
+/** `spend` names an amount, `buy` a thing, `go` a place, and `do` says nothing about money ("I woke up", "I met Ali"). */
+export type VerbKind = 'spend' | 'buy' | 'go' | 'do'
+const verbs = (kinds: Partial<Record<VerbKind, string>>): Record<string, VerbKind> =>
+  Object.fromEntries(Object.entries(kinds).flatMap(([kind, words]) => words.split(' ').map((w) => [w, kind as VerbKind])))
 /** Verbs that read as one on their own ("spent 5000 on taxi"). */
-export const PAST_VERBS: Record<string, VerbKind> = {
-  spent: 'spend', paid: 'spend', gave: 'spend',
-  bought: 'buy', got: 'buy', had: 'buy', ate: 'buy', ordered: 'buy', purchased: 'buy', took: 'buy', grabbed: 'buy', drank: 'buy',
-  went: 'go', visited: 'go',
-}
-/** Verbs that may also be part of a name ("Go Pro"), so they count only after "I" or "we". */
-export const BASE_VERBS: Record<string, VerbKind> = {
-  spend: 'spend', pay: 'spend', buy: 'buy', get: 'buy', have: 'buy', eat: 'buy', order: 'buy', take: 'buy', go: 'go', was: 'go', were: 'go', been: 'go',
+export const PAST_VERBS = verbs({
+  spend: 'spent paid gave spended payed tipped donated lost',
+  buy: 'bought buyed got had ate ordered purchased took grabbed drank picked rented renewed subscribed recharged topped refilled fixed repaired washed cleaned '
+    + 'printed booked reserved hired played parked filled fueled refueled watched upgraded replaced shopped treated',
+  go: 'went visited',
+  do: 'stopped arrived woke forgot',
+})
+/** Verbs that may also be part of a name or say something else, so they count only after "I" or "we". */
+export const SPOKEN_VERBS = verbs({
+  spend: 'spend pay give used',
+  buy: 'buy get eat order take put made cut charged tried joined changed downloaded registered',
+  go: 'go was were been am',
+  do: 'left met finished walked came stayed drove sat worked studied slept wake',
+})
+/** "8,000 to buy lunch", "8,000 buying lunch": what the money was for follows. */
+export const PURPOSE = new Set(['buy', 'get', 'eat', 'have', 'pay', 'order', 'buying', 'getting', 'eating', 'having', 'paying', 'ordering', 'fixing', 'repairing'])
+/** The same, but only after "to": without it these are names ("paid rent"). */
+export const PURPOSE_AFTER_TO = new Set(['fix', 'repair', 'clean', 'wash', 'print', 'rent', 'see', 'watch', 'renew', 'fill'])
+/** Used as the item when the verb is all there is ("I donated 5,000"). */
+export const VERB_NOUNS: Record<string, string> = {
+  donated: 'Donation', lost: 'Lost Money', parked: 'Parking', tipped: 'Tip', printed: 'Printing', shopped: 'Shopping', ate: 'Food', washed: 'Washing', refueled: 'Fuel', fueled: 'Fuel',
 }
 /** "lunch was 8000", "the taxi cost me 5000". */
-export const LINKS = new Set(['was', 'were', 'is', 'cost', 'costs'])
-/** Money coming in, or nothing bought: never read as spending. */
-export const NOT_SPENDING = new Set(['received', 'earned', 'borrowed', 'sold', 'saved', 'transferred', 'not', 'never', "didn't", 'didnt'])
+export const LINKS = new Set(['was', 'were', 'is', 'are', 'cost', 'costs', 'costed'])
+export const LINK_PHRASES = ['came|comes|come out|up? to', 'charged me|us', 'took me|us']
+/** Money coming in, money moved, nothing bought, not yet, or a slip: never read as spending. */
+export const NOT_SPENDING = new Set([
+  'sold', 'saved', 'won', 'no',
+])
+export const NEVER_SPENDING = new Set([
+  'tomorrow', 'will', 'would', 'should', 'gonna', 'owe', 'owes', 'owed', 'salary', 'paycheck', 'refund', 'refunded', 'cashback', 'sorry', 'oops', 'wait', 'or', 'euro', 'euros', 'pounds', 'lira', 'riyal', 'riyals', 'dirham', 'dirhams',
+  'received', 'earned', 'borrowed', 'lent', 'transferred', 'withdrew', 'deposited', 'not', 'never', "didn't", 'didnt', "don't", 'dont',
+  'twice', 'returned', 'sent', 'stole', 'cancelled', 'canceled', 'remind',
+  'صرفت', 'دفعت', 'اشتريت', 'شريت', 'رحت', 'اخذت',
+])
+
+/** The same, for words that mean it only together, or only at the start of a sentence. */
+export const NEVER_PHRASES = ['balance|budget|dollar is|was', 'discount of', 'price is|was', "i'll|we'll", 'thinking of|about', 'planning|going|supposed|about to']
+export const NEVER_OPENING = ['next week|month|year', 'delete|undo|remove|cancel', 'is|are|should|can|could|do|does|did|how|why|where|who|will|would']
+
+/** Words before "card" that make it something you buy, not a way to pay. */
+export const CARD_KINDS = new Set(['phone', 'sim', 'gift', 'recharge', 'memory', 'sd', 'asiacell', 'korek', 'zain', 'id', 'business', 'birthday', 'greeting', 'game', 'bus', 'graphics', 'scratch', 'internet', 'balance'])
+/** Words that take a number into their name ("iPhone 15"). */
+export const NUMBERED = new Set(['iphone', 'ipad', 'samsung', 'galaxy', 'playstation', 'ps', 'xbox', 'windows', 'redmi', 'pixel', 'fifa', 'size', 'number', 'airpods', 'cafe', 'level', 'room'])
+export const RIDES = new Set(['taxi', 'careem', 'uber', 'bus', 'car', 'train', 'cab'])
+/** Places known by name from the start; the places in his own history are added to these. */
+export const PLACES = ['kfc', "mcdonald's", 'mcdonalds', 'burger king', 'pizza hut', "hardee's", 'hardees', 'starbucks', 'carrefour', 'talabat', 'subway']
 
 export const UNIT_WORDS: Record<string, Unit> = {
   kg: 'kg', kilo: 'kg', kilos: 'kg', kilogram: 'kg', kilograms: 'kg',
@@ -63,9 +119,10 @@ const IE_WORDS = new Set(['cookies', 'movies', 'pies', 'brownies', 'smoothies', 
 export function niceName(words: string[]): string {
   return words.map((raw) => {
     if (/^[A-Z]{2,3}$/.test(raw)) return raw // KFC, TV
+    if (/[’']s$/.test(raw)) return raw.charAt(0).toUpperCase() + raw.slice(1) // friend's
     let w = raw.toLowerCase()
     if (KEEP_PLURAL.has(w)) { /* keep */ }
-    else if (w === 'shoes') w = 'shoe'
+    else if (w === 'shoes' || w === 'taxis') w = w.slice(0, -1)
     else if (w === 'buses') w = 'bus'
     else if (IE_WORDS.has(w)) w = w.slice(0, -1)
     else if (w.length > 3 && /oes$/.test(w)) w = w.slice(0, -2)

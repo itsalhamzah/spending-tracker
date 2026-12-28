@@ -52,6 +52,20 @@ test('typing a purchase previews it and Add saves it at once', async () => {
   expect(pushPending).toHaveBeenCalled()
 })
 
+test('a place bought from before is known without "at", but a regular payment is no place', async () => {
+  renderAt('/')
+  await userEvent.type(await box(), 'milk 1000 at Mazi')
+  await userEvent.click(add())
+  await screen.findByText('Saved')
+  const [receipt] = await db.receipts.toArray()
+  await db.receipts.add({ ...receipt, id: 'regular', store: 'Internet', recurring_id: 'r1' })
+  await userEvent.type(await box(), 'bread 500 mazi, internet cable 2000')
+  expect(await screen.findByLabelText('Also read')).toHaveTextContent('at Mazi')
+  const rows = within(await screen.findByRole('list', { name: 'Preview' })).getAllByRole('listitem')
+  expect(rows[0]).toHaveTextContent('Bread500 IQD')
+  expect(rows[1]).toHaveTextContent('Internet Cable2,000 IQD')
+})
+
 test('a spoken sentence previews the item and the place, and Add saves both', async () => {
   renderAt('/')
   await userEvent.type(await box(), 'So I went to KFC. I spent 5,000 and bought three pieces of fried chicken.')

@@ -38,15 +38,15 @@ function Radio({ name, label, checked, onChange }: { name: string; label: string
   )
 }
 
-/** Things bought often, and the price each item was last bought at, for shortcuts and price hints. */
+/** Things bought often, the price each item was last bought at, and the places bought from, for shortcuts, price hints and reading the text. */
 async function memory(today: string) {
-  const [items, payments] = await Promise.all([
-    db.items.toArray(),
-    db.receipts.filter((r) => !r.deleted && !!r.recurring_id).primaryKeys(),
-  ])
-  return { usual: usualItems(items, today, 6, new Set(payments as string[])), last: lastPrices(items) }
+  const [items, receipts] = await Promise.all([db.items.toArray(), db.receipts.filter((r) => !r.deleted).toArray()])
+  const payments = new Set(receipts.filter((r) => r.recurring_id).map((r) => r.id))
+  // A regular payment's "store" is its own name ("Internet"), not a place.
+  const stores = [...new Set(receipts.filter((r) => !r.recurring_id).map((r) => r.store.trim()).filter(Boolean))]
+  return { usual: usualItems(items, today, 6, payments), last: lastPrices(items), stores }
 }
-const NO_MEMORY = { usual: [], last: new Map() } as Awaited<ReturnType<typeof memory>>
+const NO_MEMORY = { usual: [], last: new Map(), stores: [] as string[] } as Awaited<ReturnType<typeof memory>>
 
 /** "+20%" or "−10%" against the last price paid, coloured: dearer in orange, cheaper in green. */
 function PriceHint({ pct }: { pct: number }) {
@@ -79,7 +79,7 @@ export function QuickEntry({ onSaved, autoFocus = false }: { onSaved?: () => voi
   const today = useToday()
   const remembered = useLiveQuery(() => memory(today), [today], NO_MEMORY)
   const defaults = { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment }
-  const entry = parseEntryText(text, { today, categoryFor: (name) => guessCategory(name, history) })
+  const entry = parseEntryText(text, { today, categoryFor: (name) => guessCategory(name, history), places: remembered.stores })
   const completed = completeDraft(entry.draft, defaults)
   const spentErrors = draftErrors(completed, { usdRateSet })
   const hasItems = completed.items.length > 0

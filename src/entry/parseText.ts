@@ -1,31 +1,59 @@
 import { parseAmount, parseQuantity, round2 } from '../domain/money'
 import type { Category, Currency, DraftItem, ParsedDraft, Unit } from '../domain/types'
-import { type NumTok, type Tok, tokenize } from './tokenize'
-import { FILLERS, niceName, type VerbKind } from './words'
+import { type NumTok, type Tok, tokenize, type VerbTok } from './tokenize'
+import { FILLERS, niceName, NUMBERED, PLACES, RIDES, VERB_NOUNS, type VerbKind } from './words'
 
 export interface TextEntry { draft: ParsedDraft; problems: string[] } // problems: the segments it couldn't read, as typed
 
 type Read = Omit<DraftItem, 'original_text' | 'category'>
-interface Where { start: number; end: number; sentence: number }
+interface Thing {
+  name: string
+  quantity: number
+  unit: Unit
+  /** With a quantity ("3 coffees"). */
+  counted: boolean
+}
+interface Priced { read: Read; price: NumTok }
+interface Where { start: number; end: number; sentence: number; line: number }
 /** What one piece of the text says. Pieces of a sentence are put together afterwards. */
 type Piece = Where & (
   // An item with its price. `led`: the amount came first ("5000 on bread"); `forAll`: "... for 5000", which may cover a list.
-  | { k: 'item'; read: Read; price: NumTok; led: boolean; forAll: boolean }
+  | ({ k: 'item'; led: boolean; forAll: boolean } & Priced)
   // An amount on its own. `said`: with a verb ("I spent 5000"), or for a place ("5000 at KFC"), whose name is `place`.
-  | { k: 'amount'; price: NumTok; said: boolean; spent: boolean; place: string | null }
-  // Something named without a price. `counted`: with a quantity. `said`: right after "bought" or "paid". `aside`: only the reason for going somewhere ("went for lunch").
-  | { k: 'thing'; name: string; quantity: number; unit: Unit; counted: boolean; said: boolean; aside: boolean }
+  | { k: 'amount'; price: NumTok; each: boolean; said: boolean; spent: boolean; place: string | null }
+  // Something named without a price. `said`: right after "bought" or "paid". `aside`: only the reason for going somewhere ("went for lunch").
+  | ({ k: 'thing'; said: boolean; aside: boolean; known: boolean } & Thing)
   | { k: 'place'; name: string } // "I went to KFC"
   | { k: 'unread' }
 )
+type LoosePiece = Piece extends infer P ? (P extends Piece ? Omit<P, 'sentence' | 'line'> : never) : never
+type Part = ({ k: 'item'; led: boolean; forAll: boolean } & Priced) | { k: 'amount'; price: NumTok; each: boolean } | ({ k: 'thing' } & Thing)
 
-const SMALLEST_IQD_NOTE = 250 // so "3 coffees" is a quantity, never a price
+interface Numbers {
+  amount: (t: NumTok) => number | null
+  quantity: (t: NumTok) => number | null
+  /** Too small to be a price, so "3 coffees" is a quantity. */
+  isCount: (t: NumTok) => boolean
+}
+
+const SMALLEST_IQD_NOTE = 250
 const isNum = (t: Tok | undefined): t is NumTok => t?.k === 'num'
 const isWord = (t: Tok | undefined, ...words: string[]) => t?.k === 'word' && words.includes(t.w.toLowerCase())
+const inSet = (t: Tok | undefined, set: Set<string>) => t?.k === 'word' && set.has(t.w.toLowerCase())
 const hasNum = (t: Tok[]) => t.some(isNum)
+const onlyWords = (t: Tok[]) => t.every((x) => x.k === 'word' || x.k === 'and')
+const verbOf = (seg: Tok[]): VerbTok | null => (seg[0]?.k === 'verb' ? seg[0] : null)
 const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
+const placeName = (toks: Tok[]) => toks.flatMap((t) => t.w.split(/\s+/)).map(capital).join(' ')
 
-export function parseEntryText(text: string, opts: { today: string; categoryFor: (name: string) => Category }): TextEntry {
+export interface ReadOptions {
+  today: string
+  categoryFor: (name: string) => Category
+  /** Places he has bought from before, so "lunch 8000 Mazi" finds the place without "at". */
+  places?: string[]
+}
+
+export function parseEntryText(text: string, opts: ReadOptions): TextEntry {
   const { toks, payment, date, dollarSign } = tokenize(text, opts.today)
   const marked = toks.some((t) => isNum(t) && t.cur === 'USD')
   const currency: Currency = marked || dollarSign ? 'USD' : 'IQD'
@@ -36,25 +64,50 @@ export function parseEntryText(text: string, opts: { today: string; categoryFor:
   const numbers: Numbers = {
     amount,
     quantity: (t) => t.value ?? parseQuantity(t.raw),
-    isCount: (t) => !t.cur && currency === 'IQD' && (t.value ?? amount(t) ?? SMALLEST_IQD_NOTE) < SMALLEST_IQD_NOTE,
+    isCount: (t) => !t.cur && (marked || currency === 'IQD') && (t.value ?? parseQuantity(t.raw) ?? SMALLEST_IQD_NOTE) < SMALLEST_IQD_NOTE && !/^[\d٠-٩۰-۹]+[.,٬٫][\d٠-٩۰-۹]{3}$/.test(t.raw),
   }
+  const known = (name: string) => opts.categoryFor(name) !== 'Other'
+  const places = [...PLACES, ...(opts.places ?? []).filter((p) => p.length > 2 && !known(p))].map((p) => p.toLowerCase().split(/\s+/))
 
-  const pieces: Piece[] = []
-  let sentence = 0
-  for (const clause of clauses(toks)) {
-    if (clause === 'end') { sentence++; continue }
-    for (const [i, seg] of clause.entries()) {
-      // "me and Ali went to KFC": who went says nothing about the spending.
-      const next = clause[i + 1]?.[0]
-      if (next?.k === 'verb' && next.verb === 'go' && seg[0].k !== 'verb' && !hasNum(seg)) continue
-      const { store, rest } = takeStore(seg, numbers)
-      if (store) draft.store = store
-      // "5000 at KFC" is money spent there; "at Mazi bread 500" can't be told apart from the place's name.
-      const found = readSegment(rest, store, store !== null && isNum(seg[0]), numbers)
+  let pieces: Piece[] = []
+  let sentence = 0, line = 0
+  for (const { segs, mark } of clauses(toks)) {
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i], next = verbOf(segs[i + 1] ?? [])
+      if (next && !verbOf(seg) && onlyWords(seg)) {
+        // "me and Ali went to KFC", "my friend and I paid": who it was says nothing about the spending.
+        if (next.verb === 'go' || next.verb === 'do' || (next.spoken && i === 0 && endsWithAnd(toks, seg) && !known(placeName(seg)))) continue
+        // "Ali paid 8,000" is somebody else's money; "taxi paid 5000" is his.
+        if (!next.spoken && !known(placeName(seg))) {
+          pieces.push({ k: 'unread', start: seg[0].start, end: segs[i + 1].at(-1)!.end, sentence, line })
+          i++
+          continue
+        }
+      }
+      // "Mazi: bread 500, milk 1000"
+      if (mark === 'colon' && segs.length === 1 && onlyWords(seg)) {
+        if (!known(placeName(seg))) draft.store = placeName(seg)
+        continue
+      }
+      const taken = takeStore(seg, places, numbers)
+      const found = readSegment(taken.rest, taken.store, places, numbers)
+      if (taken.store) draft.store = taken.store
       // A segment that says one thing is shown whole, with its place.
       const whole = found.length === 1 ? { start: seg[0].start, end: seg[seg.length - 1].end } : {}
-      pieces.push(...found.map((p) => ({ ...p, ...whole, sentence })))
+      pieces.push(...found.map((p) => ({ ...p, ...whole, sentence, line })))
     }
+    if (mark === 'sentence' || mark === 'line') sentence++
+    if (mark === 'line') line++
+  }
+
+  // "KFC, fried chicken, 5000": a known place among other things is where they were bought.
+  const isPlace = (p: Piece) => p.k === 'thing' && p.known
+  if (pieces.some((p) => p.k === 'item' || (p.k === 'thing' && !p.known && !p.aside))) {
+    pieces = pieces.map((p) => {
+      if (!isPlace(p) || p.k !== 'thing') return p
+      draft.store = p.name
+      return { k: 'place', name: p.name, start: p.start, end: p.end, sentence: p.sentence, line: p.line }
+    })
   }
 
   const report = (p: Where, note = '') => { problems.push({ start: p.start, text: text.slice(p.start, p.end).trim() + note }) }
@@ -70,15 +123,10 @@ export function parseEntryText(text: string, opts: { today: string; categoryFor:
   return { draft, problems: problems.sort((a, b) => a.start - b.start).map((p) => p.text) }
 }
 
-interface Numbers {
-  amount: (t: NumTok) => number | null
-  quantity: (t: NumTok) => number | null
-  /** Too small to be a price. */
-  isCount: (t: NumTok) => boolean
-}
+const endsWithAnd = (toks: Tok[], seg: Tok[]) => toks[toks.indexOf(seg[seg.length - 1]) + 1]?.k === 'and'
 
-/** The text cut at commas and sentence ends, and each cut again before every verb. 'end' marks the end of a sentence or line. */
-function* clauses(toks: Tok[]): Generator<Tok[][] | 'end'> {
+/** The text cut at its stops, and each clause cut again before every verb. `mark` is the stop that ended the clause. */
+function* clauses(toks: Tok[]): Generator<{ segs: Tok[][]; mark: string | null }> {
   let clause: Tok[][] = [[]]
   const trimmed = () => clause.map((seg) => {
     let a = 0, b = seg.length
@@ -88,31 +136,42 @@ function* clauses(toks: Tok[]): Generator<Tok[][] | 'end'> {
   }).filter((seg) => seg.length > 0)
   for (const t of toks) {
     if (t.k === 'break') {
-      yield trimmed()
-      if (t.strong) yield 'end'
+      yield { segs: trimmed(), mark: t.mark }
       clause = [[]]
     } else if (t.k === 'verb') clause.push([t])
     else clause[clause.length - 1].push(t)
   }
-  yield trimmed()
+  yield { segs: trimmed(), mark: null }
 }
 
+/** The length of a known place's name at `i`, or 0. */
+function knownPlaceAt(toks: Tok[], i: number, places: string[][]): number {
+  return Math.max(0, ...places.filter((p) => p.every((w, n) => isWord(toks[i + n], w))).map((p) => p.length))
+}
+
+// Words that end a place's name even in small letters ("Mazi market").
+const PLACE_NOUNS = new Set(['market', 'supermarket', 'mall', 'restaurant', 'cafe', 'shop', 'store', 'center', 'centre', 'bakery', 'pharmacy', 'hospital', 'clinic', 'bazaar', 'hotel', 'gym', 'salon', 'station', 'street', 'house', 'university', 'school'])
+
 /** Finds "at KFC", "from Mazi", "went to the gym" in a segment, and returns the place and the segment without it. */
-function takeStore(seg: Tok[], numbers: Numbers): { store: string | null; rest: Tok[] } {
-  const verb: VerbKind | null = seg[0]?.k === 'verb' ? seg[0].verb : null
+function takeStore(seg: Tok[], places: string[][], numbers: Numbers): { store: string | null; rest: Tok[] } {
+  const verb = verbOf(seg)
+  const first = verb ? 1 : 0
   let store: string | null = null
   let rest = seg
 
   const opensStore = (i: number): boolean => {
     const t = rest[i], next = rest[i + 1]
-    if (!next) return false
+    if (!next || next.k === 'link') return false
     const before = rest.slice(0, i), after = rest.slice(i + 1)
+    const named = isWord(next, 'the', 'a', 'an') || /^\p{Lu}/u.test(next.w) || knownPlaceAt(rest, i + 1, places) > 0
+    const ride = after.slice(0, 2).some((a) => inSet(a, RIDES))
     // "eggs at 200 each", "bread at 500" are prices, not places.
     if (isWord(t, 'at')) return !(isNum(next) && (rest[i + 2]?.k === 'each' || (after.length === 1 && !hasNum(before))))
     if (isWord(t, 'from')) return !after.some((a) => isWord(a, 'to')) // not "a taxi from home to work"
-    if (isWord(t, 'in')) return isNum(rest[i - 1]) || (verb !== null && (isWord(next, 'the') || /^\p{Lu}/u.test(next.w)))
-    if (isWord(t, 'to')) return verb === 'go' && !hasNum(before)
-    return t.k === 'verb' && /visited$/i.test(t.w)
+    if (isWord(t, 'in')) return named && !ride && (isNum(rest[i - 1]) || verb !== null)
+    if (isWord(t, 'to')) return verb?.verb === 'go' && !hasNum(before)
+    // "visited the dentist", and "went KFC" without "to"
+    return t === verb && ((t.k === 'verb' && t.word === 'visited') || (verb.verb === 'go' && !isWord(next, 'the', 'a', 'an') && named))
   }
 
   for (let i = 0; i < rest.length; i++) {
@@ -123,15 +182,22 @@ function takeStore(seg: Tok[], numbers: Numbers): { store: string | null; rest: 
     const said = readPart(before.slice(before.findLastIndex((t) => t.k === 'and' || t.k === 'verb') + 1), numbers)
     const finished = said !== 'nothing' && said?.k === 'item'
     let from = i + 1, to = from
+    if (inSet(rest[from], PLACE_NOUNS) && knownPlaceAt(rest, from + 1, places) > 0) from++ // "at the restaurant KFC"
+    if (isWord(rest[from], 'the', 'a', 'an') && inSet(rest[from + 1], PLACE_NOUNS) && knownPlaceAt(rest, from + 2, places) > 0) from += 2
+    const isKnown = knownPlaceAt(rest, isWord(rest[from], 'the', 'a', 'an') ? from + 1 : from, places)
+    // "from Mazi bread for 500": the item starts where the small letters do.
+    const opens = i === first && !finished && (hasNum(rest.slice(from)) || verb?.verb === 'buy')
     for (; to < rest.length; to++) {
       const t = rest[to]
       if (to > from && opensStore(to)) break
-      if (t.k === 'bad') break
+      if (t.k === 'bad' || t.k === 'link') break
       if (t.k === 'and' && (hasNum(rest.slice(to + 1)) || to === rest.length - 1)) break
       if (isWord(t, 'called')) { from = to + 1; continue }
       if (finished || to === from) continue
-      if (isWord(t, 'for', 'on', 'with')) break
+      if (isWord(t, 'for', 'on', 'with') || (isWord(t, 'the', 'my') && !isWord(rest[to - 1], 'of', 'and', 'in'))) break // "the cinema the ticket was 8000"
       if (isNum(t) && !(to === rest.length - 1 && [t, ...before].some((b) => isNum(b) && (b === t) === numbers.isCount(b)))) break // "at Cafe 11"
+      if (isKnown && to === from + isKnown && t.k === 'word' && !/^\p{Lu}/u.test(t.w)) break
+      if (opens && /^\p{Lu}/u.test(rest[to - 1].w) && t.k === 'word' && !/^\p{Lu}/u.test(t.w) && !isWord(t, 'of', 'and', 'the') && !inSet(t, PLACE_NOUNS)) break
     }
     let after = rest.slice(to)
     if (isWord(after[0], 'with')) { // "at KFC with my friends"
@@ -139,27 +205,45 @@ function takeStore(seg: Tok[], numbers: Numbers): { store: string | null; rest: 
       after = end < 0 ? [] : after.slice(end)
     }
     while (isWord(rest[from], 'a', 'an') && from < to - 1) from++
-    const name = rest.slice(from, to).map((t) => t.w).join(' ')
-    if (name) store = name.split(/\s+/).map(capital).join(' ')
+    store = placeName(rest.slice(from, to)) || store
     rest = [...before, ...after]
     i = keep - 1
+  }
+
+  // "lunch 8000 KFC", "paid KFC 5,000 for chicken": a known place beside something else.
+  for (let i = first; !store && i < rest.length; i++) {
+    const n = knownPlaceAt(rest, i, places)
+    const others = [...rest.slice(first, i), ...rest.slice(i + n)]
+    if (n > 0 && others.some((t) => t.k === 'word' && !FILLERS.has(t.w.toLowerCase()) && !isWord(t, 'on', 'with'))) {
+      store = placeName(rest.slice(i, i + n))
+      rest = [...rest.slice(0, i), ...rest.slice(i + n)]
+    }
   }
   return { store, rest }
 }
 
-type Priced = { read: Read; price: NumTok }
-type Thing = { name: string; quantity: number; unit: Unit; counted: boolean }
-type Part = ({ k: 'item'; led: boolean; forAll: boolean } & Priced) | { k: 'amount'; price: NumTok } | ({ k: 'thing' } & Thing)
-type LoosePiece = Piece extends infer P ? (P extends Piece ? Omit<P, 'sentence'> : never) : never
-
 /** Reads one verb and what follows it. "and" separates items, unless the part before it has no number and a later one does ("fish and chips 7000"). */
-function readSegment(seg: Tok[], store: string | null, placedAfter: boolean, numbers: Numbers): LoosePiece[] {
+function readSegment(seg: Tok[], store: string | null, places: string[][], numbers: Numbers): LoosePiece[] {
   if (seg.length === 0) return []
-  const verb: VerbKind | null = seg[0].k === 'verb' ? seg[0].verb : null
-  const body = verb ? seg.slice(1) : seg
+  const verb = verbOf(seg)
+  const kind: VerbKind | null = verb?.verb ?? null
+  let body = verb ? seg.slice(1) : seg
   const range = (t: Tok[]) => ({ start: t[0].start, end: t[t.length - 1].end })
   if (seg.some((t) => t.k === 'bad')) return [{ ...range(seg), k: 'unread' }]
-  if (verb && store && body.length === 0) return [{ ...range(seg), k: 'place', name: store }]
+  const place: LoosePiece[] = store && (kind === 'go' || kind === 'do' || (verb && body.length === 0)) ? [{ ...range(seg), k: 'place', name: store }] : []
+  if (kind === 'do') return hasNum(body) ? [{ ...range(seg), k: 'unread' }] : place // "I woke up", "I met Ali"
+  if (body.length === 0) return place
+
+  // "filled my car with fuel for 30,000" bought the fuel.
+  const withAt = body.findIndex((t) => isWord(t, 'with'))
+  if (verb && /^(filled|refilled|topped)$/.test(verb.word) && body[withAt + 1]?.k === 'word') body = [...body.slice(0, withAt).filter(isNum), ...body.slice(withAt + 1)]
+  const to = body.findIndex((t) => isWord(t, 'to'))
+  if (verb?.word === 'treated' && to >= 0) body = body.slice(to + 1) // "treated my friends to lunch"
+  if (kind === 'go' && isWord(body[0], 'with')) return place // "went out with my friends"
+  // "I put 50,000 in the bank", "got 20,000 back" are not spending.
+  const moved = (verb?.word === 'put' && [...body, ...(store ?? '').split(' ').map((w) => ({ k: 'word', w }) as Tok)].some((t) => isWord(t, 'bank', 'saving', 'savings', 'account')))
+    || (verb && /^(got|gave|paid)$/.test(verb.word) && hasNum(body) && body.some((t, i) => isWord(t, 'back') || (isWord(t, 'change') && isNum(body[i - 1]) && verb.word === 'got')))
+  if (moved) return [{ ...range(seg), k: 'unread' }]
 
   const parts: Tok[][] = [[]]
   for (const t of body) {
@@ -167,8 +251,7 @@ function readSegment(seg: Tok[], store: string | null, placedAfter: boolean, num
     else if (parts[parts.length - 1].length > 0) parts.push([])
   }
   const lastNumbered = parts.findLastIndex(hasNum)
-  const out: LoosePiece[] = verb === 'go' && store ? [{ ...range(seg), k: 'place', name: store }] : []
-  const lead = out.length
+  const out: LoosePiece[] = [...place]
   let carry: Tok[] = []
   parts.forEach((own, i) => {
     if (own.length === 0) return
@@ -179,35 +262,72 @@ function readSegment(seg: Tok[], store: string | null, placedAfter: boolean, num
       return
     }
     carry = []
-    const part = readPart(toks, numbers, verb)
+    const leads = out.length === place.length
+    const where = range(leads && verb ? [seg[0], ...toks] : toks)
+    const part = readPart(toks, numbers, kind)
     if (part === 'nothing') return
-    const where = range(out.length === lead && verb ? [seg[0], ...toks] : toks)
-    const received = part?.k === 'amount' && verb === 'buy' && /\bg[oe]t$/i.test(seg[0].w) // "I got 50000 from dad"
-    if (!part || received) out.push({ ...where, k: 'unread' })
-    else if (part.k === 'item') out.push({ ...where, ...part })
-    else if (part.k === 'thing') out.push({ ...where, ...part, said: (verb === 'buy' || verb === 'spend') && out.length === lead, aside: verb === 'go' })
-    else out.push({ ...where, ...part, said: verb !== null || store !== null, spent: verb === 'spend' || (verb === null && placedAfter), place: store })
+    // "I got 50000 from dad" is money in.
+    const received = part?.k === 'amount' && !part.each && !!verb && /^(got|get|took|take|had|have)$/.test(verb.word)
+    if (received) out.push({ ...where, k: 'unread' })
+    else if (!part) {
+      const several = readRunOn(toks, numbers, kind)
+      out.push(...(several ?? [{ k: 'unread' as const }]).map((p) => ({ ...where, ...p })))
+    } else if (part.k === 'item') out.push({ ...where, ...part })
+    else if (part.k === 'thing') {
+      const isKnown = knownPlaceAt(toks, 0, places) === toks.length
+      out.push({ ...where, ...part, name: isKnown ? placeName(toks) : part.name, said: leads && (kind === 'buy' || kind === 'spend'), aside: kind === 'go', known: isKnown })
+    } else if (verb && !store && !part.each && Object.hasOwn(VERB_NOUNS, verb.word)) { // "I donated 5,000"
+      const total = numbers.amount(part.price)
+      out.push(total == null ? { ...where, k: 'unread' } : { ...where, k: 'item', read: priced(oneOf(VERB_NOUNS[verb.word]), total), price: part.price, led: false, forAll: false })
+    } else {
+      const placed = store !== null && isNum(seg[0]) // "5000 at KFC"; in "at Mazi bread 500" the name isn't clear
+      out.push({ ...where, ...part, said: verb !== null || store !== null, spent: verb !== null || (!verb && placed), place: store })
+    }
   })
   return out
 }
 
+/** Several items with nothing between them: "bread 500 milk 1000", "5000 on taxi 3000 on coffee". */
+function readRunOn(toks: Tok[], numbers: Numbers, kind: VerbKind | null): ({ k: 'item'; led: boolean; forAll: boolean; start: number; end: number } & Priced)[] | null {
+  const isPrice = (t: Tok) => isNum(t) && !numbers.isCount(t)
+  if (toks.filter(isPrice).length < 2) return null
+  const led = isPrice(toks[0])
+  const groups: Tok[][] = [[]]
+  for (const t of toks) {
+    if (led && isPrice(t) && groups[groups.length - 1].length > 0) groups.push([])
+    groups[groups.length - 1].push(t)
+    if (!led && isPrice(t)) groups.push([])
+  }
+  const read = groups.filter((g) => g.length > 0).map((g) => ({ g, part: readPart(g, numbers, kind) }))
+  const out = read.flatMap(({ g, part }) => (part !== 'nothing' && part?.k === 'item' ? [{ ...part, start: g[0].start, end: g[g.length - 1].end }] : []))
+  return out.length === read.length ? out : null
+}
+
 /** Reads the words between two "and"s: an item with its price, only a price, or only a thing. */
 function readPart(toks: Tok[], numbers: Numbers, verb: VerbKind | null = null): Part | 'nothing' | null {
-  const core: Tok[] = []
-  toks.forEach((t, i) => {
-    const next = toks[i + 1]
-    const beside = core.length === 0 || !next || isNum(core[core.length - 1]) || isNum(next)
-    if (isWord(t, ...FILLERS)) return
-    if (beside && (t.k === 'link' || isWord(t, 'on', 'to', 'in', 'at', 'with', 'worth'))) return
+  // Small words go, and the ones that only tie a name to a number ("5000 on taxi", "lunch was 8000").
+  const bare = withoutVague(toks.filter((t) => !inSet(t, FILLERS)))
+  let core: Tok[] = []
+  bare.forEach((t, i) => {
+    const next = bare[i + 1]
+    const beside = core.length === 0 || !next || isNum(core[core.length - 1]) || isNum(next) || next.k === 'link'
+    if (beside && (t.k === 'link' || isWord(t, 'on', 'to', 'in', 'at', 'with', 'worth', 'by'))) return
     core.push(t.k === 'link' ? { ...t, k: 'word' } : t)
   })
+  const eachAt = core.findIndex((t) => t.k === 'each')
+  if (eachAt >= 0 && isNum(core[eachAt + 1])) core = [...core.slice(0, eachAt), core[eachAt + 1], core[eachAt], ...core.slice(eachAt + 2)] // "each 2,000"
+  core = perUnit(core, numbers)
+  if (isNum(core[0]) && core.length > 2 && core[1].k !== 'unit' && core[core.length - 1].k === 'unit' && core.filter(isNum).length === 1) core.pop() // "3 fried chicken pieces"
+  if (isNum(core[0]) && core.length > 3 && core[1].k === 'word' && core[core.length - 2].k === 'unit' && isNum(core[core.length - 1])) core.splice(core.length - 2, 1)
   const first = core[0], last = core[core.length - 1]
   if (!first) return 'nothing'
-  if (core.length === 1 && isNum(first)) return { k: 'amount', price: first }
+  if (isNum(first) && (core.length === 1 || (core.length === 2 && last.k === 'each'))) return { k: 'amount', price: first, each: core.length === 2 }
 
   // "5000 on three pieces of chicken", and after "spent" or "paid" also without the small word.
   if (isNum(first)) {
-    const cue = isWord(toks[toks.indexOf(first) + 1], 'for', 'on', 'to', 'worth')
+    // "1000 for Pepsi 500 for gum" is two items.
+    if (toks.some((t, i) => t !== first && isNum(t) && !numbers.isCount(t) && isWord(toks[i + 1], 'for', 'on'))) return null
+    const cue = isWord(toks[toks.indexOf(first) + 1], 'for', 'on', 'to', 'of', 'worth') && !numbers.isCount(first)
     const second = core[1]
     if ((cue || (verb === 'spend' && !numbers.isCount(first))) && !(isNum(second) && !numbers.isCount(second))) {
       const thing = readThing(core.slice(1), numbers, true)
@@ -226,9 +346,30 @@ function readPart(toks: Tok[], numbers: Numbers, verb: VerbKind | null = null): 
   return thing && { k: 'thing', ...thing }
 }
 
+/** "A lot of things", "stuff": names nothing. */
+function withoutVague(toks: Tok[]): Tok[] {
+  const named = toks.filter((t) => !isWord(t, 'lot', 'lots', 'few', 'many', 'thing', 'things', 'stuff', 'something', 'for', 'on'))
+  return named.length < toks.length && named.every((t) => t.k !== 'word') ? named : toks
+}
+
+/** "2 kg tomato 1500 a kilo" is a price each; "tomato 1500 a kilo" is one kilo. */
+function perUnit(core: Tok[], numbers: Numbers): Tok[] {
+  const n = core.length
+  const [price, one, unit] = core.slice(n - 3)
+  if (n < 4 || !isNum(price) || numbers.isCount(price) || !isNum(one) || numbers.quantity(one) !== 1 || unit.k !== 'unit') return core
+  const counted = core.slice(0, n - 3).some((t, i) => isNum(t) && core[i + 1]?.k === 'unit')
+  return counted ? [...core.slice(0, n - 3), price, { ...unit, k: 'each' }] : [...core.slice(0, n - 3), one, unit, price]
+}
+
+const oneOf = (name: string): Thing => ({ name, quantity: 1, unit: 'pc', counted: false })
 const priced = (t: Thing, total: number): Read => ({ item: t.name, quantity: t.quantity, unit: t.unit, unit_price: null, line_total: total })
 
-const nameOf = (parts: Tok[]) => (parts.length > 0 && parts.every((p) => p.k === 'word') ? niceName(parts.map((p) => p.w)) : null)
+/** The name in these words, or null. A number counts as part of it inside ("iPhone 15 case") or after a word that takes one ("iPhone 15"). */
+function nameOf(parts: Tok[]): string | null {
+  if (parts[0]?.k !== 'word') return null
+  const fits = parts.every((p, i) => p.k === 'word' || (isNum(p) && !p.cur && /^\d{1,3}$/.test(p.raw) && Number(p.raw) < SMALLEST_IQD_NOTE && (inSet(parts[i - 1], NUMBERED) || (parts[i - 1].k === 'word' && parts[i + 1]?.k === 'word'))))
+  return fits ? niceName(parts.map((p) => p.w)) : null
+}
 
 /** Something without its price: "3 pieces of chicken", "tomato 2 kg", "pack of gum", "taxi". A bare count after the name only when `bareCount`. */
 function readThing(t: Tok[], numbers: Numbers, bareCount: boolean): Thing | null {
@@ -242,16 +383,16 @@ function readThing(t: Tok[], numbers: Numbers, bareCount: boolean): Thing | null
   if (t[n - 1].k === 'unit' && isNum(t[n - 2])) return make(t.slice(0, n - 2), t[n - 2], t[n - 1])
   if (t[0].k === 'unit') return make(t.slice(1), null, t[0])
   if (t[n - 1].k === 'unit') return make(t.slice(0, n - 1), null, t[n - 1])
-  if (bareCount && isNum(t[n - 1])) return make(t.slice(0, n - 1), t[n - 1], null)
+  if (bareCount && isNum(t[n - 1]) && !inSet(t[n - 2], NUMBERED)) return make(t.slice(0, n - 1), t[n - 1], null)
   return make(t, null, null)
 }
 
 /** The written forms, from "taxi 5000" to "2 kg tomato 3000". */
-function readItem(t: Tok[], { amount, quantity }: Numbers): Priced | null {
+function readItem(t: Tok[], { amount, quantity, isCount }: Numbers): Priced | null {
   const n = t.length
   const base = { quantity: 1, unit: 'pc' as const, unit_price: null, line_total: null }
 
-  // <name> <qty> x <price>, <name> <qty> <price> each and <qty> <unit>? <name> <price> each
+  // <name> <qty> x <price>, <name> <qty> <unit>? <price> each and <qty> <unit>? <name> <price> each
   const unitPriced = (nameToks: Tok[], q: Tok, p: Tok, unit: Unit = 'pc'): Priced | null => {
     if (!isNum(q) || !isNum(p)) return null
     const name = nameOf(nameToks), qty = quantity(q), price = amount(p)
@@ -260,12 +401,14 @@ function readItem(t: Tok[], { amount, quantity }: Numbers): Priced | null {
   if (n >= 4 && t[n - 2].k === 'x' && isNum(t[n - 3]) && isNum(t[n - 1])) return unitPriced(t.slice(0, n - 3), t[n - 3], t[n - 1])
   if (n >= 4 && t[n - 1].k === 'each' && isNum(t[n - 2])) {
     if (isNum(t[n - 3])) return unitPriced(t.slice(0, n - 3), t[n - 3], t[n - 2])
+    const before = t[n - 3]
+    if (before.k === 'unit' && isNum(t[n - 4])) return unitPriced(t.slice(0, n - 4), t[n - 4], t[n - 2], before.unit)
     const unit = t[1].k === 'unit' ? t[1].unit : null
     return unitPriced(t.slice(unit ? 2 : 1, n - 2), t[0], t[n - 2], unit ?? 'pc')
   }
 
   const total = (nameToks: Tok[], q: Tok | null, unit: Unit, p: Tok): Priced | null => {
-    if (!isNum(p) || (q && !isNum(q))) return null
+    if (!isNum(p) || (q && !isNum(q)) || (p.raw === '' && isCount(p))) return null // a spoken "one" is no price
     const name = nameOf(nameToks), qty = q ? quantity(q) : 1, sum = amount(p)
     return name && qty != null && sum != null ? { read: { ...base, item: name, quantity: qty, unit, line_total: sum }, price: p } : null
   }
@@ -287,7 +430,7 @@ type AmountPiece = Extract<Piece, { k: 'amount' }>
 type ThingPiece = Extract<Piece, { k: 'thing' }>
 
 const joinedName = (names: string[]) => names.join(' And ')
-const across = (ps: Piece[]) => ({ start: Math.min(...ps.map((p) => p.start)), end: Math.max(...ps.map((p) => p.end)), sentence: ps[0].sentence })
+const across = (ps: Piece[]) => ({ start: Math.min(...ps.map((p) => p.start)), end: Math.max(...ps.map((p) => p.end)), sentence: ps[0].sentence, line: ps[0].line })
 
 /** Puts a sentence's pieces together: "I spent 5000" + "bought three pieces of chicken" is one item. What is left over is a problem. */
 function combine(pieces: Piece[], numbers: Numbers): Piece[] {
@@ -336,21 +479,29 @@ function oneAmountForAList(pieces: Piece[]): Piece[] {
   return out
 }
 
-/** Gives each amount in a run the things named beside it. Without a verb ("tomato", "3000" on two lines) nothing is joined. */
+/**
+ * Gives each amount in a run the things named beside it. With no verb at all, only on one line, and only when it is
+ * clear which is which ("taxi, 5000"; not "tomato", "3000" on two lines).
+ */
 function pairUp(run: Piece[], numbers: Numbers): Piece[] {
-  if (!run.some((p) => (p.k === 'amount' || p.k === 'thing') && p.said)) return run
-  const isThing = (p: Piece): p is ThingPiece => p.k === 'thing' && !p.aside
   const amounts = run.filter((p): p is AmountPiece => p.k === 'amount')
+  const isThing = (p: Piece): p is ThingPiece => p.k === 'thing' && !p.aside
   const things = run.filter(isThing)
+  if (amounts.length === 0) return run
+  if (!amounts.some((a) => a.said) && !things.some((t) => t.said)) {
+    const spelled = run.filter((p) => p.k !== 'place').map((p) => (p.k === 'amount' ? 'A' : 'T')).join('')
+    const clear = /^(T+A|AT+|(TA)+|(AT)+)$/.test(spelled) && run.every((p) => p.line === run[0].line) && !amounts.some((a) => numbers.isCount(a.price))
+    if (!clear && !(spelled === 'A' && run.length > 1)) return run
+  }
   const join = (a: AmountPiece, ts: ThingPiece[]): Piece[] => {
     const total = numbers.amount(a.price)
     if (ts.length === 0) return [a]
-    if (total == null) return [{ ...across([a, ...ts]), k: 'unread' }]
-    const thing: Thing = ts.length === 1 ? ts[0] : { name: joinedName(ts.map((t) => t.name)), quantity: 1, unit: 'pc', counted: false }
-    return [{ ...across([a, ...ts]), k: 'item', read: priced(thing, total), price: a.price, led: false, forAll: false }]
+    if (total == null || (a.each && ts.length > 1)) return [{ ...across([a, ...ts]), k: 'unread' }]
+    const thing = ts.length === 1 ? ts[0] : oneOf(joinedName(ts.map((t) => t.name)))
+    const read = a.each ? { ...priced(thing, total), unit_price: total, line_total: null } : priced(thing, total)
+    return [{ ...across([a, ...ts]), k: 'item', read, price: a.price, led: false, forAll: false }]
   }
   const places = run.filter((p) => p.k === 'place')
-  if (amounts.length === 0) return run
   if (amounts.length === 1) {
     const asides = run.filter((p): p is ThingPiece => p.k === 'thing' && p.aside)
     return [...places, ...join(amounts[0], things.length > 0 ? things : asides)]
@@ -377,20 +528,20 @@ function pairUp(run: Piece[], numbers: Numbers): Piece[] {
 /** An amount with nothing named beside it: the total of the other lines, or money spent at a place ("5000 at KFC"). */
 function loneAmount(p: AmountPiece, index: number, all: Piece[], numbers: Numbers): Piece[] {
   const total = numbers.amount(p.price)
-  if (!p.said || total == null) return [p]
+  if (total == null || p.each) return [p]
   let place = p.place
   for (let i = index - 1; !place && i >= 0; i--) {
     const q = all[i]
     if (q.k === 'place') place = q.name
     else if (q.k !== 'thing') break
   }
+  if (!p.said && !place) return [p]
   const items = all.filter((q): q is ItemPiece => q.k === 'item')
   const after = items.filter((q) => q.start > p.start && q.sentence === p.sentence)
   const lines = place ? after : items
   const sum = lines.reduce((s, q) => s + (q.read.line_total ?? (q.read.quantity ?? 1) * (q.read.unit_price ?? 0)), 0)
   if (lines.length > 1 && round2(sum) === total) return []
   // "10000 at Mazi, bread 500": is the bread part of it? Better to ask than to count it twice.
-  if (!place || !p.spent || after.some((q) => !q.led)) return [p]
-  const name = place.replace(/^the /i, '')
-  return [{ ...p, k: 'item', read: priced({ name, quantity: 1, unit: 'pc', counted: false }, total), led: false, forAll: false }]
+  if (!place || (p.said && !p.spent) || numbers.isCount(p.price) || after.some((q) => !q.led)) return [p]
+  return [{ ...p, k: 'item', read: priced(oneOf(place.replace(/^the /i, '')), total), led: false, forAll: false }]
 }

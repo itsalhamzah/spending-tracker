@@ -47,6 +47,7 @@ test.each([
   ['Bought groceries for 45,000 at Carrefour using my card', ['1 pc Grocery 45000']],
   ['I took a taxi from home to work for 5000', ['1 pc Taxi From Home To Work 5000']],
   ['I spent 15,000 on shawarma for me and my friends', ['1 pc Shawarma 15000']],
+  ['at Mazi bread 500', ['1 pc Bread 500']],
   // quantities
   ['I got 3 coffees for 6000', ['3 pc Coffee 6000']],
   ['I got 3 coffees and paid 6000', ['3 pc Coffee 6000']],
@@ -144,7 +145,6 @@ test.each([
   ['I bought 3 coffees', ['I bought 3 coffees']],                       // 3 is not a price
   ['3 coffees', ['3 coffees']],
   ['I spent 5000 5000 on taxi', ['I spent 5000 5000 on taxi']],
-  ['at Mazi bread 500', ['at Mazi bread 500']],                         // is it "Mazi Bread"?
   ['taxi 5000 and I spent 3000', ['I spent 3000']],
   ['I spent 10000 at Mazi, bread 500 and cheese 3000', ['I spent 10000 at Mazi']], // the lines don't add up to it
   ['bread 500, cheese 3000, total 9000', ['total 9000']],

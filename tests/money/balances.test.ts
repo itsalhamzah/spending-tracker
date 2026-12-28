@@ -160,12 +160,12 @@ describe('debts', () => {
     const at = new Date(Date.UTC(2026, 10, 1, 0, 0, ++made)).toISOString()
     return {
       id: `d${made}`, date: '2026-11-20', person: 'Ali', type, amount, currency: 'IQD', fx_rate: 1, amount_iqd: amount, due: null,
-      from_everyday: true, note: '', created_at: at, updated_at: at, sync_status: 'pending', deleted: false, ...over,
+      paid_from: 'everyday', let_go: false, note: '', created_at: at, updated_at: at, sync_status: 'pending', deleted: false, ...over,
     }
   }
   const usd = (type: DebtType, amount: number, over: Partial<Debt> = {}) =>
     debt(type, amount, { currency: 'USD', fx_rate: 1300, amount_iqd: amount * 1300, ...over })
-  const old = { from_everyday: false }
+  const old = { paid_from: '' }
   const balances = (debts: Debt[], usdToIqd: number | null = 1310) => {
     const { everyday, setAside, safeToSpend, total, owedToYou, youOwe } = computeBalances({
       receipts: [], income: [income(100000)], moves: [move('to_savings', 'S', 10000)], savings: [place('S', 'IQD')], recurring: [], debts, today, usdToIqd,
@@ -201,7 +201,7 @@ describe('debts', () => {
     expect(balances([debt('lent', 20000, old)])).toEqual({ ...none, owedToYou: 20000 })
     expect(balances([debt('borrowed', 20000, old)])).toEqual({ ...none, youOwe: 20000 })
     // Let go: what was lent is gone, and nothing comes back.
-    expect(balances([debt('lent', 20000), debt('got_back', 20000, old)])).toEqual({ ...none, everyday: 70000, safeToSpend: 70000, total: 80000 })
+    expect(balances([debt('lent', 20000), debt('got_back', 20000, { ...old, let_go: true })])).toEqual({ ...none, everyday: 70000, safeToSpend: 70000, total: 80000 })
   })
 
   test('an old debt is set aside only when it is due within 30 days or late', () => {
@@ -219,7 +219,33 @@ describe('debts', () => {
 
   test('dollars leave everyday money at the rate of the day and are set aside at the current one', () => {
     expect(balances([usd('borrowed', 10)])).toEqual({ ...none, everyday: 103000, setAside: 13100, safeToSpend: 89900, total: 113000, youOwe: 13100 })
-    expect(balances([usd('borrowed', 10)], null)).toMatchObject({ everyday: 103000, setAside: 0, youOwe: 0 })
+    // No current rate: the row's own, so borrowing still doesn't raise Safe to spend.
+    expect(balances([usd('borrowed', 10)], null)).toEqual({ ...none, everyday: 103000, setAside: 13000, total: 113000, youOwe: 13000 })
+  })
+
+  test('paying back new everyday money does not lower Safe to spend because of an older debt', () => {
+    const family = debt('borrowed', 1000000, old)
+    const before = balances([family])
+    const borrowed = debt('borrowed', 50000)
+    expect(balances([family, borrowed]).safeToSpend).toBe(before.safeToSpend)
+    expect(balances([family, borrowed, debt('paid_back', 50000)])).toEqual(before)
+  })
+
+  test('a debt paid from or into a savings place changes that place, not everyday money', () => {
+    const rows = [debt('lent', 20000, { paid_from: 'S' }), debt('borrowed', 5000, { person: 'Sara', paid_from: 'S' })]
+    expect(balances(rows)).toEqual({ ...none, total: 85000, owedToYou: 20000, youOwe: 5000 }) // undated and not in everyday: nothing to hold back
+    expect(balances([debt('borrowed', 5000, { paid_from: 'S', due: '2026-12-05' })])).toEqual({ ...none, setAside: 5000, safeToSpend: 85000, total: 105000, youOwe: 5000 })
+    expect(balances([debt('lent', 20000, { paid_from: 'S' }), debt('got_back', 20000, { paid_from: 'S' })])).toEqual(none)
+  })
+
+  test('a savings place takes debts in the other currency the way it takes receipts', () => {
+    const places = (debts: Debt[], usdToIqd: number | null) => computeBalances({
+      receipts: [], income: [], recurring: [], savings: [place('D', 'IQD'), place('U', 'USD')], today, usdToIqd, debts,
+      moves: [move('update', 'D', 100000), move('update', 'U', 100, { currency: 'USD', fx_rate: 1310, amount_iqd: 131000 })],
+    }).savings.map((s) => s.balance)
+    expect(places([debt('lent', 13100, { paid_from: 'U' }), usd('lent', 10, { paid_from: 'D' })], 1310)).toEqual([87000, 90])
+    expect(places([debt('got_back', 13100, { paid_from: 'U' }), usd('got_back', 10, { paid_from: 'D' })], 1310)).toEqual([113000, 110])
+    expect(places([debt('lent', 13100, { paid_from: 'U' })], null)).toEqual([100000, 100])
   })
 
   test('deleted debts are ignored', () => {

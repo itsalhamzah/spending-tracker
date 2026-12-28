@@ -13,8 +13,8 @@ const HEADERS = {
     'created_at', 'updated_at'],
   Recurring: ['id', 'name', 'category', 'amount', 'varies', 'currency', 'every_months', 'due_day', 'next_due',
     'pay_from', 'active', 'created_at', 'updated_at'],
-  Debts: ['id', 'date', 'person', 'type', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'due', 'from_everyday',
-    'note', 'created_at', 'updated_at'],
+  Debts: ['id', 'date', 'person', 'type', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'due', 'paid_from',
+    'let_go', 'note', 'created_at', 'updated_at'],
 }
 
 // Tabs the generic saveRecords / deleteRecords actions may touch (all keyed by id).
@@ -42,11 +42,11 @@ const FIELD_TYPES = {
   varies: 'boolean', active: 'boolean', archived: 'optionalBoolean',
   every_months: 'everyMonths', due_day: 'dueDay', type: MOVE_TYPE_LIST, name: 'requiredText',
   next_due: 'date', amount: 'number', goal: 'nullableNumber',
-  person: 'requiredText', due: 'nullableDate', from_everyday: 'boolean',
+  person: 'requiredText', due: 'nullableDate', let_go: 'optionalBoolean',
 }
 
-// Columns that mean something else on one tab.
-const TAB_FIELD_TYPES = { Debts: { type: DEBT_TYPE_LIST } }
+// Columns read differently on one tab. A debt's empty paid_from means no money moved, not everyday as on a receipt.
+const TAB_FIELD_TYPES = { Debts: { type: DEBT_TYPE_LIST, paid_from: 'text' } }
 
 const INVALID = { invalid: true }
 

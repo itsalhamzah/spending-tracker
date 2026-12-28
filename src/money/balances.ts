@@ -41,12 +41,12 @@ export function setAsideFor(r: Recurring, today: string, usdToIqd: number | null
 }
 
 /**
- * How much of what he owes to hold back today: money borrowed into everyday money, so that borrowing never raises
- * Safe to spend, and any debt due within 30 days or late.
+ * How much of an open debt of his to hold back today: all that is left of it when the money came into everyday money,
+ * so that borrowing doesn't raise Safe to spend, or when it is due within 30 days or late.
  */
-function setAsideForDebt({ debt, remaining }: OpenDebt, today: string, usdToIqd: number | null): number {
-  if (!debt.from_everyday && (debt.due === null || daysUntil(debt.due, today) > 30)) return 0
-  return toIqd(remaining, debt.currency, usdToIqd ?? 0)
+function setAsideForDebt({ debt, remaining_iqd }: OpenDebt, today: string): number {
+  const dueSoon = debt.due !== null && daysUntil(debt.due, today) <= 30
+  return debt.paid_from === 'everyday' || dueSoon ? remaining_iqd : 0
 }
 
 export function computeBalances(input: {
@@ -76,10 +76,12 @@ export function computeBalances(input: {
     if (r.paid_from === 'everyday') everyday -= toIqd(r.items_total, r.currency, r.fx_rate)
   }
   // Money he hands over leaves everyday money, and money he is given enters it.
-  for (const d of debts) if (d.from_everyday) everyday -= DEBT_SIGN[d.type] * d.amount_iqd
+  for (const d of debts) if (d.paid_from === 'everyday') everyday -= DEBT_SIGN[d.type] * d.amount_iqd
 
   const savings: SavingsBalance[] = places.map((place) => {
     let balance = 0
+    // Dinars as this place counts them: a dollar place at the current rate, and not at all without one.
+    const inPlace = (iqd: number) => (place.currency === 'IQD' ? iqd : usdToIqd ? iqd / usdToIqd : 0)
     for (const m of moves) {
       if (m.savings_id !== place.id) continue
       if (m.type === 'update' || m.type === 'to_savings') balance += m.amount
@@ -87,9 +89,9 @@ export function computeBalances(input: {
     }
     for (const r of receipts) {
       if (r.paid_from !== place.id) continue
-      const iqd = toIqd(r.items_total, r.currency, r.fx_rate)
-      balance -= place.currency === 'IQD' ? iqd : usdToIqd ? iqd / usdToIqd : 0
+      balance -= inPlace(toIqd(r.items_total, r.currency, r.fx_rate))
     }
+    for (const d of debts) if (d.paid_from === place.id) balance -= DEBT_SIGN[d.type] * inPlace(d.amount_iqd)
     balance = roundMoney(balance, place.currency) // whole dinars or cents, so the IQD figure matches what is shown
     const balance_iqd = place.currency === 'IQD' ? balance : usdToIqd ? Math.round(balance * usdToIqd) : 0
     return { place, balance, balance_iqd }
@@ -98,7 +100,7 @@ export function computeBalances(input: {
   const { people, owedToYou, youOwe } = personBalances(debts, today, usdToIqd)
   const owed = people.filter((p) => p.balance < 0).flatMap((p) => p.open)
   const setAside = input.recurring.reduce((s, r) => s + setAsideFor(r, today, usdToIqd), 0)
-    + owed.reduce((s, o) => s + setAsideForDebt(o, today, usdToIqd), 0)
+    + owed.reduce((s, o) => s + setAsideForDebt(o, today), 0)
   const savingsTotal = savings.reduce((s, x) => s + x.balance_iqd, 0)
   return {
     everyday, setAside, safeToSpend: everyday - setAside, savings, savingsTotal, total: everyday + savingsTotal, owedToYou, youOwe,

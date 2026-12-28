@@ -275,6 +275,7 @@ async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[
   const serverIds = new Set(server.map((r) => r.id))
   await t.bulkDelete(local.filter((r) => r.sync_status === 'synced' && !serverIds.has(r.id)).map((r) => r.id))
   // Money in, moves and debts: amount_iqd is recalculated from the amount the Sheet holds (the owner may have edited it).
+  // A dollar debt paid in dinars keeps the dinars that moved, because recordDebt saves the exact rate they imply.
   const fresh = (r: SheetRecord<RecordTable>) => {
     if (table !== 'income' && table !== 'moves' && table !== 'debts') return r
     const m = r as unknown as SheetRecord<'income'>

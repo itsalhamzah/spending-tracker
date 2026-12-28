@@ -52,7 +52,7 @@ test('listRecords sorts each table', async () => {
 
 test('debts are listed newest first, by date and then by when they were typed', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  const debt = { type: 'lent', amount: 1000, currency: 'IQD', fx_rate: 1, amount_iqd: 1000, due: null, from_everyday: true, note: '' } as const
+  const debt = { type: 'lent', amount: 1000, currency: 'IQD', fx_rate: 1, amount_iqd: 1000, due: null, paid_from: 'everyday', let_go: false, note: '' } as const
   for (const [person, date] of [['A', '2026-12-05'], ['B', '2026-12-01'], ['C', '2026-12-05']]) {
     vi.setSystemTime(Date.now() + 1000)
     await saveRecord('debts', { ...debt, person, date })

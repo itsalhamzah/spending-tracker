@@ -165,7 +165,8 @@ export interface Debt extends Synced {
   fx_rate: number
   amount_iqd: number
   due: string | null // only for lent and borrowed
-  from_everyday: boolean // the money left or entered his everyday money
+  paid_from: string // where the money came from or went to: 'everyday', a savings id, or '' when no money he holds changed
+  let_go: boolean // dropped instead of paid: only for got_back and paid_back, with paid_from ''
   note: string
   created_at: string
   updated_at: string

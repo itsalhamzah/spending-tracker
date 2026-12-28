@@ -28,9 +28,9 @@ export function AmountInput({ label, value, currency, onChange, autoFocus }: {
   return (
     <div>
       <label htmlFor={id} className="mb-1 block text-xs font-medium text-muted">{label}</label>
-      <div className="flex items-center gap-2 rounded-xl border border-line bg-bg pl-3 pr-2 focus-within:border-accent">
+      <div className="flex items-center gap-2 rounded-xl border border-field bg-bg pl-3 pr-2 focus-within:border-accent">
         {currency === 'USD' && <span aria-hidden="true" className="text-2xl text-muted">$</span>}
-        <input id={id} ref={input} className="w-full min-w-0 bg-transparent py-2.5 text-[28px] font-semibold leading-tight tabular-nums text-text outline-none placeholder:text-muted/50"
+        <input id={id} ref={input} className="w-full min-w-0 bg-transparent py-2.5 text-[28px] font-semibold leading-tight tabular-nums text-text outline-none focus-visible:outline-none placeholder:text-muted/50"
           inputMode={currency === 'IQD' ? 'numeric' : 'decimal'} autoComplete="off" placeholder="0" autoFocus={autoFocus} value={value} onChange={type} />
         {currency === 'IQD' && (
           <>

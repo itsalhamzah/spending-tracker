@@ -9,6 +9,10 @@
   --color-text: #f4f4f5;
   --color-muted: #8b8b93;
   --color-accent: #f59e0b;
+  --color-field: #45454c; /* edges of things to type in */
+  --color-good: #6ee7b7;
+  --color-warn: #fdba74;
+  --color-bad: #f87171;
 }
 
 :root {

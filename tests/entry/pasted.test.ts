@@ -120,7 +120,11 @@ test('long gaps in a pasted text are read at once', () => {
   // With several patterns for the same spaces, this took half a minute.
   const gap = ' '.repeat(5000)
   const started = performance.now()
-  for (const text of [`milk 3000\ntotal${gap}x`, `milk 3000\ncash (${gap}5${gap}x`, `your card${gap}available balance${gap}x`, `${gap}bought at${gap}x`]) summaryLines(text) && isBankMessage(text) && cardPurchase(text, '2026-12-29')
+  for (const text of [`milk 3000\ntotal${gap}x`, `milk 3000\ncash (${gap}5${gap}x`, `your card${gap}available balance${gap}x`, `${gap}bought at${gap}x`]) {
+    summaryLines(text)
+    isBankMessage(text)
+    cardPurchase(text, '2026-12-29')
+  }
   expect(performance.now() - started).toBeLessThan(2000)
   expect(summaryLines(`milk 3000\ntotal${' '.repeat(40)}IQD   3,000`)).toMatchObject([{ kind: 'total', num: '3,000', cur: 'IQD' }])
 })

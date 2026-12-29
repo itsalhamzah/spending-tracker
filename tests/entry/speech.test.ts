@@ -238,7 +238,7 @@ describe('fractions and points', () => {
     ['lunch 2½ thousand', 'Lunch 2500'],
     ['lunch 2 and 1/2 thousand', 'Lunch 2500'],
     ['lunch 2 and a half thousand', 'Lunch 2500'],
-    ['lunch 2 1/2', 'no'],
+    ['lunch 2 1/2', 'Lunch 2500'], // like "lunch 2.5"
     ['rent 1/2 a million', 'Rent 500000'],
     ['1/2 a kilo of cheese 4000', '0.5kg Cheese 4000'],
     ['1/2 of a kilo of cheese 4000', '0.5kg Cheese 4000'],
@@ -347,5 +347,15 @@ describe('commas at pauses', () => {
     ['bread, 500, milk, 1000, eggs', 'no'],
     ['5000 taxi, 3000', 'no'],
     ['lunch, 5000, taxi', 'no'],
+  ])
+})
+
+describe('a pause between how much and what', () => {
+  each([
+    ['2 kg, tomatoes 3000', '2kg Tomato 3000'],
+    ['2 kg, tomatoes, 3000', '2kg Tomato 3000'],
+    ['bread 500, 2 kg, tomatoes 3000', 'Bread 500 + 2kg Tomato 3000'],
+    ['apples 2 kg, tomatoes 3000', 'no'],
+    ['apples, 2 kg, tomatoes 3000', 'no'],
   ])
 })

@@ -357,6 +357,8 @@ export function withoutPauses(text: string): string {
     let first = i + 1
     while (says(ws[first], 'and') || NOISE.has(ws[first]?.lw)) first++
     if (isStop(ws[first]) || NOT_SPENDING.has(ws[first].lw) || firstPhrase(ws, first, NEVER_OPENING)) return false
+    const count = numberEndingAt(ws, isUnit(ws[i - 1]) ? i - 1 : i)
+    if (count !== null && !priceEnds && isStop(ws[count - 1]) && isNameWord(ws[first])) return true // "2 kg, tomatoes 3000", but not "apples 2 kg, tomatoes 3000"
     return priceEnds ? !numberAt(ws, i + 1) : priceAt(ws, i + 1) !== null && numberEndingAt(ws, i) === null
   })
   return pauses.reduceRight((left, comma) => left.slice(0, comma.start) + left.slice(comma.end), text)

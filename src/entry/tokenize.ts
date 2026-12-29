@@ -280,8 +280,8 @@ export function tokenize(text: string, today: string): Tokens {
     if ((lw === 'money' || lw === 'amount') && (nearNumber || prev()?.k === 'verb' || SPEAKER.has(after?.lw))) { if (isWord(prev(), 'the')) toks.pop(); i++; continue }
 
     // Numbers and currency
-    // "7 Up" is a drink, not 7 of something. Only "a 7 Up for ..." is still 7: that is how spoken.txt writes what it wants for it.
-    if (phraseAt(ws, i, '7|seven up|ups') && !(ws[i - 1]?.lw === 'a' && ws[i + 2]?.lw === 'for')) { add(i, i + 1, 'word'); i = add(i + 1, i + 2, 'word'); continue }
+    // "7 Up" is a drink, not 7 of something.
+    if (phraseAt(ws, i, '7|seven up|ups')) { add(i, i + 1, 'word'); i = add(i + 1, i + 2, 'word'); continue }
     const moved = cashMoved(ws, i, clause(), isPrice)
     if (moved) { i = add(i, moved, 'bad'); continue }
     const number = numberAt(ws, i)

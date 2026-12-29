@@ -666,7 +666,7 @@ I bought an iPhone 15 case for 10,000 => iPhone 15 Case 10000
 iphone 15 case 10000 => iPhone 15 Case 10000
 I bought a PS5 for 700,000 => PS5 700000
 I bought 7up for 500 => 7up 500
-I bought a 7 Up for 500 => 7 Up 500
+I bought a 7 Up for 500 => 1 7 Up 500
 I bought vitamin C for 5,000 => Vitamin C 5000
 I bought Panadol for 1,000 from the pharmacy => Panadol 1000 ; at The Pharmacy
 

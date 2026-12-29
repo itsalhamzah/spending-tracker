@@ -18,7 +18,7 @@ import { Screen } from './components/Screen'
 import { cardClass, secondaryButton } from './components/ui'
 
 /** A place to go. Its second line says what needs attention first, in `alert`, and then what is there. */
-function Row({ to, icon, color, title, alert, sub }: { to: string; icon: ReactNode; color?: string; title: string; alert?: string | false; sub?: ReactNode }) {
+function Row({ to, icon, color, title, alert, sub }: { to: string; icon: ReactNode; color?: string; title: string; alert?: string | false; sub?: string }) {
   return (
     <li>
       <Link to={to} className={rowClass}>
@@ -54,12 +54,9 @@ export function MoneyScreen() {
 
   const { everyday, savings, savingsTotal, total } = balances
   const nothing = everyday === 0 && savings.length === 0
-  const { owedToYou, youOwe, people } = debts
-  const late = people.filter((p) => p.dueInDays !== null && p.dueInDays < 0).length
-  const owed = [
-    owedToYou > 0 && <>Owed to you <Amount value={owedToYou} /></>,
-    youOwe > 0 && <>You owe <Amount value={youOwe} /></>,
-  ].filter(Boolean)
+  const open = debts.people.filter((p) => p.balance !== 0)
+  const peopleOf = (rows: typeof open) => new Set(rows.map((p) => p.key)).size // someone can owe in both currencies
+  const late = peopleOf(open.filter((p) => p.dueInDays !== null && p.dueInDays < 0))
   return (
     <Screen title="Money">
       {nothing ? (
@@ -81,9 +78,9 @@ export function MoneyScreen() {
         <Row to="/savings" icon={<PiggyBank size={18} />} color="var(--color-good)" title="Savings"
           sub={savings.length ? savings.map((s) => s.place.name).join(', ') : 'Put money aside for something'} />
         <Row to="/debts" icon={<HandCoins size={18} />} color="#e24d8b" title="Debts"
-          alert={late > 0 && `${late} late`} sub={owed.length ? <Parts parts={owed} /> : people.length ? 'Everyone is settled' : 'Money you lent or borrowed'} />
+          alert={late > 0 && `${late} late`} sub={open.length ? count(peopleOf(open), 'person', 'people') : debts.people.length ? 'Everyone is settled' : 'Money you lent or borrowed'} />
         <Row to="/payments" icon={<CalendarClock size={18} />} color="#9887ef" title="Payments"
-          alert={plans.overdue > 0 && `${plans.overdue} overdue`} sub={plans.payments ? count(plans.payments, 'payment', 'payments') : 'Bills, rent and subscriptions'} />
+          alert={plans.overdue > 0 && `${plans.overdue} late`} sub={plans.payments ? count(plans.payments, 'payment', 'payments') : 'Bills, rent and subscriptions'} />
         <Row to="/budgets" icon={<Gauge size={18} />} color="#338ced" title="Budgets"
           alert={plans.over > 0 && `${plans.over} over`} sub={plans.budgets ? count(plans.budgets, 'limit', 'limits') : 'Set a limit for a month'} />
         <Row to="/settings" icon={<Settings size={18} />} title="Settings"

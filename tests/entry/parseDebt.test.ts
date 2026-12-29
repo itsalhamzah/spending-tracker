@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { parseDebtText } from '../../src/entry/parseDebt'
+import { asLoan, parseDebtText } from '../../src/entry/parseDebt'
 
 const TODAY = '2026-12-28' // a Monday
 const read = (text: string) => {
@@ -17,8 +17,8 @@ describe('debts said in the entry box', () => {
     ['lent Ali 20,000', 'lent Ali 20000'],
     ['I lent 20,000 to Ali', 'lent Ali 20000'],
     ['I lent my friend Ali 20,000', 'lent Ali 20000'],
-    ['I lent my friend 20,000', 'lent My Friend 20000'],
-    ['I lent my brother twenty thousand dinars', 'lent My Brother 20000'],
+    ['I lent my friend 20,000', 'lent My friend 20000'],
+    ['I lent my brother twenty thousand dinars', 'lent My brother 20000'],
     ['So I lent, um, Ali like 20,000 yesterday', 'lent Ali 20000 on 12-27'],
     ['Yesterday I lent Ali 20,000', 'lent Ali 20000 on 12-27'],
     ['I lent Ali $50', 'lent Ali $50'],
@@ -44,9 +44,9 @@ describe('debts said in the entry box', () => {
     // he borrows
     ['I borrowed 50,000 from Ali', 'borrowed Ali 50000'],
     ['I borrowed from Ali 50,000', 'borrowed Ali 50000'],
-    ['borrowed 50,000 from my dad', 'borrowed My Dad 50000'],
+    ['borrowed 50,000 from my dad', 'borrowed My dad 50000'],
     ['Ali lent me 5,000 dinars', 'borrowed Ali 5000'],
-    ['My friend lent me like 5,000 dinars', 'borrowed My Friend 5000'],
+    ['My friend lent me like 5,000 dinars', 'borrowed My friend 5000'],
     ['Ali lent me 5,000 for the taxi', 'borrowed Ali 5000 (The taxi)'],
     ['Ali loaned me 5,000 last night', 'borrowed Ali 5000 on 12-27'],
     ['I took a loan of 50,000 from Ali', 'borrowed Ali 50000'],
@@ -60,7 +60,7 @@ describe('debts said in the entry box', () => {
     ['I owe Ali 20,000', 'borrowed Ali 20000 no cash'],
     ['I still owe Ali 20,000', 'borrowed Ali 20000 no cash'],
     ['I owe 20,000 to Ali', 'borrowed Ali 20000 no cash'],
-    ['I owe my dad $200', 'borrowed My Dad $200 no cash'],
+    ['I owe my dad $200', 'borrowed My dad $200 no cash'],
     // paid back to him
     ['Ali paid me back 20,000', 'got_back Ali 20000'],
     ['Ali paid me back the 20,000', 'got_back Ali 20000'],
@@ -108,4 +108,15 @@ describe('left alone: not a debt, or not clear enough', () => {
 test('a price too small to be real is still read, so the screen can offer thousands', () => {
   expect(read('I lent Ali 50')).toBe('lent Ali 50')
   expect(read('I lent Ali 50 alf')).toBe('lent Ali 50000')
+})
+
+describe('money given, which may be a loan', () => {
+  test.each([
+    ['I gave Ali 20,000', 'I lent Ali 20,000'],
+    ['Yesterday I gave my brother $50', 'Yesterday I lent my brother $50'],
+    ['Ali gave me 20,000', 'Ali lent me 20,000'],
+  ])('%s', (text, loan) => { expect(asLoan(text, { today: TODAY })).toBe(loan) })
+  test.each(['I lent Ali 20,000', 'Ali gave me back 50,000', 'I gave the taxi driver 5,000', 'taxi 5,000', 'I gave Ali a book', ''])('not %s', (text) => {
+    expect(asLoan(text, { today: TODAY })).toBeNull()
+  })
 })

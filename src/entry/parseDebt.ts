@@ -63,7 +63,7 @@ function personFrom(said: string): string | null {
   const own = /^(my|our)$/i.test(words[0]) ? words.slice(1) : words
   if (own.length === 0 || own.some((w) => NOT_A_NAME.has(w.toLowerCase()))) return null
   if (guessCategory(name, new Map()) !== 'Other') return null // "I paid back rent 300,000"
-  return words.map(capital).join(' ')
+  return own === words ? words.map(capital).join(' ') : capital(words.join(' ')) // "My brother", "Ali Hassan"
 }
 
 const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
@@ -175,4 +175,13 @@ export function parseDebtText(text: string, { today }: { today: string }): DebtD
     }
     return null
   }
+}
+
+/**
+ * "I gave Ali 20,000" may be a present, a payment or a loan, so it isn't read as a debt. This is the same sentence as a
+ * loan, to offer him: "I lent Ali 20,000". Null when it says nothing of the kind.
+ */
+export function asLoan(text: string, { today }: { today: string }): string | null {
+  const loan = text.replace(/\bgave\b/i, 'lent')
+  return loan !== text && !parseDebtText(text, { today }) && parseDebtText(loan, { today }) ? loan : null
 }

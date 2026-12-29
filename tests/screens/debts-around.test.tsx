@@ -69,6 +69,18 @@ describe('the entry box', () => {
     expect(screen.queryByRole('group', { name: 'Debt' })).toBeNull()
   })
 
+  test('money given may be a loan: one tap makes it a debt', async () => {
+    renderAt('/')
+    await userEvent.type(await box(), 'I gave Ali 20,000')
+    await userEvent.click(await screen.findByRole('button', { name: 'Did you lend it? Make it a debt' }))
+    expect(await box()).toHaveValue('I lent Ali 20,000')
+    expect(await screen.findByRole('group', { name: 'Debt' })).toHaveTextContent('You lent Ali 20,000 IQD.')
+    await userEvent.clear(await box())
+    await userEvent.type(await box(), 'Ali gave me 20,000')
+    await userEvent.click(await screen.findByRole('button', { name: 'Did you borrow it? Make it a debt' }))
+    expect(await screen.findByRole('group', { name: 'Debt' })).toHaveTextContent('You borrowed 20,000 IQD from Ali.')
+  })
+
   test('Lent or borrowed opens the form', async () => {
     renderAt('/')
     await userEvent.click(await screen.findByRole('link', { name: 'Lent or borrowed' }))
@@ -137,11 +149,12 @@ describe('Money', () => {
     expect(await row()).toHaveTextContent('Money you lent or borrowed')
   })
 
-  test('and then what is owed each way, late ones first', async () => {
+  test('and then with how many people something is open, late ones first', async () => {
     await had({ due: '2026-12-15' })
+    await had({ amount: 50, currency: 'USD' })
     await had({ person: 'Hassan', type: 'borrowed', amount: 250_000 })
     renderAt('/money')
-    expect(await row()).toHaveTextContent('Debts1 late · Owed to you 30,000 IQD · You owe 250,000 IQD')
+    expect(await row()).toHaveTextContent('Debts1 late · 2 people')
     expect(await row()).toHaveAttribute('href', '/debts')
   })
 

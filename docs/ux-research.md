@@ -66,3 +66,24 @@ The research turns the usual reasoning around. The best trackers are not the one
 | 12 | Later | **Formatting and accessibility pass:** compact IQD (180K) only in charts and tiles. `tabular-nums` everywhere amounts align. Rows ≥44 px. Check category colors at ≥3:1 against the card surface. Respect `prefers-reduced-motion`. If Arabic UI or digits are added, add a digit-style setting, `<bdi>` around amounts and logical CSS properties. | Material dark theme, WCAG 1.4.11 and 2.5.8, Apple RTL guidance, Intl compact notation. |
 | 13 | Later | **Weekly review card** (e.g., Friday evening): week total vs a typical week, top 3 categories, one price or item insight. Short and skippable. | Shorter windows reduced late-period overspending (Ghosh & Huang). The weekly digest itself is untested. |
 | 14 | Later | **Trust line:** "Synced to Sheet 2 min ago" next to the existing offline and waiting chips. Call `navigator.storage.persist()` and show the result. Prompt for Add to Home Screen with iOS-specific steps. | iOS PWA storage separation and install-gated features (firt.dev). |
+
+## Second look: banks, trackers and debt apps (December 2026)
+
+Three separate studies fed the second redesign and the debt tracker. **Most pages could not be opened** (the build machine's network refused them), so apart from GitHub these findings rest on search excerpts, not on the pages themselves. Treat them as leads.
+
+**Banks and wallets** (Monzo, Nubank, N26, Revolut, Cash App, Apple Cash, FIB, SuperQi)
+- The usual order is balance, actions, latest activity. Here the entry box was behind the tab bar when three payments were due, and Home showed nothing recent.
+- One figure is dominant; the rest is quiet. Long amounts shrink to fit and are never cut off.
+- Hiding amounts is common: an eye (Nubank, Bank of Ireland), a "privacy view" (Wise), a blur (Revolut).
+- Monzo removed its balance graph when it stopped earning its place.
+
+**Trackers** (Copilot, Monarch, PocketGuard, Simple, Spendee, Money Manager, Todoist)
+- A single "safe to spend" number is loved until the first time it doesn't add up, so it needs its calculation one tap away.
+- Coloured category icons make a list quick to scan, always with the name beside them.
+- Every receipt here had the same grey basket.
+
+**Debt apps** (Cashew, PocketClear, Splitwise, Khatabook, OkCredit, Wallet, Money Lover)
+- Direction is the main danger: a payment entered backwards is wrong by twice its amount. Four events need four sentences, so the app says who owes whom in words before saving and offers a swap.
+- People ask for one balance per person, not a list of loans.
+- Paying in another currency leaves a debt open in Cashew and Splitwise. Here a payback in dinars can clear dollars.
+- Forgiving a debt needs its own record, with no money moving.

@@ -8,7 +8,7 @@ import { formatAmount } from '../../domain/money'
 import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS } from '../../domain/types'
 import { completeDraft, draftErrors, inThousands, tooSmall } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
-import { parseDebtText } from '../../entry/parseDebt'
+import { asLoan, parseDebtText } from '../../entry/parseDebt'
 import { parseEntryText } from '../../entry/parseText'
 import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
@@ -98,6 +98,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const rested = useRested(draft.text)
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
   const debt = typed ? parseDebtText(draft.text, { today }) : null
+  const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
   const usdRateSet = settings.usdToIqd !== null && settings.usdToIqd > 0
   const entry = parseEntryText(draft.text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: remembered.stores,
@@ -167,6 +168,11 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
         <ul className="space-y-1 py-1 text-sm text-warn">
           {entry.problems.map((p, i) => <li key={i}>{unread(p)}</li>)}
         </ul>
+      )}
+      {loan && (
+        <button type="button" className="min-h-11 text-left text-sm text-muted active:text-text" onClick={() => typeEntry(loan)}>
+          {/\bgave me\b/i.test(draft.text) ? 'Did you borrow it? ' : 'Did you lend it? '}<span className="text-text underline underline-offset-2">Make it a debt</span>
+        </button>
       )}
       {!debt && typed && errors.includes(RATE_MESSAGE) && <p role="alert" className="py-1 text-sm text-warn">{RATE_MESSAGE}</p>}
       {!debt && asking && rested && <SmallPrice items={small} onAnswer={readSmallAs} />}

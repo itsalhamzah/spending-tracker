@@ -24,8 +24,6 @@ import { cardClass, primaryButton, secondaryButton, SectionTitle } from './ui'
 const SHOWN = 2 // the rest wait behind "2 more", so the list never pushes the page down
 const SETTLE_MS = 400
 
-const daysLate = (days: number) => `${-days} ${days === -1 ? 'day' : 'days'} late`
-
 type Due = { days: number } & ({ recurring: Recurring } | { debt: DebtDue })
 
 /** The payments and debts due next, late ones first. Paid and Skip act at once; Undo in the message takes them back. */
@@ -102,7 +100,7 @@ export function DueSoon() {
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{r.name}</span>
               <span className="block text-sm text-muted">
-                <span className={days < 0 ? 'font-medium text-bad' : days <= 1 ? 'text-warn' : ''}>{days < 0 ? daysLate(days) : dueLabel(days)}</span>
+                <span className={days < 0 ? 'font-medium text-bad' : days <= 1 ? 'text-warn' : ''}>{dueLabel(days)}</span>
                 {' · '}{r.varies && '~'}<RowAmount value={r.amount} currency={r.currency} />
               </span>
             </span>
@@ -117,7 +115,7 @@ export function DueSoon() {
         {more > 0 && (
           <li>
             <button type="button" aria-expanded={open} className="flex min-h-11 w-full items-center justify-center gap-1 text-sm font-medium text-muted active:bg-line" onClick={() => setOpen(!open)}>
-              {open ? 'Show less' : <>{`${more} more`}{lateBelow > 0 && <span className="text-bad">{`, ${lateBelow} late`}</span>}</>}
+              {open ? 'Show less' : <span>{`${more} more`}{lateBelow > 0 && <span className="text-bad">{`, ${lateBelow} late`}</span>}</span>}
               <ChevronDown size={16} className={open ? 'rotate-180' : ''} aria-hidden="true" />
             </button>
           </li>

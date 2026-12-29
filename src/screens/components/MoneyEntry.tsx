@@ -14,7 +14,7 @@ import { savedRecordWithUndo, signedAmount } from './saved-toast'
 import { Segments } from './Segments'
 import { showToast } from './toast-store'
 import { groupWhileTyping } from './typing'
-import { Field, inputClass, primaryButton, secondaryButton } from './ui'
+import { Field, inputClass, primaryButton, secondaryButton, selectClass } from './ui'
 
 const CURRENCY_OPTIONS = [{ value: 'IQD', label: 'IQD' }, { value: 'USD', label: 'USD' }] as const
 const DIRECTIONS = [{ value: 'to_savings', label: 'To savings' }, { value: 'from_savings', label: 'From savings' }] as const
@@ -106,7 +106,7 @@ export function MoveForm({ onBack, onDone }: FormProps) {
         <>
           <Segments label="Direction" name="quick-direction" options={DIRECTIONS} value={direction} onChange={setDirection} />
           <Field label="Savings place">
-            <select className={inputClass} value={place.id} onChange={(e) => setPlaceId(e.target.value)}>
+            <select className={selectClass} value={place.id} onChange={(e) => setPlaceId(e.target.value)}>
               {places.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.currency})</option>)}
             </select>
           </Field>

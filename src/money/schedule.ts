@@ -34,7 +34,7 @@ export function dueLabel(days: number): string {
   if (days === 1) return 'tomorrow'
   if (days > 1) return `in ${days} days`
   const n = -days
-  return `overdue by ${n} ${n === 1 ? 'day' : 'days'}`
+  return `${n} ${n === 1 ? 'day' : 'days'} late`
 }
 
 export function scheduleLabel(every: EveryMonths): string {

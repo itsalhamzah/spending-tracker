@@ -247,3 +247,29 @@ Branch `claude/quirky-hopper-pqpa94`. The entry box reads sentences as they are 
 - Places he has bought from are passed to the reader, so "bread 500 mazi" finds Mazi. A regular payment's name isn't a place. Without capitals, "from mazi bread 500" at a place he has never used is read as the item and place "Mazi Bread" — cost if wrong: one edit; the preview shows it.
 - Income, plans, questions and other people's spending ("Ali owes me 50,000", "I'll buy a phone for 200,000") are refused by lists of words in `words.ts` — cost if wrong: one it doesn't know could be added as spending, though the preview shows it before Add.
 - Nothing in `apps-script/` changed, so no `clasp push` or redeploy is needed.
+
+## UI refresh and debts (29 December 2026)
+
+Branch `claude/quirky-hopper-pqpa94`. Designs: `superpowers/specs/2026-12-29-ui-refresh-design.md` and `2026-12-29-debts-design.md`; research: the last section of `ux-research.md`.
+
+**The Google script must be updated for debts to reach the Sheet** (README, "Changing the Apps Script later"): it creates the `Debts` tab by itself at the first sync. Until then debts wait on the phone, everything else syncs, and Settings and Money say so.
+
+Home and lists
+- The main number is Safe to spend, or "Short by" when it is below zero; tapping it shows the calculation — cost if wrong: none.
+- The entry box is above Due soon again, because it is used many times a day and was behind the tab bar with three payments due; Due soon shows two rows and "N more" — reverses the December review fix that put Due soon first — cost if wrong: a late payment is one swipe lower, though late rows come first and are red.
+- The + is in the middle of the tab bar on every screen, Home too, because the floating one covered amounts — cost if wrong: none.
+- Rows leave "IQD" out and keep "$"; screen readers still hear the currency — cost if wrong: none, dinars are the only other currency.
+- Skip, End and Delete act at once and offer Undo; only Restore from Sheet still asks — cost if wrong: Undo lasts about 6 seconds.
+- Insights compares the current month with the same days of the last one. Before, 18 days were set against a whole month, so nearly everything looked cheaper.
+- Payments are left out of the daily chart, which says so — cost if wrong: the chart adds up to less than the big number.
+- Moves can't be edited, only deleted and entered again — cost if wrong: a little typing.
+- A category the app doesn't know, typed into the Sheet by hand, looks like Other. It would have crashed the new rows.
+
+Debts
+- One row per event, and what is left is worked out, never stored — cost if wrong: none, a mistake is fixed by editing the row.
+- Lending and borrowing change everyday money but are never spending or income — cost if wrong: a loan that never comes back isn't in Insights.
+- "Ali owes me 50,000" describes a debt that already exists, so everyday money stays as it is; "I lent Ali 50,000" moves it. The sentence under the box says which, with a link to change it.
+- "I gave Ali 20,000" and "Ali gave me 20,000" could be a gift, a payment or a loan, so they are not read as debts; under the box one tap turns the sentence into "I lent Ali 20,000" — cost if wrong: one tap.
+- What he owes is held back from Safe to spend when the money came into everyday or is due within 30 days — cost if wrong: Safe to spend is lower than he expects; the calculation lists it.
+- Paybacks clear debts with a due date first, the earliest first.
+- Not included: reminders by email or calendar for debts, interest, instalments, and splitting a bill.

@@ -6,7 +6,7 @@ import type { PaybackAnswer } from '../../money/debt-actions'
 import type { DebtDescription, Words } from '../../money/debt-words'
 import { personKey } from '../../money/debts'
 import { RATE_MESSAGE } from '../../money/moves'
-import { Field, inputClass, primaryButton, secondaryButton } from './ui'
+import { Field, inputClass, primaryButton, secondaryButton, selectClass } from './ui'
 
 /** A sentence with its amounts blurred while hidden, and each name kept apart from the digits beside it. */
 export function Say({ words }: { words: Words }) {
@@ -81,7 +81,7 @@ export function PersonField({ people, value, onChange }: { people: Array<{ key: 
 export function WhereField({ label, places, value, onChange }: { label: string; places: SavingsPlace[]; value: string; onChange: (paid_from: string) => void }) {
   return (
     <Field label={label}>
-      <select className={inputClass} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="everyday">Everyday money</option>
         {places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         <option value="">Already counted</option>

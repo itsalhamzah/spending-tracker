@@ -4,8 +4,7 @@ import { Link } from 'react-router-dom'
 import { shortDate } from '../../domain/dates'
 import { formatAmount, formatPlain } from '../../domain/money'
 import type { Currency, Debt, SavingsPlace } from '../../domain/types'
-import { useDebts } from '../../hooks/useDebts'
-import { type DebtDue, debtsDueSoon, personPath } from '../../money/debt-actions'
+import { type DebtDue, personPath } from '../../money/debt-actions'
 import { debtTitle, dueWords, movedWords, owesWords, personRowTitle, plain, type Words } from '../../money/debt-words'
 import { DEBT_SIGN, type PersonBalance } from '../../money/debts'
 import { dueLabel } from '../../money/schedule'
@@ -58,7 +57,7 @@ export function SettledRow({ balance: p, today }: { balance: PersonBalance; toda
 }
 
 /** A dollar row's dinars, when they are money that really moved. */
-const dinarsOf = (d: { currency: Currency; amount_iqd: number; paid_from: string }) => (d.currency === 'USD' && d.paid_from !== '' ? formatPlain(d.amount_iqd, 'IQD') : undefined)
+const dinarsOf = (d: { currency: Currency; amount_iqd: number; paid_from: string }) => (d.currency === 'USD' && d.paid_from !== '' ? formatAmount(d.amount_iqd, 'IQD') : undefined)
 
 /** One debt among the other rows of History: "Lent to Ali", with its note or how the money moved below. */
 export function DebtRow({ debt: d, places, onOpen }: { debt: Debt; places: SavingsPlace[]; onOpen: () => void }) {
@@ -93,12 +92,4 @@ export function DebtDueRow({ due: d }: { due: DebtDue }) {
         amount={<span className="amount">{formatPlain(d.amount, d.currency)}</span>} />
     </Link>
   )
-}
-
-/** Debts due within `days` or late, the latest first, as list rows for a card. Nothing at all when there are none. */
-export function DebtsDue({ days = 30 }: { days?: number }) {
-  const data = useDebts()
-  const rows = data ? debtsDueSoon(data.people, data.today, days) : []
-  if (rows.length === 0) return null
-  return <ul aria-label="Debts due soon" className="divide-y divide-line">{rows.map((d) => <li key={d.id}><DebtDueRow due={d} /></li>)}</ul>
 }

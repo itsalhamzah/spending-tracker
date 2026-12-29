@@ -11,7 +11,7 @@ import { saveDebt } from '../../src/money/debt-actions'
 import { type DebtInput, personBalances, personKey } from '../../src/money/debts'
 import { RATE_MESSAGE } from '../../src/money/moves'
 import { DebtEntry } from '../../src/screens/components/DebtEntry'
-import { DebtRow, DebtsDue } from '../../src/screens/components/DebtRows'
+import { DebtRow } from '../../src/screens/components/DebtRows'
 import { ToastHost } from '../../src/screens/components/Toast'
 import { saveSettings } from '../../src/settings'
 import { pushPending } from '../../src/sync/sync'
@@ -210,7 +210,7 @@ describe('a debt typed in the entry box', () => {
   })
 })
 
-describe('pieces for other screens', () => {
+describe('a debt among other rows', () => {
   test('DebtRow says all six ways, with the note or how the money moved', async () => {
     const rows = [
       await had('lent', 1000, { note: 'Taxi' }), await had('borrowed', 2000), await had('got_back', 3000, { paid_from: '' }), await had('paid_back', 10, { currency: 'USD' }),
@@ -219,30 +219,11 @@ describe('pieces for other screens', () => {
     const onOpen = vi.fn()
     render(<>{rows.map((d) => <DebtRow key={d.id} debt={d} places={[]} onOpen={() => onOpen(d.type)} />)}</>)
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
-      'ALent to AliTaxi1,000', 'ABorrowed from AliTo everyday2,000', 'AAli paid you backAlready counted3,000', 'APaid Ali backFrom everyday$10.0013,100',
+      'ALent to AliTaxi1,000', 'ABorrowed from AliTo everyday2,000', 'AAli paid you backAlready counted3,000', 'APaid Ali backFrom everyday$10.0013,100 IQD',
       'AYou let Ali offNo money moved5,000', 'AAli let you offNo money moved6,000',
     ])
     await tap(/Lent to Ali/)
     expect(onOpen).toHaveBeenCalledWith('lent')
-    for (const amount of ['1,000', '$10.00', '13,100']) expect(screen.getByText(amount)).toHaveClass('amount')
-  })
-
-  test('DebtsDue lists what is late or due within 30 days, and nothing else', async () => {
-    await had('lent', 20_000, { due: '2026-12-15' })
-    await had('got_back', 5000)
-    await had('borrowed', 100, { person: 'Sara', currency: 'USD', due: '2027-01-17' })
-    await had('lent', 1000, { person: 'Omar', due: '2027-01-18' })
-    await had('lent', 1000, { person: 'Zainab' })
-    render(<MemoryRouter><DebtsDue /></MemoryRouter>)
-    const rows = within(await screen.findByRole('list', { name: 'Debts due soon' })).getAllByRole('link')
-    expect(rows.map((r) => r.textContent)).toEqual(['AAli owes youoverdue by 3 days15,000', 'SYou owe Sarain 30 days$100.00'])
-    expect(rows[0]).toHaveAttribute('href', '/debts/ali')
-  })
-
-  test('DebtsDue shows nothing when nothing is due', async () => {
-    await had('lent', 1000)
-    const { container } = render(<MemoryRouter><DebtsDue /></MemoryRouter>)
-    await new Promise((r) => setTimeout(r, 50))
-    expect(container).toBeEmptyDOMElement()
+    for (const amount of ['1,000', '$10.00', '13,100 IQD']) expect(screen.getByText(amount)).toHaveClass('amount')
   })
 })

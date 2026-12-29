@@ -30,7 +30,7 @@ describe('schedule', () => {
   test('nextDueAfter and labels', () => {
     expect(nextDueAfter({ next_due: '2026-12-15', every_months: 3, due_day: 15 })).toBe('2027-03-15')
     expect(nextDueAfter({ next_due: '2026-12-15', every_months: 0, due_day: 15 })).toBeNull()
-    expect([0, 1, 5, -1, -3].map(dueLabel)).toEqual(['today', 'tomorrow', 'in 5 days', 'overdue by 1 day', 'overdue by 3 days'])
+    expect([0, 1, 5, -1, -3].map(dueLabel)).toEqual(['today', 'tomorrow', 'in 5 days', '1 day late', '3 days late'])
     expect(EVERY_MONTHS.map(scheduleLabel)).toEqual(['Once', 'Monthly', 'Every 3 months', 'Every 6 months', 'Yearly'])
   })
 

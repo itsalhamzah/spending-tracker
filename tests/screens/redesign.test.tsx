@@ -194,7 +194,7 @@ test('Money says first what needs attention', async () => {
   await setBudget('Café', 50_000)
   await buy('Lunch', 12_000, '2026-12-02', 'Food')
   renderAt('/money')
-  expect(await screen.findByRole('link', { name: /^Payments/ })).toHaveTextContent('Payments1 overdue · 2 payments')
+  expect(await screen.findByRole('link', { name: /^Payments/ })).toHaveTextContent('Payments1 late · 2 payments')
   expect(screen.getByRole('link', { name: /^Budgets/ })).toHaveTextContent('Budgets1 over · 2 limits')
 })
 

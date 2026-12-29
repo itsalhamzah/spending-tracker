@@ -8,11 +8,13 @@ A personal money app for an iPhone home screen. Type what you spent (`2 kg tomat
 
 ## What it does
 
-- **Quick entry.** On Home, pick **Spent**, **Received** or **Move**. In Spent mode, type items like `2 kg tomato 3000, taxi 5000 at Mazi` or a plain sentence like `I went to KFC. I spent 5,000 and bought three pieces of fried chicken`, and a preview appears as you type. Amounts are in IQD unless you say dollars. The text is read on the phone by fixed rules, with no AI. **Add** saves at once; **Edit before saving** opens the full Review screen. For voice, use the dictation (mic) key on the iPhone keyboard.
-- **Recurring payments.** The Payments tab lists subscriptions, bills and tuition with their schedule. Each due payment has **Paid** (records the spending and moves the due date forward), **Skip** (moves the date only) and **End** (stops it; its history stays).
-- **Safe to spend.** Everyday money minus the money set aside for upcoming payments. A payment due within 30 days (or overdue) is set aside in full; a later one is set aside gradually.
+- **Quick entry.** On Home, type items like `2 kg tomato 3000, taxi 5000 at Mazi` or a plain sentence like `I went to KFC. I spent 5,000 and bought three pieces of fried chicken`, and a preview appears as you type. Amounts are in IQD unless you say dollars. The text is read on the phone by fixed rules, with no AI. **Add** saves at once, with Undo; **Edit** opens the full Review screen. **Received**, **Lent or borrowed** and **Move** are under the box, and the **+** in the tab bar opens the same box from any screen. For voice, use the dictation (mic) key on the iPhone keyboard.
+- **Debts.** Type `I lent Ali 20,000`, `Ali owes me 50,000` or `Ali paid me back 20,000`, or use the form. Money → Debts shows who owes whom, in dinars and dollars, with due dates, part paybacks and "Let it go". Lending and borrowing change your everyday money but never count as spending or income.
+- **Recurring payments.** Money → Payments lists subscriptions, bills and tuition with their schedule. Each due payment has **Paid** (records the spending and moves the due date forward), **Skip** (moves the date only) and **End** (stops it; its history stays). Each has Undo.
+- **Safe to spend.** Everyday money minus the money set aside for upcoming payments and for what you owe. A payment due within 30 days (or overdue) is set aside in full; a later one is set aside gradually.
 - **Savings places.** Named places (a bank account, saved dollars, a tuition fund) with their own balances, goals and a grand total.
-- **History and Insights.** Spending, money in, payments and moves in one list; monthly totals by category, price history and optional category budgets.
+- **History and Insights.** Spending, money in, payments, moves and debts in one list, with search by name or amount; monthly totals by category, price history and optional category budgets.
+- **Privacy.** The eye on Home blurs every amount in the app.
 - **Reminders.** A "Money" Google Calendar gets one event per active payment, with alerts 3 days before and on the day at 09:00 Baghdad time. A daily check at 08:00 Baghdad time emails you when something is due within 3 days or is overdue. Days with nothing due send nothing.
 
 ## How it fits together

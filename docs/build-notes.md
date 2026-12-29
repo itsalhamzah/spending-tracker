@@ -326,3 +326,5 @@ Review, debts and money
 
 Microphone test (`public/mic-test.html`)
 - A page of its own that shows what speech recognition can do on the phone. It sends nothing. It isn't linked from the app or kept offline. Remove it, and its two lines in `vite.config.ts`, once the choice is made.
+- First results from the user's iPhone (Safari 27.3 in a tab, online): Apple's recogniser in the page heard 2 of 8 tries, both right; in the other 6 the microphone opened and no words came. That fits the iOS 27 bug whose fix reached WebKit on 14 December 2026. The keyboard's microphone wrote the sentence right the one time it was tried. The raw microphone heard sound in 2 of 3 tries.
+- So there is no microphone button for now. Run the page again after the next iOS update. Not tried yet: from the home screen, without internet, and the memory test.

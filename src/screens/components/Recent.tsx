@@ -1,6 +1,6 @@
 import type { Table } from 'dexie'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../db/db'
 import { dayLabel } from '../../domain/dates'
@@ -48,15 +48,18 @@ async function lastEntries() {
   return { entries, stats, allPlaces, places: new Map(allPlaces.map((p) => [p.id, p.name])) }
 }
 
-/** The last few entries, by day, so what was just added can be seen and corrected. */
-export function Recent() {
+/**
+ * The last few entries, by day, so what was just added can be seen and corrected. What stands below them comes as
+ * `children`, once they have been read: there earlier, it would be pushed down.
+ */
+export function Recent({ children }: { children: ReactNode }) {
   const today = useToday()
   const data = useLiveQuery(lastEntries, [])
   const [open, setOpen] = useState<Target | null>(null)
   const link = useReceiptLink()
-  if (!data?.entries.length) return null
+  if (!data) return null
   const days = [...new Set(data.entries.map((e) => e.date))]
-  return (
+  const list = (
     <section aria-label="Recent">
       <div className="flex items-baseline justify-between">
         <SectionTitle>Recent</SectionTitle>
@@ -85,4 +88,5 @@ export function Recent() {
       {open && <RecordSheet target={open} onClose={() => setOpen(null)} onMessage={showToast} />}
     </section>
   )
+  return <>{days.length > 0 && list}{children}</>
 }

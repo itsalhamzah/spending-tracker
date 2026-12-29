@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useMemo } from 'react'
 import { listRecords } from '../db/records'
 import type { Debt, SavingsPlace } from '../domain/types'
 import { lastCorrection } from '../money/debt-actions'
@@ -22,5 +23,6 @@ export function useDebts(): DebtData | undefined {
     const [debts, places, moves] = await Promise.all([listRecords('debts'), listRecords('savings'), listRecords('moves')])
     return { debts, places, corrected: lastCorrection(moves) }
   }, [])
-  return data && { ...data, ...personBalances(data.debts, today, usdToIqd), usdToIqd, today }
+  // The add-debt box asks on every key, and working out who owes what walks through every debt.
+  return useMemo(() => data && { ...data, ...personBalances(data.debts, today, usdToIqd), usdToIqd, today }, [data, today, usdToIqd])
 }

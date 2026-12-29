@@ -18,7 +18,7 @@ import { RATE_MESSAGE } from '../../money/moves'
 import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
 import { DebtEntry } from './DebtEntry'
-import { clearEntry, type EntryDraft, entryDraft, pickCategory, pickedCategory, readSmallAs, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { clearEntry, type EntryDraft, entryDraft, pickCategory, pickedCategory, readSmallAs, savingEntry, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
 import { RowAmount } from './RowAmount'
@@ -131,7 +131,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }, [draft.text])
 
   const rested = useRested(draft.text)
-  const { entry, small, asking, completed, currency, errors, hasItems, canAdd } = readEntry(draft, known ?? NO_MEMORY, settings, today)
+  const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today)
+  const { entry, small, asking, completed, currency, errors, hasItems, canAdd } = read(draft)
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
   const debt = typed && entry.isDebt ? parseDebtText(draft.text, { today }) : null
   const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
@@ -151,12 +152,12 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
 
   const add = () => run(async () => {
     const { text, completed, currency, canAdd } = await readKnowing()
+    if (!text.trim()) return // while it waited, another tap was quicker
     // He went on typing while it waited, or knowing his places reads it differently.
     if (text !== draft.text || !canAdd) throw new Error('Not added yet. Check the text and tap Add again.')
     const rate = settings.usdToIqd
     if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
-    const receipt = await saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' })
-    clearEntry()
+    const receipt = await savingEntry(() => saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' }))
     const count = completed.items.length
     showToast(savedWithUndo(
       `${count === 1 ? completed.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
@@ -176,7 +177,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }
 
   function addUsual(usual: UsualItem) {
-    tapUsual(usual)
+    tapUsual(usual, (draft) => read(draft).entry.problems.length)
     box.current?.focus()
   }
 
@@ -184,7 +185,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     <div className="space-y-2">
       <textarea ref={box} rows={1} aria-label="What did you buy?" enterKeyHint="done" placeholder="Taxi 5,000, or a whole sentence" value={draft.text} onChange={(e) => typeEntry(e.target.value)}
         className="block w-full resize-none overflow-hidden rounded-xl border border-field bg-bg px-3.5 py-3 text-base text-text outline-none placeholder:text-muted focus:border-accent focus-visible:outline-none" />
-      {debt && <div className="pt-1"><DebtEntry draft={debt} rested={rested} onSaved={() => { clearEntry(); onDone?.() }} /></div>}
+      {debt && <div className="pt-1"><DebtEntry draft={debt} rested={rested} onSaved={() => onDone?.()} /></div>}
       {!debt && usual.length > 0 && (
         <div role="group" aria-label="Usual purchases" className={`-my-0.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] ${plain ? '-mx-4 px-4' : '-mx-3 px-3'}`}>
           {usual.map((u) => (
@@ -201,7 +202,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
       )}
       {!debt && hasItems && readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
       {!debt && rested && entry.problems.length > 0 && (
-        <ul className="space-y-1 py-1 text-sm text-warn">
+        <ul aria-label="Not read" className="space-y-1 py-1 text-sm text-warn">
           {entry.problems.map((p, i) => <li key={i}>{unread(p)}</li>)}
         </ul>
       )}

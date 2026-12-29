@@ -122,6 +122,24 @@ test('Received saves income in IQD', async () => {
   expect(pushPending).toHaveBeenCalled()
 })
 
+test('Return adds money received or moved, once and only when there is an amount', async () => {
+  const bank = await saveRecord('savings', { name: 'Bank', currency: 'IQD', goal: null, archived: false })
+  renderAt('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Received' }))
+  await userEvent.type(screen.getByLabelText('Note'), 'from dad{Enter}')
+  await userEvent.type(screen.getByLabelText('Amount'), '50000')
+  await userEvent.type(screen.getByLabelText('Note'), '{Enter}{Enter}')
+  await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveValue(''))
+  expect(await db.income.toArray()).toEqual([expect.objectContaining({ amount: 50000, note: 'from dad' })])
+
+  await userEvent.click(screen.getByRole('button', { name: 'Back to what you bought' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Move' }))
+  await userEvent.type(await screen.findByLabelText('Note'), 'trip{Enter}')
+  await userEvent.type(screen.getByLabelText('Amount'), '10000{Enter}{Enter}')
+  await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveValue(''))
+  expect(await db.moves.toArray()).toEqual([expect.objectContaining({ amount: 10000, savings_id: bank.id, note: 'trip' })])
+})
+
 test('Move puts money into a savings place', async () => {
   const bank = await saveRecord('savings', { name: 'Bank', currency: 'IQD', goal: null, archived: false })
   await saveRecord('savings', { name: 'Old', currency: 'IQD', goal: null, archived: true })

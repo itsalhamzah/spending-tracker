@@ -80,7 +80,8 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
 
   return (
     <Sheet title={existing ? 'Edit payment' : 'Add payment'} typed={touched} onClose={onClose}>
-      <div className="space-y-4" onChange={() => setTouched(true)}>
+      {/* noValidate: `min` is only what the calendar offers. */}
+      <form className="space-y-4" noValidate onChange={() => setTouched(true)} onSubmit={(e) => { e.preventDefault(); if (errors.length === 0 && !busy) void save() }}>
         <Field label="Name"><input className={inputClass} placeholder={existing ? undefined : 'Internet, rent…'} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <div>
           <AmountInput label="Amount" value={amountText} currency={currency} onChange={(t) => { setAmountText(t); setTouched(true) }} />
@@ -124,8 +125,8 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
 
         {errors.length > 0 && (touched || !!existing) && <ul role="alert" className="space-y-1 text-sm text-bad">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
         {failure && <p role="alert" className="text-sm text-bad">{failure}</p>}
-        <button type="button" className={`${primaryButton} w-full`} disabled={errors.length > 0 || busy} onClick={() => void save()}>Save</button>
-      </div>
+        <button type="submit" className={`${primaryButton} w-full`} disabled={errors.length > 0 || busy}>Save</button>
+      </form>
 
       {existing && (
         <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4">

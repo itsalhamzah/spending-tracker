@@ -144,6 +144,17 @@ describe('a debt typed in the entry box', () => {
     expect((await kept())[0].amount).toBe(25_000)
   })
 
+  test('dinars read as thousands stay as typed once they are dollars', async () => {
+    saveSettings({ usdToIqd: 1310 })
+    const { retype } = await type('I lent Ali 25')
+    await tap('25,000 IQD')
+    retype('I lent Ali $25')
+    await waitFor(() => expect(sentence()).toHaveTextContent('You lent Ali $25.00.'))
+    await tap('Add')
+    await added()
+    expect(await kept()).toMatchObject([{ amount: 25, currency: 'USD' }])
+  })
+
   test('paid too much: the same question as in the form', async () => {
     await had('lent', 20_000)
     await type('Ali paid me back 25,000')
@@ -178,6 +189,21 @@ describe('a debt typed in the entry box', () => {
     await added()
     expect((await kept())[1]).toMatchObject({ amount: 50, currency: 'USD', amount_iqd: 65_500 })
     expect(await left('Ali', 'USD')).toBe(50)
+  })
+
+  test('Return in the amount they clear adds it, but answers no question', async () => {
+    saveSettings({ usdToIqd: 1310 })
+    await had('lent', 100, { currency: 'USD' })
+    await type('Ali paid me back 131,000')
+    const clears = screen.getByLabelText('Dollars this clears')
+    await userEvent.clear(clears)
+    await userEvent.type(clears, '120{Enter}')
+    expect(screen.getByRole('group', { name: 'Question' })).toHaveTextContent('Ali owed you $100.00 and gave you $120.00.')
+    expect(await kept()).toHaveLength(1)
+    await userEvent.clear(clears)
+    await userEvent.type(clears, '90{Enter}{Enter}')
+    await added()
+    expect((await kept()).map((d) => [d.type, d.amount])).toEqual([['lent', 100], ['got_back', 90]])
   })
 
   test('or are for something else', async () => {

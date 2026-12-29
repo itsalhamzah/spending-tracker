@@ -53,6 +53,18 @@ test('add a monthly payment', async () => {
   expect(pushPending).toHaveBeenCalled()
 })
 
+test('Return saves a payment once it is complete, and only once', async () => {
+  renderAt('/payments')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add payment' }))
+  await userEvent.type(screen.getByLabelText('Name'), 'Internet{Enter}')
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('Amount'), '25000')
+  await userEvent.type(screen.getByLabelText('Next due'), '2026-11-28') // before today, which the calendar doesn't offer
+  await userEvent.type(screen.getByLabelText('Name'), '{Enter}{Enter}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(await db.recurring.toArray()).toEqual([expect.objectContaining({ name: 'Internet', amount: 25000, next_due: '2026-11-28' })])
+})
+
 test('a varying payment shows ~ and ended ones are collapsed', async () => {
   await saveRecord('recurring', { name: 'Power', category: 'Bills', amount: 25000, varies: true, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true })
   await saveRecord('recurring', { name: 'Old gym', category: 'Other', amount: 10000, varies: false, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: false })

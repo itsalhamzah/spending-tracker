@@ -106,8 +106,8 @@ export function Ask({ question, children }: { question: ReactNode; children: Rea
 }
 
 /**
- * The end of the form and of the entry box: Save, or what has to be answered first. Each answer saves at once, so
- * nothing is asked and then confirmed again.
+ * The end of a debt's form, on its sheet and in the entry box: Save, which submits the form, or what has to be answered
+ * first. Each answer saves at once, so nothing is asked and then confirmed again.
  */
 export function SaveButtons({ label, description, ready, small, busy, failure, beside, onThousands, onKeep, onSave }: {
   label: string
@@ -119,7 +119,7 @@ export function SaveButtons({ label, description, ready, small, busy, failure, b
   beside?: ReactNode // another button next to Save
   onThousands: () => void
   onKeep: () => void
-  onSave: (answer?: PaybackAnswer) => void
+  onSave: (answer: PaybackAnswer) => void
 }) {
   const failed = failure && <Alert>{failure}</Alert>
   if (small !== null)
@@ -146,7 +146,7 @@ export function SaveButtons({ label, description, ready, small, busy, failure, b
       {failed}
       <div className="flex gap-3">
         {beside}
-        <button type="button" className={`${primaryButton} flex-1`} disabled={!ready || !description || busy} onClick={() => onSave()}>{label}</button>
+        <button type="submit" className={`${primaryButton} flex-1`} disabled={!ready || !description || busy}>{label}</button>
       </div>
     </>
   )

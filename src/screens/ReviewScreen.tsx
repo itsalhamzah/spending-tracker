@@ -5,9 +5,9 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { compressImage } from '../capture/image'
 import { deleteReceipt, getReceipt, knownItemNames, knownStores, restoreReceipt, saveReceipt } from '../db/repo'
 import { localDate } from '../domain/dates'
-import { formatAmount, formatForInput, parseAmount, parseQuantity } from '../domain/money'
+import { formatAmount, round2, roundMoney } from '../domain/money'
 import {
-  CURRENCIES, type Currency, type Item, type ParsedDraft, PAYMENT_METHOD_LABELS, PAYMENT_METHODS,
+  CURRENCIES, type Currency, type DraftItem, type Item, type ParsedDraft, PAYMENT_METHOD_LABELS, PAYMENT_METHODS,
   type PaymentMethod, type Receipt, type Source as ReceiptSource,
 } from '../domain/types'
 import { completeDraft, draftErrors, draftWarnings, itemsTotal, totalsMatch } from '../domain/validate'
@@ -19,6 +19,7 @@ import { type FormItem, ItemRow } from './components/ItemRow'
 import { deletedWithUndo } from './components/saved-toast'
 import { Screen } from './components/Screen'
 import { toastOnNextScreen } from './components/toast-store'
+import { lineNumbers } from './components/typing'
 import { dangerButton, Field, inputClass, primaryButton, secondaryButton, selectClass, smallButton } from './components/ui'
 
 interface Form {
@@ -35,20 +36,20 @@ type Source = { receipt: Receipt } | { receipt?: undefined }
 
 const newKey = () => crypto.randomUUID()
 
-function emptyItem(): FormItem {
-  return { key: newKey(), item: '', original_text: null, quantity: '1', unit: 'pc', unit_price: '', line_total: '', category: 'Other' }
+function emptyItem(currency: Currency): FormItem {
+  return { key: newKey(), item: '', original_text: null, unit: 'pc', category: 'Other', ...lineNumbers({ quantity: 1, unit_price: null, line_total: null }, currency) }
 }
 
 function emptyForm(settings: Settings, today: string): Form {
-  return { store: '', date: today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment, receipt_total: null, items: [emptyItem()], warnings: [] }
+  return { store: '', date: today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment, receipt_total: null, items: [emptyItem(settings.defaultCurrency)], warnings: [] }
 }
 
 function formFromReceipt(r: Receipt, items: Item[]): Form {
   return {
     store: r.store, date: r.date, currency: r.currency, payment_method: r.payment_method, receipt_total: r.receipt_total, warnings: [],
     items: items.map((i) => ({
-      key: i.id, item: i.item, original_text: i.original_text, quantity: String(i.quantity), unit: i.unit,
-      unit_price: formatForInput(i.unit_price, r.currency), line_total: formatForInput(i.line_total, r.currency), category: i.category,
+      key: i.id, item: i.item, original_text: i.original_text, unit: i.unit, category: i.category,
+      ...lineNumbers({ quantity: i.quantity, unit_price: i.unit_price, line_total: i.line_total }, r.currency),
     })),
   }
 }
@@ -59,9 +60,8 @@ function formFromDraft(d: ParsedDraft, today: string, settings: Settings): Form 
     store: d.store ?? '', date: d.date ?? today, currency, payment_method: d.payment_method ?? settings.defaultPayment,
     receipt_total: d.receipt_total, warnings: d.warnings,
     items: d.items.map((i) => ({
-      key: newKey(), item: i.item, original_text: i.original_text, quantity: i.quantity == null ? '1' : String(i.quantity), unit: i.unit,
-      unit_price: i.unit_price == null ? '' : formatForInput(i.unit_price, currency),
-      line_total: i.line_total == null ? '' : formatForInput(i.line_total, currency), category: i.category,
+      key: newKey(), item: i.item, original_text: i.original_text, unit: i.unit, category: i.category,
+      ...lineNumbers({ quantity: i.quantity ?? 1, unit_price: i.unit_price, line_total: i.line_total }, currency),
     })),
   }
 }
@@ -75,11 +75,14 @@ function toDraft(f: Form): ParsedDraft {
     receipt_total: f.receipt_total,
     warnings: f.warnings,
     items: f.items.map((i) => ({
-      item: i.item, original_text: i.original_text?.trim() || null, quantity: parseQuantity(i.quantity), unit: i.unit,
-      unit_price: parseAmount(i.unit_price, f.currency), line_total: parseAmount(i.line_total, f.currency), category: i.category,
+      item: i.item, original_text: i.original_text?.trim() || null, unit: i.unit, category: i.category,
+      ...i.exact, line_total: i.exact.line_total === null ? null : roundMoney(i.exact.line_total, f.currency),
     })),
   }
 }
+
+/** Whether a line's numbers are fine as they are: a unit price can be rounded, like $0.42 for 12 at $5.00. A quantity of 0 is an error already. */
+const fits = (i: DraftItem) => !i.quantity || (i.line_total !== null && i.unit_price === round2(i.line_total / i.quantity))
 
 export function ReviewScreen() {
   const [params] = useSearchParams()
@@ -143,7 +146,10 @@ export function ReviewScreen() {
   const usdRate = existing?.currency === 'USD' ? existing.fx_rate : settings.usdToIqd
   const completed = completeDraft(toDraft(form), { today: localDate(), currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
   const errors = draftErrors(completed, { usdRateSet: usdRate !== null && usdRate > 0 })
-  const warnings = [...form.warnings, ...draftWarnings(completed)]
+  const found = draftWarnings({ ...completed, items: completed.items.map((i) => (fits(i) ? { ...i, unit_price: null } : i)) })
+  // "Line 2: …" is shown in that line, the rest below the total.
+  const lineWarnings = (index: number) => found.filter((w) => w.startsWith(`Line ${index + 1}: `)).map((w) => w.replace(/^Line \d+: /, ''))
+  const warnings = [...form.warnings, ...found.filter((w) => !/^Line \d+: /.test(w))]
   const currency = completed.currency!
   const total = itemsTotal(completed.items, currency)
   const totalsOk = form.receipt_total !== null && totalsMatch(total, form.receipt_total, currency)
@@ -151,6 +157,7 @@ export function ReviewScreen() {
   const update = (patch: Partial<Form>) => { setTouched(true); setForm({ ...form, ...patch }) }
   const updateItem = (index: number, patch: Partial<FormItem>) =>
     update({ items: form.items.map((it, i) => (i === index ? { ...it, ...patch } : it)) })
+  const switchCurrency = (to: Currency) => update({ currency: to, items: form.items.map((it) => ({ ...it, ...lineNumbers(it.exact, to, it.leads) })) })
 
   async function save() {
     if (errors.length || saving) return
@@ -230,7 +237,7 @@ export function ReviewScreen() {
             <input type="date" className={inputClass} value={form.date} onChange={(e) => update({ date: e.target.value })} />
           </Field>
           <Field label="Currency">
-            <select className={selectClass} value={form.currency} onChange={(e) => update({ currency: e.target.value as Currency })}>
+            <select className={selectClass} value={form.currency} onChange={(e) => switchCurrency(e.target.value as Currency)}>
               {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </Field>
@@ -247,11 +254,11 @@ export function ReviewScreen() {
 
       <div className="mt-5 space-y-3">
         {form.items.map((it, i) => (
-          <ItemRow key={it.key} index={i} value={it} currency={form.currency} itemNamesListId="item-names"
+          <ItemRow key={it.key} index={i} value={it} currency={form.currency} itemNamesListId="item-names" warnings={lineWarnings(i)}
             onChange={(patch) => updateItem(i, patch)}
             onRemove={() => update({ items: form.items.filter((_, j) => j !== i) })} />
         ))}
-        <button type="button" className={`${secondaryButton} w-full`} onClick={() => update({ items: [...form.items, emptyItem()] })}>
+        <button type="button" className={`${secondaryButton} w-full`} onClick={() => update({ items: [...form.items, emptyItem(form.currency)] })}>
           <Plus size={16} aria-hidden="true" />Add item
         </button>
       </div>
@@ -270,7 +277,7 @@ export function ReviewScreen() {
       {warnings.length > 0 && (
         <section aria-label="Warnings" className="mt-3 space-y-1 rounded-xl border border-line bg-surface p-3 text-sm text-text">
           {warnings.map((w) => (
-            <p key={w} className="flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" /><span className="min-w-0"><AmountText>{named(w)}</AmountText></span></p>
+            <p key={w} className="flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" /><span className="min-w-0"><AmountText>{w}</AmountText></span></p>
           ))}
         </section>
       )}

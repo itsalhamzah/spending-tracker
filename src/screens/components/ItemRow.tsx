@@ -1,19 +1,17 @@
-import { X } from 'lucide-react'
-import type { ReactNode } from 'react'
-import { formatForInput, parseAmount, parseQuantity } from '../../domain/money'
+import { AlertTriangle, X } from 'lucide-react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { CATEGORIES, type Category, type Currency, UNITS, type Unit } from '../../domain/types'
+import { AmountText } from './Amount'
 import { AmountInput } from './AmountInput'
+import { leaveField, type LineField, type LineNumbers, typeInLine, useSelectOnFocus } from './typing'
 import { cardClass, inputClass, selectClass } from './ui'
 
-/** One item line as typed: numbers stay text until the field loses focus. */
-export interface FormItem {
+/** One item line as typed. */
+export interface FormItem extends LineNumbers {
   key: string
   item: string
   original_text: string | null
-  quantity: string
   unit: Unit
-  unit_price: string
-  line_total: string
   category: Category
 }
 
@@ -22,6 +20,8 @@ interface Props {
   value: FormItem
   currency: Currency
   itemNamesListId: string
+  /** What looks wrong in this line. */
+  warnings: string[]
   onChange: (patch: Partial<FormItem>) => void
   onRemove: () => void
 }
@@ -36,19 +36,36 @@ function Small({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-export function ItemRow({ index, value, currency, itemNamesListId, onChange, onRemove }: Props) {
+/** The messages that have been there for a moment, so that none flashes by while a number is half typed. */
+function useSettled(messages: string[]): string[] {
+  const now = messages.join('\n')
+  const [settled, setSettled] = useState(now)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(now), 600)
+    return () => clearTimeout(timer)
+  }, [now])
+  return messages.filter((m) => settled.split('\n').includes(m))
+}
+
+export function ItemRow({ index, value, currency, itemNamesListId, warnings, onChange, onRemove }: Props) {
   const n = index + 1
-  const tidyAmount = (field: 'unit_price' | 'line_total') => {
-    const parsed = parseAmount(value[field], currency)
-    if (parsed !== null) onChange({ [field]: formatForInput(parsed, currency) })
-  }
-  const tidyQuantity = () => {
-    const parsed = parseQuantity(value.quantity)
-    if (parsed !== null) onChange({ quantity: String(parsed) })
+  const selectOnFocus = useSelectOnFocus()
+  const shownWarnings = useSettled(warnings)
+  const warningsAt = useRef<HTMLDivElement>(null)
+  const type = (field: LineField) => (text: string) => onChange(typeInLine(value, field, text, currency))
+  const leave = (field: LineField) => () => {
+    const left = leaveField(value, field, currency)
+    if (left[field] !== value[field] || left.exact !== value.exact) onChange(left)
   }
 
+  // While he works on the prices, their warning isn't left behind the Save bar.
+  const revealWarnings = () => {
+    if (shownWarnings.length && warningsAt.current?.parentElement?.contains(document.activeElement)) warningsAt.current.scrollIntoView({ block: 'nearest' })
+  }
+  useEffect(revealWarnings, [shownWarnings.length])
+
   return (
-    <div className={`${cardClass} space-y-3 p-3`}>
+    <div role="group" aria-label={`Item ${n}`} className={`${cardClass} space-y-3 p-3`}>
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           <input
@@ -87,8 +104,9 @@ export function ItemRow({ index, value, currency, itemNamesListId, onChange, onR
             className={`${inputClass} text-center`}
             inputMode="decimal"
             value={value.quantity}
-            onChange={(e) => onChange({ quantity: e.target.value })}
-            onBlur={tidyQuantity}
+            {...selectOnFocus}
+            onChange={(e) => type('quantity')(e.target.value)}
+            onBlur={leave('quantity')}
           />
         </Small>
         <Small label="Unit">
@@ -103,16 +121,23 @@ export function ItemRow({ index, value, currency, itemNamesListId, onChange, onR
         </Small>
       </div>
 
-      {/* Half the width each: 12,500,000 has to fit on the narrowest phone. */}
-      <div className="grid grid-cols-2 gap-2">
-        <Small label="Unit price">
-          <AmountInput compact label={`Item ${n} unit price`} placeholder="" value={value.unit_price} currency={currency}
-            onChange={(unit_price) => onChange({ unit_price })} onBlur={() => tidyAmount('unit_price')} />
-        </Small>
-        <Small label="Total">
-          <AmountInput compact label={`Item ${n} line total`} placeholder="" value={value.line_total} currency={currency}
-            onChange={(line_total) => onChange({ line_total })} onBlur={() => tidyAmount('line_total')} />
-        </Small>
+      <div onClick={revealWarnings}>
+        {/* Half the width each: 12,500,000 has to fit on the narrowest phone. */}
+        <div className="grid grid-cols-2 gap-2">
+          <Small label="Unit price">
+            <AmountInput compact label={`Item ${n} unit price`} placeholder="" value={value.unit_price} currency={currency}
+              onChange={type('unit_price')} onBlur={leave('unit_price')} />
+          </Small>
+          <Small label="Total">
+            <AmountInput compact label={`Item ${n} line total`} placeholder="" value={value.line_total} currency={currency}
+              onChange={type('line_total')} onBlur={leave('line_total')} />
+          </Small>
+        </div>
+        <div ref={warningsAt} className="scroll-mb-44">
+          {shownWarnings.map((w) => (
+            <p key={w} className="flex gap-2 pt-2.5 text-sm text-text"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" /><span className="min-w-0"><AmountText>{w}</AmountText></span></p>
+          ))}
+        </div>
       </div>
     </div>
   )

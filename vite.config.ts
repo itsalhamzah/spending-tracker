@@ -1,6 +1,9 @@
 /// <reference types="vitest/config" />
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
@@ -52,6 +55,16 @@ function woff2Only(): Plugin {
   }
 }
 
+let builtPage = ''
+
+/** Notes where the finished index.html is, for its fingerprint below. */
+function findBuiltPage(): Plugin {
+  return {
+    name: 'find-built-page',
+    configResolved(config) { builtPage = resolve(config.root, config.build.outDir, 'index.html') },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   base: '/spending-tracker/',
@@ -76,6 +89,7 @@ export default defineConfig({
     woff2Only(),
     stylesInPage(),
     screenFiles(),
+    findBuiltPage(),
     VitePWA({
       registerType: 'autoUpdate',
       // Registered by a line inside the page: a separate script would hold up the first paint.
@@ -111,6 +125,14 @@ export default defineConfig({
         inlineWorkboxRuntime: true,
         // Precache the bundled Outfit font too, so the app works offline.
         globPatterns: ['**/*.{js,css,html,woff2}'],
+        // Just after a deploy the website can still hand out the page before it. Kept as the new version, that page would
+        // ask for files that no longer exist, and the app wouldn't open again. With a fingerprint the phone refuses it,
+        // stays on the version it has and tries again at the next launch.
+        manifestTransforms: [(entries) => {
+          const integrity = `sha384-${createHash('sha384').update(readFileSync(builtPage)).digest('base64')}`
+          if (!entries.some((e) => e.url === 'index.html')) throw new Error('index.html is not in the offline files')
+          return { manifest: entries.map((e) => (e.url === 'index.html' ? { ...e, integrity } : e)) }
+        }],
       },
     }),
   ],

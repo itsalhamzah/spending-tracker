@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { keepScreensDuringUpdate } from '../src/update'
+import { keepScreensDuringUpdate, MissingScreen, reloadOnce, screenFrom } from '../src/update'
 
-const registration = new EventTarget()
+let registration: EventTarget & { installing?: object | null }
 const load = vi.fn(async () => {})
 const reload = vi.fn()
 
 beforeEach(() => {
+  registration = new EventTarget()
   sessionStorage.clear()
   vi.clearAllMocks()
   document.body.innerHTML = '<script type="application/json" id="screen-files">["/a/History.js","/a/Insights.js"]</script>'
@@ -18,21 +19,41 @@ afterEach(() => {
 })
 
 test('when an update starts coming in, the screens not opened yet are read first', async () => {
-  keepScreensDuringUpdate({ load, reload })
+  keepScreensDuringUpdate(load)
   await Promise.resolve()
   expect(load).not.toHaveBeenCalled()
   registration.dispatchEvent(new Event('updatefound'))
   expect(load.mock.calls).toEqual([['/a/History.js'], ['/a/Insights.js']])
-  expect(reload).not.toHaveBeenCalled()
 })
 
-test('a screen that is missing starts the new version, but not over and over', () => {
+test('an update that started before the app was ready is noticed too', async () => {
+  registration.installing = {}
+  keepScreensDuringUpdate(load)
+  await Promise.resolve()
+  expect(load.mock.calls).toEqual([['/a/History.js'], ['/a/Insights.js']])
+})
+
+test('reading a screen ahead of time may fail without starting the app again', async () => {
+  keepScreensDuringUpdate(load)
+  window.dispatchEvent(new Event('vite:preloadError'))
+  expect(reload).not.toHaveBeenCalled()
+  await expect(screenFrom(() => Promise.reject(new Error('gone')))()).rejects.toBeInstanceOf(MissingScreen)
+})
+
+test('the new version is started once, not over and over', () => {
   vi.useFakeTimers()
-  keepScreensDuringUpdate({ load, reload })
-  window.dispatchEvent(new Event('vite:preloadError'))
-  window.dispatchEvent(new Event('vite:preloadError'))
+  reloadOnce(reload)
+  vi.advanceTimersByTime(30_000) // a slow connection takes this long to fail
+  reloadOnce(reload)
   expect(reload).toHaveBeenCalledTimes(1)
-  vi.advanceTimersByTime(11_000)
-  window.dispatchEvent(new Event('vite:preloadError'))
+  vi.advanceTimersByTime(31_000)
+  reloadOnce(reload)
   expect(reload).toHaveBeenCalledTimes(2)
+})
+
+test('with storage blocked it does not start again at all', () => {
+  const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+  reloadOnce(reload)
+  expect(reload).not.toHaveBeenCalled()
+  blocked.mockRestore()
 })

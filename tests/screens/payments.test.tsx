@@ -184,3 +184,38 @@ test('switching a dollar amount to dinars does not turn its cents into hundreds'
   await userEvent.selectOptions(screen.getByLabelText('Currency'), 'IQD')
   expect(screen.getByLabelText('Amount')).toHaveValue('12')
 })
+
+test('a custom schedule: every 2 months, paid, then changed', async () => {
+  renderAt('/payments')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add payment' }))
+  await userEvent.type(screen.getByLabelText('Name'), 'Filter')
+  await userEvent.type(screen.getByLabelText('Amount'), '30000')
+  await userEvent.type(screen.getByLabelText('Next due'), '2026-12-31')
+  expect(screen.queryByLabelText('Every how many months?')).toBeNull()
+  await userEvent.selectOptions(screen.getByLabelText('Schedule'), 'Custom')
+  const months = screen.getByLabelText('Every how many months?')
+  expect(months).toHaveValue('2')
+  for (const bad of ['0', '1.5', 'two', '121', '-2']) {
+    await userEvent.clear(months)
+    await userEvent.type(months, bad)
+    expect(screen.getByText('Enter the months as a whole number from 1 to 120')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  }
+  await userEvent.clear(months)
+  await userEvent.type(months, '٢') // an Arabic keyboard
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('button', { name: 'Filter, 30,000 IQD, Every 2 months, in 30 days, Bills' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Monthly cost')).toHaveTextContent('About 15,000 IQD a month')
+
+  await userEvent.click(screen.getByRole('button', { name: /^Filter/ }))
+  expect(screen.getByLabelText('Schedule')).toHaveValue('custom')
+  expect(screen.getByLabelText('Every how many months?')).toHaveValue('2')
+  await userEvent.click(screen.getByRole('button', { name: 'Skip this one' }))
+  await waitFor(async () => expect((await db.recurring.toArray())[0]).toMatchObject({ every_months: 2, next_due: '2027-02-28', due_day: 31 }))
+
+  await userEvent.click(await screen.findByRole('button', { name: /^Filter/ }))
+  await userEvent.selectOptions(screen.getByLabelText('Schedule'), 'Monthly')
+  expect(screen.queryByLabelText('Every how many months?')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(async () => expect((await db.recurring.toArray())[0].every_months).toBe(1))
+})

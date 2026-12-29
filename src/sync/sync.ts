@@ -3,7 +3,7 @@ import { ApiError, callApi } from '../api/client'
 import { db } from '../db/db'
 import type { RecordOf, RecordTable } from '../db/records'
 import { toIqd } from '../domain/money'
-import type { Budget, Item, Receipt } from '../domain/types'
+import { type Budget, EVERY_MONTHS, type Item, type Receipt } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
 import { whenIdle } from '../idle'
 import { loadSettings, saveSettings } from '../settings'
@@ -44,6 +44,7 @@ interface PullData {
   moves?: SheetRecord<'moves'>[]
   recurring?: SheetRecord<'recurring'>[]
   debts?: SheetRecord<'debts'>[]
+  custom_schedules?: boolean // missing from a script that only reads the schedules in EVERY_MONTHS
   skipped: number
 }
 interface Bundle {
@@ -126,6 +127,13 @@ function setScriptOutdated(scriptOutdated: boolean) {
   if (loadSettings().scriptOutdated !== scriptOutdated) saveSettings({ scriptOutdated })
 }
 
+/**
+ * Payments an older Google script would store and then leave out of every answer, which removes them from the phone.
+ * They wait here until the script says it reads them.
+ */
+export const waitsForScript = (r: AnyRecord) =>
+  'every_months' in r && !EVERY_MONTHS.includes(r.every_months) && !loadSettings().customSchedules
+
 // How often the Sheet was changed from this phone. A pull compares it, to tell whether its answer may be out of date.
 let sheetChanges = 0
 
@@ -143,7 +151,7 @@ async function pushOnce(): Promise<PushResult> {
   const budgets = await db.budgets.where('sync_status').equals('pending').toArray()
   const recordWork = await Promise.all(RECORD_TABLES.map(async ({ table, tab }) => {
     const rows = await recordTable(table).where('sync_status').equals('pending').toArray()
-    return { table, tab, deletions: rows.filter((r) => r.deleted), saves: rows.filter((r) => !r.deleted) }
+    return { table, tab, deletions: rows.filter((r) => r.deleted), saves: rows.filter((r) => !r.deleted && !waitsForScript(r)) }
   }))
   const recordCount = recordWork.reduce((n, w) => n + w.deletions.length + w.saves.length, 0)
   let pushed = 0
@@ -343,6 +351,8 @@ export async function pullAll(): Promise<{ skipped: number }> {
     if (!(await applyPull(data, () => sheetChanges === asked))) continue
     if (loadSettings().skippedRows !== data.skipped) saveSettings({ skippedRows: data.skipped })
     if (data.debts) setScriptOutdated(false)
+    const customSchedules = data.custom_schedules === true
+    if (loadSettings().customSchedules !== customSchedules) saveSettings({ customSchedules })
     return { skipped: data.skipped }
   }
 }
@@ -393,7 +403,14 @@ export function syncNow(): Promise<SyncResult> {
   syncRun = (async () => {
     try {
       const push = await pushPending()
+      const couldRead = loadSettings().customSchedules
       const { skipped } = await pullAll()
+      // The script has been updated: what waited for that goes out now.
+      if (!couldRead && loadSettings().customSchedules) {
+        const { pushed, failed } = await pushPending()
+        push.pushed += pushed
+        push.failed += failed
+      }
       if (push.failed === 0) saveSettings({ lastSyncAt: new Date().toISOString() })
       return { ...push, skipped }
     } finally {

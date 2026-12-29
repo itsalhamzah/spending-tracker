@@ -5,7 +5,9 @@ export const UNITS = ['pc', 'kg', 'g', 'l', 'ml', 'pack'] as const
 export const PAYMENT_METHODS = ['cash', 'card', 'fib', 'zaincash', 'qi', 'other'] as const
 export const CURRENCIES = ['IQD', 'USD'] as const
 export const SOURCES = ['photo', 'file', 'voice', 'manual', 'text', 'recurring'] as const
-export const EVERY_MONTHS = [0, 1, 3, 6, 12] as const
+/** The schedules a payment offers in its list; every other whole number of months is a custom one. */
+export const EVERY_MONTHS: readonly number[] = [0, 1, 3, 6, 12]
+export const MAX_MONTHS = 120 // apps-script/Sheet.js reads no more
 export const DEBT_TYPES = ['lent', 'borrowed', 'got_back', 'paid_back'] as const
 
 export type Category = (typeof CATEGORIES)[number]
@@ -13,7 +15,6 @@ export type Unit = (typeof UNITS)[number]
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 export type Currency = (typeof CURRENCIES)[number]
 export type Source = (typeof SOURCES)[number]
-export type EveryMonths = (typeof EVERY_MONTHS)[number]
 export type DebtType = (typeof DEBT_TYPES)[number]
 export type MoveType = 'to_savings' | 'from_savings' | 'update'
 export type NormUnit = 'kg' | 'l' | 'pc' | 'pack'
@@ -145,7 +146,7 @@ export interface Recurring extends Synced {
   amount: number
   varies: boolean
   currency: Currency
-  every_months: EveryMonths
+  every_months: number // 0 = once
   due_day: number
   next_due: string
   pay_from: string

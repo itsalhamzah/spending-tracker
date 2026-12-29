@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { expect, test } from 'vitest'
-import { CATEGORIES, CURRENCIES, DEBT_TYPES, PAYMENT_METHODS, UNITS } from '../../src/domain/types'
+import { CATEGORIES, CURRENCIES, DEBT_TYPES, MAX_MONTHS, PAYMENT_METHODS, UNITS } from '../../src/domain/types'
 
 const S = createRequire(import.meta.url)('../../apps-script/Sheet.js')
 
@@ -125,7 +125,8 @@ const receiptBase = {
 test('new tabs round-trip and reject bad cells', () => {
   for (const [tab, record] of [['Income', income], ['Savings', place], ['Moves', move], ['Recurring', recurring]] as const)
     expect(S.recordFromRow(tab, S.rowFromRecord(tab, record), fmt)).toEqual(record)
-  expect(S.recordFromRow('Recurring', withCol(recRow, 'every_months', 2, 'Recurring'), fmt)).toBeNull()
+  for (const months of [0, 1, 2, 5, 12, MAX_MONTHS]) expect(S.recordFromRow('Recurring', withCol(recRow, 'every_months', months, 'Recurring'), fmt)?.every_months).toBe(months)
+  for (const bad of [-1, 1.5, MAX_MONTHS + 1, '', 'two']) expect(S.recordFromRow('Recurring', withCol(recRow, 'every_months', bad, 'Recurring'), fmt)).toBeNull()
   expect(S.recordFromRow('Recurring', withCol(recRow, 'every_months', '3', 'Recurring'), fmt).every_months).toBe(3)
   expect(S.recordFromRow('Recurring', withCol(recRow, 'due_day', 32, 'Recurring'), fmt)).toBeNull()
   expect(S.recordFromRow('Recurring', withCol(recRow, 'due_day', 1.5, 'Recurring'), fmt)).toBeNull()

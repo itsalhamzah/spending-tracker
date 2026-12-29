@@ -463,3 +463,56 @@ test('a dollar debt paid in dinars comes back from the Sheet with the same dinar
   await syncNow()
   for (const d of saved) expect(await db.debts.get(d.id)).toEqual({ ...d, sync_status: 'synced' })
 })
+
+/** A Sheet behind the real script code: it stores every row, and a pull leaves out the rows that script can't read. */
+function sheetBehind(anyMonths: boolean) {
+  const rows = new Map<string, any>()
+  return {
+    rows,
+    answer: (call: Call) => {
+      if (call.data?.tab === 'Recurring' && call.action === 'saveRecords') for (const r of call.data.records) rows.set(r.id, r)
+      if (call.action !== 'pull') return confirmAll(call)
+      const recurring = [...rows.values()].filter((r) => anyMonths || [0, 1, 3, 6, 12].includes(r.every_months))
+      return ok({ ...(confirmAll(call) as { data: object }).data, ...(anyMonths && { custom_schedules: true }), recurring, skipped: rows.size - recurring.length })
+    },
+  }
+}
+
+test('a payment every 2 months stays on the phone until the Google script reads it, then goes out by itself', async () => {
+  const old = sheetBehind(false)
+  handler = old.answer
+  const monthly = await saveRecord('recurring', internet)
+  await syncNow()
+  const own = await saveRecord('recurring', { ...internet, name: 'Filter', every_months: 2 })
+  await saveRecord('recurring', { ...monthly, every_months: 2 }) // changed after it was sent
+  await expect(syncNow()).resolves.toEqual({ pushed: 0, failed: 0, skipped: 0 })
+  await syncNow()
+  expect([...old.rows.values()].map((r) => r.every_months)).toEqual([1])
+  expect(await db.recurring.get(own.id)).toEqual(own)
+  expect(await db.recurring.get(monthly.id)).toMatchObject({ every_months: 2, sync_status: 'pending' })
+  expect(loadSettings().customSchedules).toBe(false)
+
+  const updated = sheetBehind(true)
+  old.rows.forEach((r, id) => updated.rows.set(id, r))
+  handler = updated.answer
+  await expect(syncNow()).resolves.toEqual({ pushed: 2, failed: 0, skipped: 0 })
+  expect([...updated.rows.values()].map((r) => r.every_months)).toEqual([2, 2])
+  await syncNow()
+  expect((await db.recurring.toArray()).map((r) => [r.every_months, r.sync_status])).toEqual([[2, 'synced'], [2, 'synced']])
+})
+
+test('the real script says that it reads custom schedules, and does', () => {
+  const S = createRequire(import.meta.url)('../../apps-script/Sheet.js')
+  const { sync_status: _s, deleted: _d, ...rent } = { ...internet, id: 'r1', every_months: 2, created_at: '', updated_at: '' } as Record<string, unknown>
+  const sheet = (tab: string) => {
+    const rows = tab === 'Recurring' ? [S.rowFromRecord(tab, rent)] : []
+    return {
+      getLastRow: () => rows.length + 1, getLastColumn: () => S.HEADERS[tab].length,
+      getRange: (row: number) => ({ getValues: () => (row === 1 ? [S.HEADERS[tab]] : rows) }),
+    }
+  }
+  vi.stubGlobal('Session', { getScriptTimeZone: () => 'Asia/Baghdad' })
+  vi.stubGlobal('PropertiesService', { getScriptProperties: () => ({ getProperty: () => 'sheet' }) })
+  vi.stubGlobal('SpreadsheetApp', { openById: () => ({ getSheetByName: sheet }) })
+  expect(S.readAll()).toMatchObject({ custom_schedules: true, skipped: 0, recurring: [{ id: 'r1', every_months: 2 }] })
+})

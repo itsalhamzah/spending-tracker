@@ -21,6 +21,13 @@ describe('schedule', () => {
     expect(addMonthsKeepingDay('2027-03-31', -1, 31)).toBe('2027-02-28')
   })
 
+  test('every 2 months keeps the day over a short month', () => {
+    const dates = ['2026-12-31']
+    for (let i = 0; i < 3; i++) dates.push(nextDueAfter({ next_due: dates[i], every_months: 2, due_day: 31 })!)
+    expect(dates).toEqual(['2026-12-31', '2027-02-28', '2027-04-30', '2027-06-30'])
+    expect(nextDueAfter({ next_due: '2027-06-30', every_months: 2, due_day: 31 })).toBe('2027-08-31')
+  })
+
   test('daysUntil counts whole days, negative when past', () => {
     expect(daysUntil('2026-12-03', '2026-12-01')).toBe(2)
     expect(daysUntil('2026-11-28', '2026-12-01')).toBe(-3)
@@ -32,6 +39,7 @@ describe('schedule', () => {
     expect(nextDueAfter({ next_due: '2026-12-15', every_months: 0, due_day: 15 })).toBeNull()
     expect([0, 1, 5, -1, -3].map(dueLabel)).toEqual(['today', 'tomorrow', 'in 5 days', '1 day late', '3 days late'])
     expect(EVERY_MONTHS.map(scheduleLabel)).toEqual(['Once', 'Monthly', 'Every 3 months', 'Every 6 months', 'Yearly'])
+    expect([2, 5, 18].map(scheduleLabel)).toEqual(['Every 2 months', 'Every 5 months', 'Every 18 months'])
   })
 
   test('dueSoon lists overdue first and skips later, ended and deleted payments', () => {

@@ -7,7 +7,7 @@ import { itemsBetween, listBudgets } from '../db/repo'
 import { useBalances } from '../hooks/useBalances'
 import { useDebts } from '../hooks/useDebts'
 import { usePendingCount } from '../hooks/usePendingCount'
-import { useSettings } from '../hooks/useSettings'
+import { useScriptWaits } from '../hooks/useScriptWaits'
 import { useToday } from '../hooks/useToday'
 import { monthBudgets } from '../insights/budgets'
 import { daysUntil } from '../money/schedule'
@@ -39,7 +39,7 @@ export function MoneyScreen() {
   const balances = useBalances()
   const debts = useDebts()
   const pending = usePendingCount()
-  const { scriptOutdated } = useSettings()
+  const scriptWaits = useScriptWaits()
   const plans = useLiveQuery(async () => {
     const month = today.slice(0, 7)
     const [recurring, limits, items] = await Promise.all([listRecords('recurring'), listBudgets(), itemsBetween(`${month}-01`, `${month}-31`)])
@@ -84,7 +84,7 @@ export function MoneyScreen() {
         <Row to="/budgets" icon={<Gauge size={18} />} color="#338ced" title="Budgets"
           alert={plans.over > 0 && `${plans.over} over`} sub={plans.budgets ? count(plans.budgets, 'limit', 'limits') : 'Set a limit for a month'} />
         <Row to="/settings" icon={<Settings size={18} />} title="Settings"
-          sub={scriptOutdated ? 'Your Google script needs an update' : pending > 0 ? `${pending} waiting to sync` : 'Dollar rate, sync, defaults'} />
+          sub={scriptWaits ? 'Your Google script needs an update' : pending > 0 ? `${pending} waiting to sync` : 'Dollar rate, sync, defaults'} />
       </ul>
     </Screen>
   )

@@ -58,7 +58,7 @@ test('callApi gives up after the timeout with NETWORK', async () => {
 test('settings have defaults, merge patches and survive bad storage', () => {
   localStorage.clear()
   expect(loadSettings()).toEqual({ apiUrl: '', token: '', usdToIqd: null, defaultCurrency: 'IQD', defaultPayment: 'cash',
-    lastSyncAt: null, sheetUrl: null, sheetId: null, skippedRows: 0, hideAmounts: false, scriptOutdated: false })
+    lastSyncAt: null, sheetUrl: null, sheetId: null, skippedRows: 0, hideAmounts: false, scriptOutdated: false, customSchedules: null })
   saveSettings({ usdToIqd: 1310 })
   expect(saveSettings({ defaultPayment: 'fib' })).toMatchObject({ usdToIqd: 1310, defaultPayment: 'fib' })
   expect(JSON.parse(localStorage.getItem('spending.settings')!)).toMatchObject({ usdToIqd: 1310, defaultPayment: 'fib' })

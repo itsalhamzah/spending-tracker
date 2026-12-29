@@ -1,9 +1,10 @@
 import 'fake-indexeddb/auto'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ApiError, callApi } from '../../src/api/client'
 import { db } from '../../src/db/db'
+import { saveRecord } from '../../src/db/records'
 import { loadSettings, saveSettings } from '../../src/settings'
 import { pullAll, syncNow } from '../../src/sync/sync'
 import { renderAt } from './helpers'
@@ -129,4 +130,19 @@ test('says when the Google script is too old for debts, and Money points there',
   expect(link).toHaveTextContent('Your Google script needs an update')
   await userEvent.click(link)
   expect(await screen.findByText('Your Google script needs an update before debts reach the Sheet. Everything else is synced.')).toBeInTheDocument()
+})
+
+test('says when payments with a custom schedule wait for a newer Google script', async () => {
+  const filter = { name: 'Filter', category: 'Bills', amount: 30000, varies: false, currency: 'IQD', due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true } as const
+  await saveRecord('recurring', { ...filter, every_months: 1 })
+  saveSettings({ customSchedules: false })
+  renderAt('/settings')
+  expect(await screen.findByText('1 entry')).toBeInTheDocument()
+  expect(screen.queryByText(/needs an update/)).toBeNull()
+  await saveRecord('recurring', { ...filter, every_months: 2 })
+  expect(await screen.findByText('Your Google script needs an update before payments with a custom schedule reach the Sheet. Everything else is synced.')).toBeInTheDocument()
+  act(() => { saveSettings({ scriptOutdated: true }) })
+  expect(await screen.findByText(/before debts and payments with a custom schedule reach/)).toBeInTheDocument()
+  act(() => { saveSettings({ scriptOutdated: false, customSchedules: true }) })
+  await waitFor(() => expect(screen.queryByText(/needs an update/)).toBeNull())
 })

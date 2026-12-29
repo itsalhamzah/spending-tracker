@@ -1,4 +1,4 @@
-import type { EveryMonths, Recurring } from '../domain/types'
+import type { Recurring } from '../domain/types'
 
 const DAY_MS = 86_400_000
 
@@ -37,13 +37,12 @@ export function dueLabel(days: number): string {
   return `${n} ${n === 1 ? 'day' : 'days'} late`
 }
 
-export function scheduleLabel(every: EveryMonths): string {
+export function scheduleLabel(every: number): string {
   switch (every) {
     case 0: return 'Once'
     case 1: return 'Monthly'
-    case 3: return 'Every 3 months'
-    case 6: return 'Every 6 months'
     case 12: return 'Yearly'
+    default: return `Every ${every} months`
   }
 }
 

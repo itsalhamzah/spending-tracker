@@ -5,6 +5,7 @@ import { dayLabel, localDate } from '../domain/dates'
 import { parseAmount } from '../domain/money'
 import { CURRENCIES, type Currency, PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from '../domain/types'
 import { usePendingCount } from '../hooks/usePendingCount'
+import { useScriptWaits } from '../hooks/useScriptWaits'
 import { useSettings } from '../hooks/useSettings'
 import { saveSettings } from '../settings'
 import { pullAll, syncNow } from '../sync/sync'
@@ -28,6 +29,7 @@ function lastSyncText(iso: string | null): string {
 export function SettingsScreen() {
   const settings = useSettings()
   const pending = usePendingCount()
+  const scriptWaits = useScriptWaits()
   const [url, setUrl] = useState(settings.apiUrl)
   const [token, setToken] = useState(settings.token)
   const [rate, setRate] = useState(settings.usdToIqd === null ? '' : RATE_FORMAT.format(settings.usdToIqd))
@@ -130,8 +132,8 @@ export function SettingsScreen() {
         <StatusRow label="Last sync">{lastSyncText(settings.lastSyncAt)}</StatusRow>
         <StatusRow label="Waiting to sync">{pending === 0 ? 'Nothing waiting' : `${pending} ${pending === 1 ? 'entry' : 'entries'}`}</StatusRow>
       </dl>
-      {settings.scriptOutdated && (
-        <p className="mt-3 text-sm text-warn">Your Google script needs an update before debts reach the Sheet. Everything else is synced.</p>
+      {scriptWaits && (
+        <p className="mt-3 text-sm text-warn">{`Your Google script needs an update before ${scriptWaits} reach the Sheet. Everything else is synced.`}</p>
       )}
       {settings.skippedRows > 0 && (
         <p className="mt-3 text-sm text-warn">

@@ -27,7 +27,7 @@ const CURRENCY_LIST = ['IQD', 'USD']
 const SOURCE_LIST = ['photo', 'file', 'voice', 'manual', 'text', 'recurring']
 const MOVE_TYPE_LIST = ['to_savings', 'from_savings', 'update']
 const DEBT_TYPE_LIST = ['lent', 'borrowed', 'got_back', 'paid_back']
-const EVERY_MONTHS_LIST = [0, 1, 3, 6, 12]
+const MAX_MONTHS = 120 // months between two payments; the app has the same limit (src/domain/types.ts)
 
 // How each column is read back. A list means "one of these values".
 const FIELD_TYPES = {
@@ -105,7 +105,7 @@ function readCell_(type, v, formatDate) {
     }
     case 'everyMonths': {
       const n = isEmptyCell_(v) ? INVALID : readNumber_(v)
-      return n !== INVALID && EVERY_MONTHS_LIST.indexOf(n) >= 0 ? n : INVALID
+      return n !== INVALID && Number.isInteger(n) && n >= 0 && n <= MAX_MONTHS ? n : INVALID
     }
     case 'dueDay': {
       const n = isEmptyCell_(v) ? INVALID : readNumber_(v)
@@ -386,7 +386,8 @@ function readAll() {
   const moves = read('Moves')
   const recurring = read('Recurring')
   const debts = read('Debts')
-  return { receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, skipped: skipped }
+  // custom_schedules tells the app that a payment may repeat after any number of months: it holds such payments back until then.
+  return { custom_schedules: true, receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, skipped: skipped }
 }
 
-if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, DEBT_TYPE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan }
+if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, DEBT_TYPE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan, readAll }

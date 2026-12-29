@@ -13,6 +13,8 @@ export interface Settings {
   /** Blurs every amount, for when someone else can see the screen. */
   hideAmounts: boolean
   scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated
+  /** Whether the Google script reads custom schedules, as its last answer said; null before the first one. */
+  customSchedules: boolean | null
 }
 
 const KEY = 'spending.settings'
@@ -31,6 +33,7 @@ const DEFAULTS: Settings = {
   skippedRows: 0,
   hideAmounts: false,
   scriptOutdated: false,
+  customSchedules: null,
 }
 
 // The last text read from storage and what it meant: while the text is the same, every component shares one object.

@@ -216,3 +216,40 @@ test('the count of skipped rows is saved when it changes', async () => {
   await pull(sheet())
   expect(loadSettings().skippedRows).toBe(0)
 })
+
+test.each(TABLES)('a write to %s that fails in the middle of a pull leaves everything as it was', async (table) => {
+  await pull({ ...sheet(), skipped: 1 })
+  const before = await everything()
+  // Every tab changes: a row edited, one gone, one new.
+  const other = edited((s) => {
+    for (const t of TABLES.filter((t) => t !== 'budgets' && t !== 'items')) { s[t][0].note = 'by hand'; s[t].push({ ...s[t][0], id: `new ${t}` }) }
+    s.receipts.splice(1, 1)
+    s.items = [item('a', 'R1', { line_total: 9000 }), item('new', 'R1')]
+    s.budgets = [{ category: 'Food', monthly_limit_iqd: 1, updated_at: AT }, { category: 'Bills', monthly_limit_iqd: 2, updated_at: AT }]
+    s.skipped = 5
+  })
+  const store = IDBObjectStore.prototype
+  const { put } = store
+  let failed = 0
+  store.put = function (value, key) {
+    if (this.name === table && ++failed) throw new DOMException('disk full', 'QuotaExceededError')
+    return put.call(this, value, key)
+  }
+  try { await expect(pull(other)).rejects.toThrow('disk full') } finally { store.put = put }
+  expect(failed).toBeGreaterThan(0)
+  expect(await everything()).toEqual(before)
+  expect(loadSettings().skippedRows).toBe(1)
+  // The next pull brings it all.
+  await pull(other)
+  expect(await db.receipts.get('new receipts')).toBeDefined()
+  expect((await db.items.toArray()).map((i) => i.id)).toEqual(['a', 'new'])
+})
+
+test('a reply without the newer tables leaves those tables alone', async () => {
+  await pull(sheet())
+  const before = await everything()
+  const { receipts, items, budgets, skipped } = edited((s) => { s.receipts[0].note = 'by hand' })
+  expect(await writes(() => pull({ receipts, items, budgets, skipped }))).toEqual(['put receipts R1'])
+  expect(before.debts).toHaveLength(1)
+  for (const t of TABLES.slice(3)) expect(await db.table(t).toArray()).toEqual(before[t])
+})

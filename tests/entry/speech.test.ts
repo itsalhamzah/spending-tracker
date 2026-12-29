@@ -359,3 +359,19 @@ describe('a pause between how much and what', () => {
     ['apples, 2 kg, tomatoes 3000', 'no'],
   ])
 })
+
+describe('found in the last check', () => {
+  each([
+    ['last month rent 200000', 'Last Month Rent 200000'],
+    ['last month electricity bill 18000', 'Last Month Electricity Bill 18000'],
+    ['bread 500, last month rent 200000', 'Bread 500 + Last Month Rent 200000'],
+    ['last week taxi 5000', 'no'], // which day?
+    ['last month I paid rent 200000', 'no'],
+    ['last month paid rent 200000', 'no'],
+    ['lunch at thousand', 'no'], // 1000 or 8000?
+    ['lunch ate thousand', 'Lunch 8000'],
+    ['10 eggs at a thousand each', '10 Egg each1000'],
+    ['a shirt for 25,002 pairs of socks for 4000', 'Shirt 25000 + 2 Pair Sock 4000'],
+    ['taxi for 5003 coffees for 6000', 'Taxi 5000 + 3 Coffee 6000'],
+  ])
+})

@@ -308,7 +308,9 @@ Dictated text (`src/entry/speech.ts`)
 - "Taxi for thousand" is 4,000, but "I bought gum for thousand" is refused, because it can be 1,000 or 4,000.
 - A price that belongs to nothing, or a quantity in the middle of a sentence, is reported and never dropped.
 - Checked with 136 sentences the rules were not written for: 107 right, 18 refused, 2 wrong amounts. The version before had 60 right and 30 wrong amounts.
-- Still wrong: "lunch at thousand" is 1,000, a shirt for "25,002 pairs of socks" is 25,002, and "texting 5000" can't be told from a name.
+- "Lunch at thousand" is refused, because it can be 1,000 or 8,000.
+- "Last month rent 200000" is a bill, saved today. "Last week taxi 5000" is refused, because the day isn't known.
+- Still wrong: "taxi 5003" with nothing after it is 5,003, and "texting 5000" can't be told from a name.
 
 Amounts and pasted text (`src/entry/pasted.ts`, `src/domain/money.ts`)
 - A small decimal in dinars means thousands: "milk 1.5" is 1,500, also in debts. In dollars it stays 1.5.

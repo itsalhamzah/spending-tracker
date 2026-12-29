@@ -71,6 +71,7 @@ function homophones(ws: Word[]): Word[] {
   return ws.map((w, i) => {
     const before = ws[i - 1], next = ws[i + 1]
     if (says(w, 'hundreds') && afterNumber(ws, i)) return as(w, 'hundred')
+    if (says(w, 'at') && says(next, 'thousand')) return unreadable(w) // "lunch at thousand": 1000 or 8000?
     if (says(w, 'to|too') && isUnit(next) && next.lw.endsWith('s')) return as(w, 'two')
     if (!own(HEARD_AS, w.lw) || !isScale(next) || afterNumber(ws, i)) return w
     if (says(w, 'won') && (SPEAKER.has(before?.lw) || (!isNameWord(before) && says(ws[isCurrency(ws[i + 2]) ? i + 3 : i + 2], 'from|in|at')))) return w // winnings
@@ -145,7 +146,8 @@ function mergedNumbers(ws: Word[]): Word[] {
     const n = digits(w), count = n % SMALLEST_NOTE, next = ws[i + 1]
     const follows = (isUnit(next) && !says(next, 'g|gram|grams|ml')) || isNameWord(next) // "cheese 525 grams"
     const priced = ws.slice(i + 2).some((x) => digits(x) >= SMALLEST_NOTE)
-    return n > SMALLEST_NOTE && count > 0 && count < 50 && isNameWord(ws[i - 1]) && follows && priced ? [as(w, String(n - count)), as(w, String(count))] : [w]
+    const named = isNameWord(ws[says(ws[i - 1], 'for') ? i - 2 : i - 1]) // "a shirt for 25,002 pairs of socks for 4000"
+    return n > SMALLEST_NOTE && count > 0 && count < 50 && named && follows && priced ? [as(w, String(n - count)), as(w, String(count))] : [w]
   })
 }
 

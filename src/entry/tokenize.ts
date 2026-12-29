@@ -267,7 +267,7 @@ export function tokenize(text: string, today: string): Tokens {
     if (/^(expense|spending|entry)$/.test(lw) && atStart() && isStop(after)) { i++; continue }
     if (lw === 'put' && atStart() && !isStop(after) && ws[numberAt(ws, i + 1)?.next ?? -1]?.lw === 'for') { i++; continue } // "Put 6000 for lunch"
     if ((lw === 'only' || lw === 'something') && prev()?.k === 'num') { i++; continue } // "5000 only on lunch"
-    const wrong = firstPhrase(ws, i, NEVER_PHRASES) ?? (atStart() ? firstPhrase(ws, i, NEVER_OPENING) : null)
+    const wrong = firstPhrase(ws, i, NEVER_PHRASES) ?? (atStart() && !lastBill(ws, i) ? firstPhrase(ws, i, NEVER_OPENING) : null)
     if (wrong && !isStop(ws[wrong])) { i = add(i, wrong, 'bad'); continue }
     const empty = firstPhrase(ws, i, EMPTY_PHRASES)
     if (empty) { i = empty; continue }
@@ -362,6 +362,10 @@ export function tokenize(text: string, today: string): Tokens {
   const joined = toks.filter((t, i) => !(t.k === 'break' && t.mark === 'comma' && toks[i - 1]?.k === 'word' && toks[i + 1]?.k === 'num' && toks[i + 2]?.k === 'unit' && (!toks[i + 3] || toks[i + 3].k === 'break')))
   return { toks: joined, payment, date, dollarSign: text.includes('$'), twoDays }
 }
+
+/** "Last month rent", "last month electricity bill": which bill it is, not the day it was paid. */
+const lastBill = (ws: Word[], i: number) => phraseAt(ws, i, 'last week|month|year') !== null && isNameWord(ws[i + 2])
+  && [ws[i + 2], ws[i + 3]].some((w) => /^(rent|bills?|electricity|internet|wifi|generator|subscription|tuition|installments?|fees?)$/.test(w?.lw ?? ''))
 
 /**
  * Cash from the bank is moved, not spent: "I took 100,000 out (of the bank)", "cash from the ATM", "withdrawal 50,000". Returns where

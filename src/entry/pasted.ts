@@ -28,9 +28,10 @@ export type SummaryKind = keyof typeof LABELS
 export interface SummaryLine { kind: SummaryKind; label: string; start: number; end: number; num: string; cur: Currency | null }
 
 const ANY_LABEL = Object.entries(LABELS).map(([kind, label]) => `(?<${kind}>${label})`).join('|')
+// Each optional part brings its own spaces: with two patterns for the same ones, a long gap would take seconds to give up on.
 const LINE = new RegExp(
-  `(?<=^|[\\n,;.،]\\s*|\\d\\s+|${CUR}\\s+)(?:${ANY_LABEL})${COUNTED}(?:[ \\t]*\\(?\\d{1,2}(?:\\.\\d+)?[ \\t]*%\\)?)?[ \\t]*[:=.–-]*[ \\t]*`
-  + `(?<before>${CUR})?[ \\t]*[-(]?(?<num>${NUM})\\)?[ \\t]*(?<after>${CUR})?(?=[ \\t]*(?:$|[\\n;&]|[,.،](?!\\d)|(?:and|${Object.values(LABELS).join('|')})(?![\\p{L}\\d])))`, 'gimu')
+  `(?<=^|[\\n,;.،]\\s*|\\d\\s+|${CUR}\\s+)(?:${ANY_LABEL})${COUNTED}(?:[ \\t]*\\(?\\d{1,2}(?:\\.\\d+)?[ \\t]*%\\)?)?(?:[ \\t]*[:=.–-]+)?`
+  + `(?:[ \\t]*(?<before>${CUR}))?[ \\t]*[-(]?(?<num>${NUM})\\)?(?:[ \\t]*(?<after>${CUR}))?(?=[ \\t]*(?:$|[\\n;&]|[,.،](?!\\d)|(?:and|${Object.values(LABELS).join('|')})(?![\\p{L}\\d])))`, 'gimu')
 
 /** The lines under a receipt's items, each a label and an amount: "Grand Total: 10,250 IQD", "Tax (5%) 500", "Change 4,750". */
 export function summaryLines(text: string): SummaryLine[] {

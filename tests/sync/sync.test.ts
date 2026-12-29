@@ -300,13 +300,20 @@ test('syncNow refuses to run before Settings has a URL and token', async () => {
 
 test('installSyncTriggers syncs on start, when back online and when visible again; cleanup stops it', async () => {
   handler = confirmAll
+  // Waits for the sync to end, not only for its pull to be asked: a trigger during a sync shares it.
+  let last: string | null = null
+  const synced = async (pulls: number) => {
+    await vi.waitFor(() => expect(loadSettings().lastSyncAt).not.toBe(last))
+    last = loadSettings().lastSyncAt
+    expect(calls.filter((c) => c.action === 'pull')).toHaveLength(pulls)
+  }
   const stop = installSyncTriggers()
-  await vi.waitFor(() => expect(calls.filter((c) => c.action === 'pull')).toHaveLength(1))
+  await synced(1)
   window.dispatchEvent(new Event('online'))
-  await vi.waitFor(() => expect(calls.filter((c) => c.action === 'pull')).toHaveLength(2))
+  await synced(2)
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
   document.dispatchEvent(new Event('visibilitychange'))
-  await vi.waitFor(() => expect(calls.filter((c) => c.action === 'pull')).toHaveLength(3))
+  await synced(3)
   stop()
   window.dispatchEvent(new Event('online'))
   await new Promise((r) => setTimeout(r, 50))

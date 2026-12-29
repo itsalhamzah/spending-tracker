@@ -126,6 +126,16 @@ function setScriptOutdated(scriptOutdated: boolean) {
   if (loadSettings().scriptOutdated !== scriptOutdated) saveSettings({ scriptOutdated })
 }
 
+// How often the Sheet was changed from this phone. A pull compares it, to tell whether its answer may be out of date.
+let sheetChanges = 0
+
+/** A request that changes the Sheet. It is counted before the phone notes the rows as sent. */
+async function send<T>(action: string, data: unknown): Promise<T> {
+  const reply = await callApi<T>(action, data)
+  sheetChanges++
+  return reply
+}
+
 async function pushOnce(): Promise<PushResult> {
   const pending = await db.receipts.where('sync_status').equals('pending').toArray()
   const deletions = pending.filter((r) => r.deleted)
@@ -142,7 +152,7 @@ async function pushOnce(): Promise<PushResult> {
 
   if (deletions.length) {
     try {
-      await callApi('deleteReceipts', { ids: deletions.map((r) => r.id) })
+      await send('deleteReceipts', { ids: deletions.map((r) => r.id) })
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
       return stop(deletions.length + batches.flat().length + budgets.length + recordCount)
@@ -160,7 +170,7 @@ async function pushOnce(): Promise<PushResult> {
     let saved: Array<{ id: string; receipt_image: string | null }>
     try {
       const receipts = await Promise.all(batches[b].map(bundleFor))
-      saved = (await callApi<{ saved: typeof saved }>('upsertReceipts', { receipts })).saved
+      saved = (await send<{ saved: typeof saved }>('upsertReceipts', { receipts })).saved
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
       return stop(batches.slice(b).flat().length + budgets.length + recordCount)
@@ -170,7 +180,7 @@ async function pushOnce(): Promise<PushResult> {
 
   if (budgets.length) {
     try {
-      await callApi('saveBudgets', { budgets: budgets.map(toBudgetRecord) })
+      await send('saveBudgets', { budgets: budgets.map(toBudgetRecord) })
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
       return stop(budgets.length + recordCount)
@@ -196,7 +206,7 @@ async function pushOnce(): Promise<PushResult> {
     }
     for (const { action, rows, payload } of requests) {
       try {
-        await callApi(action, payload)
+        await send(action, payload)
       } catch (e) {
         if (!(e instanceof ApiError)) throw e
         // Only updating the script helps, so this isn't counted as failed: debts wait on the phone, the rest is synced.
@@ -322,10 +332,23 @@ async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[
 /**
  * Copies the Sheet over the phone's synced records (spec §7.6): pending records stay, synced records the
  * Sheet no longer has are removed, and amount_iqd (items, income, moves, debts) and each receipt's items_total are
- * recalculated from what the Sheet holds. Runs in one transaction.
+ * recalculated from what the Sheet holds. An answer from before something this phone has sent meanwhile would undo that,
+ * so then the Sheet is asked again.
  */
 export async function pullAll(): Promise<{ skipped: number }> {
-  const data = await callApi<PullData>('pull')
+  for (;;) {
+    while (pushRun) await pushRun.catch(() => {}) // it is about to change the Sheet
+    const asked = sheetChanges
+    const data = await callApi<PullData>('pull')
+    if (!(await applyPull(data, () => sheetChanges === asked))) continue
+    if (loadSettings().skippedRows !== data.skipped) saveSettings({ skippedRows: data.skipped })
+    if (data.debts) setScriptOutdated(false)
+    return { skipped: data.skipped }
+  }
+}
+
+/** Puts what the Sheet holds on the phone, in one transaction, or does nothing and returns false when it isn't `current`. */
+async function applyPull(data: PullData, current: () => boolean): Promise<boolean> {
   const itemsByReceipt = new Map<string, ItemRecord[]>()
   for (const item of data.items) {
     const list = itemsByReceipt.get(item.receipt_id)
@@ -333,8 +356,10 @@ export async function pullAll(): Promise<{ skipped: number }> {
     else itemsByReceipt.set(item.receipt_id, [item])
   }
 
-  await db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts], async () => {
+  return db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts], async () => {
     const [local, localItems, localBudgets] = await Promise.all([db.receipts.toArray(), db.items.toArray(), db.budgets.toArray()])
+    // Asked after reading: from here on, rows being sent can't be noted as sent until this is done, and waiting rows are kept.
+    if (!current()) return false
     const { pending, gone } = sortLocal(local, data.receipts.map(idOf), idOf)
     const incoming = data.receipts.filter((r) => !pending.has(r.id)).map((r) => {
       const receipt = receiptFromRecord(r)
@@ -356,11 +381,8 @@ export async function pullAll(): Promise<{ skipped: number }> {
     await writeChanges<Budget>('budgets', localBudgets, budgets.gone, limits, categoryOf)
 
     for (const { table } of RECORD_TABLES) await pullRecords(table, data[table])
+    return true
   })
-
-  if (loadSettings().skippedRows !== data.skipped) saveSettings({ skippedRows: data.skipped })
-  if (data.debts) setScriptOutdated(false)
-  return { skipped: data.skipped }
 }
 
 let syncRun: Promise<SyncResult> | null = null

@@ -78,7 +78,7 @@ export const LINKS = new Set(['was', 'were', 'is', 'are', 'cost', 'costs', 'cost
 export const LINK_PHRASES = ['came|comes|come out|up? to', 'charged me|us', 'took me|us']
 /** Money coming in, money moved, nothing bought, not yet, or a slip: never read as spending. */
 export const NOT_SPENDING = new Set([
-  'sold', 'saved', 'won', 'no', 'bonus', 'budget',
+  'sold', 'saved', 'won', 'no', 'budget',
 ])
 export const NEVER_SPENDING = new Set([
   'tomorrow', 'will', 'would', 'should', 'gonna', 'owe', 'owes', 'owed', 'salary', 'paycheck', 'refund', 'refunded', 'cashback', 'sorry', 'oops', 'wait', 'or', 'euro', 'euros', 'pounds', 'lira', 'riyal', 'riyals', 'dirham', 'dirhams',
@@ -89,11 +89,28 @@ export const NEVER_SPENDING = new Set([
 ])
 
 /** The same, for words that mean it only together, or only at the start of a sentence. */
-export const NEVER_PHRASES = ['balance|budget|dollar is|was', 'discount of', 'price is|was', "i'll|we'll", 'thinking of|about', 'planning|going|supposed|about to', 'is|are due', 'i|we was|were paid|given', 'oh|owns|own me|us', 'out of the? bank|atm|savings', 'eid money', 'bonus of', 'my|the|a|monthly allowance|bonus', 'budget for|is']
-export const NEVER_OPENING = ['next week|month|year', 'delete|undo|remove|cancel', 'need|have|want|got to', 'last week|month|year', 'is|are|should|can|could|do|does|did|how|why|where|who|will|would']
+export const NEVER_PHRASES = ['balance|budget|dollar is|was', 'discount of', 'price is|was', "i'll|we'll", 'thinking of|about', 'planning|going|supposed|about to', 'is|are due', 'i|we was|were paid|given', 'oh|owns|own me|us', 'out of the? bank|atm|savings', 'eid money', 'budget for|is']
+export const NEVER_OPENING = ['next week|month|year', 'delete|undo|remove|cancel', 'need|have|want|got to', 'must|gotta|to pay|buy', 'last week|month|year', 'is|are|should|can|could|do|does|did|how|why|where|who|will|would']
+
+/**
+ * An item with only this for a name is money coming in, put aside or not paid yet, unless he says he paid it: "income 500000",
+ * "December wage 50000", "profit from the shop", "rent due 300,000". "Income tax", "bonus card" and "savings account fee" are bought.
+ */
+export const NOT_SPENT = /(?:^|\s)(?:income|wage|allowance|bonus|profit|stipend|scholarship|pension|revenue|earning|saving|save|due)$/i
+export const MONEY_FROM = /\bpocket money\b|\b(?:income|profits?|wages?|bonus|allowance) (?:from|of|for|on)\b/i
+/** What an amount can be called without being a purchase: "change 750", "discount 500". */
+export const NO_ITEM = /^(?:(?:sub)?total|change|discount|money)$/i
+/** "50000 from dad" and "gift from dad 50000" are money coming in, unlike "5000 from KFC". */
+const RELATION = '(?:my |the |a )?(?:dad|mom|mum|father|mother|brother|sister|uncle|aunt|cousin|friend|boss|company|work|job|client|customer)'
+export const GIVER = new RegExp(`^(?:gift|${RELATION})$`, 'i')
+export const FROM_SOMEONE = new RegExp(`\\bfrom ${RELATION}\\b`, 'i')
+/** Where he was rather than where he bought something: "coffee at work 2000, lunch at KFC 8000" has one shop. */
+export const NOT_SHOPS = /^(?:home|work|(?:the )?(?:office|university|college|school|class)|erbil|hawler|baghdad|sulaimani|sulaymaniyah|sulaimaniyah|slemani|duhok|kirkuk|mosul|basra|najaf|karbala|halabja|iraq|kurdistan)$/i
+/** "To buy: milk 1000, bread 500" is a plan, not a shop. */
+export const PLANS = /^(?:to (?:buy|pay|get)|(?:i )?need|wish ?list|(?:shopping|grocery) list|plan|budget)$/i
 
 /** Words before "card" that make it something you buy, not a way to pay. */
-export const CARD_KINDS = new Set(['phone', 'sim', 'gift', 'recharge', 'memory', 'sd', 'asiacell', 'korek', 'zain', 'id', 'business', 'birthday', 'greeting', 'game', 'bus', 'graphics', 'scratch', 'internet', 'balance'])
+export const CARD_KINDS = new Set(['phone', 'sim', 'gift', 'recharge', 'memory', 'sd', 'asiacell', 'korek', 'zain', 'id', 'business', 'birthday', 'greeting', 'game', 'bus', 'graphics', 'scratch', 'internet', 'balance', 'bonus', 'discount', 'loyalty', 'membership'])
 /** Words that take a number into their name ("iPhone 15"). */
 export const NUMBERED = new Set(['iphone', 'ipad', 'samsung', 'galaxy', 'playstation', 'ps', 'xbox', 'windows', 'redmi', 'pixel', 'fifa', 'size', 'number', 'airpods', 'cafe', 'level', 'room'])
 export const RIDES = new Set(['taxi', 'careem', 'uber', 'bus', 'car', 'train', 'cab'])

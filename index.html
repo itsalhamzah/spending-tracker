@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Dark before any style is read, so opening the app never starts with a white page. -->
+    <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#0b0b0c" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -10,9 +12,42 @@
     <link rel="icon" type="image/png" href="icons/icon-192.png" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png" />
     <title>Spending Tracker</title>
+    <!-- The build puts these styles inside the page (vite.config.ts). -->
+    <link rel="stylesheet" href="/src/index.css" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!--
+        The frame of the app, on screen while its code is still loading. React replaces all of it in one step, so it must
+        look exactly like Screen, AddButton and TabBar: tests/index-html.test.tsx fails when they differ. The tabs are plain
+        links, so a tap that comes before the app is ready still opens that screen.
+      -->
+      <div class="min-h-dvh bg-bg text-text">
+        <main class="app-main mx-auto max-w-[480px]">
+          <div class="mb-4 flex min-h-11 items-center justify-between gap-3">
+            <div class="flex min-w-0 items-center">
+              <h1 class="min-w-0 truncate text-2xl font-semibold tracking-tight">Home</h1>
+            </div>
+          </div>
+          <a href="#/add" aria-label="Add spending" class="add-button fixed z-31 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-black active:scale-95"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></a>
+        </main>
+        <nav aria-label="Main" class="tab-bar fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur">
+          <ul class="tab-list mx-auto flex max-w-[480px]">
+            <li class="flex-1"><a href="#/" class="tab-link flex min-h-[52px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-xs font-medium text-accent"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span>Home</span></a></li>
+            <li class="flex-1"><a href="#/history" class="tab-link flex min-h-[52px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-xs font-medium text-muted"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></svg><span>History</span></a></li>
+            <li class="flex-1 after-add"><a href="#/insights" class="tab-link flex min-h-[52px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-xs font-medium text-muted"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"></path><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path></svg><span>Insights</span></a></li>
+            <li class="flex-1"><a href="#/money" class="tab-link flex min-h-[52px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-xs font-medium text-muted"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></svg><span>Money</span></a></li>
+          </ul>
+        </nav>
+      </div>
+      <script>
+        // Reloading on another screen: the frame shows no title and no lit tab until the app knows which one it is.
+        if (/^#\/(?!add$|$)/.test(location.hash)) {
+          document.querySelector('h1').textContent = ''
+          document.querySelector('.text-accent').classList.replace('text-accent', 'text-muted')
+        }
+      </script>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

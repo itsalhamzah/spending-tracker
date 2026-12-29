@@ -5,30 +5,23 @@ import type { Currency, DebtType } from '../../domain/types'
 import { tooSmall } from '../../domain/validate'
 import type { DebtDraft } from '../../entry/parseDebt'
 import { type DebtData, useDebts } from '../../hooks/useDebts'
-import { useSave } from '../../hooks/useSave'
 import { convert, inOtherCurrency, knownName, type PaybackAnswer, saveDebt, startsIn } from '../../money/debt-actions'
 import { clearsWords, describeDebt } from '../../money/debt-words'
 import { balanceWith, type DebtInput } from '../../money/debts'
 import { AmountInput } from './AmountInput'
 import { debtDetail, showUndoable } from './debt-toast'
 import { Say, SaveButtons } from './debt-ui'
+import { type DebtFixes, fixDebt, savingEntry, useEntryDraft } from './entry-draft'
+import { useGuardedSave } from './guarded-save'
 
 const SWAPPED: Record<DebtType, DebtType> = { lent: 'borrowed', borrowed: 'lent', got_back: 'paid_back', paid_back: 'got_back' }
 
-/** What he changed about the sentence below the box. It belongs to what he typed, so typing something else drops it. */
-interface Fixes {
-  about: string
-  swapped: boolean
-  paid_from: 'everyday' | '' | null // null: as read
-  separate: boolean // a payback that isn't for the debt in the other currency
-  clears: string | null // how much of a debt in the other currency it clears
-}
-const noFixes = (about: string): Fixes => ({ about, swapped: false, paid_from: null, separate: false, clears: null })
+const noFixes = (about: string): DebtFixes => ({ about, swapped: false, paid_from: null, separate: false, clears: null })
 
 /**
  * A debt typed in the entry box, said back in words before it is added: "You lent Ali 20,000 IQD. Everyday money goes
- * down by 20,000. Ali will owe you 70,000 IQD in all." It saves by itself and shows Saved with Undo; `onSaved` is for
- * clearing the box. `rested`: the typing has paused, so a question doesn't flash between the digits of "20,000".
+ * down by 20,000. Ali will owe you 70,000 IQD in all." It saves by itself, empties the box and shows Saved with Undo.
+ * `rested`: the typing has paused, so a question doesn't flash between the digits of "20,000".
  */
 export function DebtEntry(props: { draft: DebtDraft; rested: boolean; onSaved: () => void }) {
   const data = useDebts()
@@ -37,11 +30,11 @@ export function DebtEntry(props: { draft: DebtDraft; rested: boolean; onSaved: (
 
 function Entry({ draft, data, rested, onSaved }: { draft: DebtDraft; data: DebtData; rested: boolean; onSaved: () => void }) {
   const { debts, corrected, usdToIqd, today } = data
-  const { busy, failure, run } = useSave()
+  const { busy, run } = useGuardedSave(onSaved)
   const about = [draft.type, draft.paid_from, draft.person].join('|')
-  const [stored, setFixes] = useState(() => noFixes(about))
-  const fixes = stored.about === about ? stored : noFixes(about)
-  const fix = (change: Partial<Fixes>) => setFixes({ ...fixes, ...change })
+  const stored = useEntryDraft().fixes
+  const fixes = stored?.about === about ? stored : noFixes(about)
+  const fix = (change: Partial<DebtFixes>) => fixDebt({ ...fixes, ...change })
   // Answers about an amount hold for that amount only.
   const [thousandsOf, setThousandsOf] = useState<number | null>(null)
   const [keptAs, setKeptAs] = useState<number | null>(null)
@@ -49,7 +42,7 @@ function Entry({ draft, data, rested, onSaved }: { draft: DebtDraft; data: DebtD
   const type = fixes.swapped ? SWAPPED[draft.type] : draft.type
   const payback = type === 'got_back' || type === 'paid_back'
   const person = knownName(debts, draft.person)
-  const amount = thousandsOf === draft.amount ? draft.amount * 1000 : draft.amount
+  const amount = thousandsOf === draft.amount && draft.currency === 'IQD' ? draft.amount * 1000 : draft.amount
   const date = draft.date ?? today
   const asRead = draft.paid_from === '' ? '' : startsIn(date, corrected)
   const paid_from = fixes.paid_from ?? asRead
@@ -69,9 +62,9 @@ function Entry({ draft, data, rested, onSaved }: { draft: DebtDraft; data: DebtD
   const description = ready ? describeDebt(data, toSave, crossed ? { amount, currency: draft.currency } : undefined) : null
 
   const save = (answer?: PaybackAnswer) => void run(async () => {
-    const { saved, undo } = await saveDebt(toSave, answer)
+    const { saved, undo } = await savingEntry(() => saveDebt(toSave, answer))
     showUndoable({ text: 'Saved', ...debtDetail(saved), undo, undone: 'Removed' })
-  }).then((ok) => { if (ok) onSaved() })
+  })
 
   const readToo = [draft.date && dayLabel(draft.date, today), input.due && `Due ${weekdayDate(input.due)}`].filter(Boolean).join(' · ')
   return (
@@ -97,7 +90,7 @@ function Entry({ draft, data, rested, onSaved }: { draft: DebtDraft; data: DebtD
           {crossed && <Fix onClick={() => fix({ separate: true })}><u>It's for something else</u></Fix>}
         </div>
       </div>
-      <SaveButtons label="Add" description={rested ? description : description && { ...description, ask: null }} ready={ready && rested} small={rested ? small : null} busy={busy} failure={failure}
+      <SaveButtons label="Add" description={rested ? description : description && { ...description, ask: null }} ready={ready && rested} small={rested ? small : null} busy={busy} failure={null}
         onThousands={() => setThousandsOf(draft.amount)} onKeep={() => setKeptAs(amount)} onSave={save} />
     </div>
   )

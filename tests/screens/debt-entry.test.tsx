@@ -144,6 +144,17 @@ describe('a debt typed in the entry box', () => {
     expect((await kept())[0].amount).toBe(25_000)
   })
 
+  test('dinars read as thousands stay as typed once they are dollars', async () => {
+    saveSettings({ usdToIqd: 1310 })
+    const { retype } = await type('I lent Ali 25')
+    await tap('25,000 IQD')
+    retype('I lent Ali $25')
+    await waitFor(() => expect(sentence()).toHaveTextContent('You lent Ali $25.00.'))
+    await tap('Add')
+    await added()
+    expect(await kept()).toMatchObject([{ amount: 25, currency: 'USD' }])
+  })
+
   test('paid too much: the same question as in the form', async () => {
     await had('lent', 20_000)
     await type('Ali paid me back 25,000')

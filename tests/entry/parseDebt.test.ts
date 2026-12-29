@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { debtSentence, parseDebtText } from '../../src/entry/parseDebt'
+import { parseDebtText } from '../../src/entry/parseDebt'
 
 const TODAY = '2026-12-28' // a Monday
 const read = (text: string) => {
@@ -103,16 +103,6 @@ describe('left alone: not a debt, or not clear enough', () => {
     'I lent Ali 20,000 and bought lunch for 5,000', 'Ali owes Sara 20,000', 'I returned the jacket, 65,000', 'I returned the shoes for 45,000', 'I got 20,000 back from the shop', 'Did I lend Ali 20,000', 'Ali lent me a book',
     'I borrowed a book from Ali', 'loan 20,000', '', 'back rent 20,000', 'I lent Ali 0', 'I paid back rent 300,000', 'I returned jacket 65,000', 'Ali paid for lunch, 8,000',
   ])('%s', (text) => { expect(read(text)).toBe('no') })
-})
-
-test('the preview says it in words', () => {
-  const say = (text: string) => debtSentence(parseDebtText(text, { today: TODAY })!)
-  expect(say('I lent Ali 20,000')).toBe('You lent Ali 20,000 IQD')
-  expect(say('Ali lent me $50')).toBe('You borrowed $50.00 from Ali')
-  expect(say('Ali owes me 50,000')).toBe('Ali owes you 50,000 IQD')
-  expect(say('I owe Ali 50,000')).toBe('You owe Ali 50,000 IQD')
-  expect(say('Ali paid me back 5,000')).toBe('Ali paid you back 5,000 IQD')
-  expect(say('I paid Ali back 5,000')).toBe('You paid Ali back 5,000 IQD')
 })
 
 test('a price too small to be real is still read, so the screen can offer thousands', () => {

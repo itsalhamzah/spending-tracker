@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 // text-base (16px) keeps iOS from zooming in when a field gets focus.
 export const inputClass =
   'w-full min-w-0 min-h-11 rounded-xl border border-field bg-bg px-3 py-2.5 text-base text-text placeholder:text-muted outline-none focus:border-accent focus-visible:outline-none'
+// The native list with our own arrow: browsers draw theirs tight against the edge, and in different sizes.
+export const selectClass = `${inputClass} select h-[46px]`
 // Disabled buttons turn grey rather than a dim amber, so they don't read as a brown "on" button.
 export const primaryButton =
   'inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-3 font-semibold text-black active:opacity-80 disabled:bg-line disabled:text-muted'

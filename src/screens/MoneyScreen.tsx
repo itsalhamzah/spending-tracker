@@ -1,47 +1,103 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { CalendarClock, ChevronRight, Gauge, PiggyBank, Settings } from 'lucide-react'
+import { CalendarClock, ChevronRight, Gauge, HandCoins, PiggyBank, Settings } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { listRecords } from '../db/records'
-import { listBudgets } from '../db/repo'
-import { formatAmount } from '../domain/money'
+import { itemsBetween, listBudgets } from '../db/repo'
 import { useBalances } from '../hooks/useBalances'
+import { useDebts } from '../hooks/useDebts'
+import { usePendingCount } from '../hooks/usePendingCount'
+import { useSettings } from '../hooks/useSettings'
+import { useToday } from '../hooks/useToday'
+import { monthBudgets } from '../insights/budgets'
+import { daysUntil } from '../money/schedule'
+import { Amount, BigAmount } from './components/Amount'
+import { Disc } from './components/discs'
+import { Parts, RowBody, rowClass } from './components/Row'
 import { Screen } from './components/Screen'
-import { cardClass } from './components/ui'
+import { cardClass, secondaryButton } from './components/ui'
 
-function Row({ to, icon, title, sub }: { to: string; icon: ReactNode; title: string; sub?: string }) {
+/** A place to go. Its second line says what needs attention first, in `alert`, and then what is there. */
+function Row({ to, icon, color, title, alert, sub }: { to: string; icon: ReactNode; color?: string; title: string; alert?: string | false; sub?: ReactNode }) {
   return (
     <li>
-      <Link to={to} className="flex min-h-[56px] items-center gap-3 px-3 py-3 active:bg-line">
-        <span aria-hidden="true" className="shrink-0 text-muted">{icon}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">{title}</span>
-          {sub && <span className="block truncate text-sm text-muted">{sub}</span>}
-        </span>
-        <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden="true" />
+      <Link to={to} className={rowClass}>
+        <RowBody disc={<Disc color={color}>{icon}</Disc>} title={title}
+          sub={sub && <Parts parts={[...(alert ? [<span key="alert" className="text-bad">{alert}</span>] : []), sub]} />}>
+          <ChevronRight size={18} className="shrink-0 text-muted" aria-hidden="true" />
+        </RowBody>
       </Link>
     </li>
   )
 }
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
 /** Everything that is about money kept or planned rather than spent: savings, payments, budgets, and settings. */
 export function MoneyScreen() {
+  const today = useToday()
   const balances = useBalances()
-  const counts = useLiveQuery(async () => {
-    const [payments, budgets] = await Promise.all([listRecords('recurring'), listBudgets()])
-    return { payments: payments.filter((p) => p.active).length, budgets: budgets.filter((b) => b.monthly_limit_iqd > 0).length }
-  }, [])
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  const debts = useDebts()
+  const pending = usePendingCount()
+  const { scriptOutdated } = useSettings()
+  const plans = useLiveQuery(async () => {
+    const month = today.slice(0, 7)
+    const [recurring, limits, items] = await Promise.all([listRecords('recurring'), listBudgets(), itemsBetween(`${month}-01`, `${month}-31`)])
+    const payments = recurring.filter((p) => p.active)
+    const budgets = monthBudgets(items, limits, month, today)
+    return {
+      payments: payments.length, overdue: payments.filter((p) => daysUntil(p.next_due, today) < 0).length,
+      budgets: budgets.length, over: budgets.filter((b) => b.level === 'over').length,
+    }
+  }, [today])
+  if (!balances || !plans || !debts) return <Screen title="Money" />
+
+  const { everyday, savings, savingsTotal, total } = balances
+  const nothing = everyday === 0 && savings.length === 0
+  const { owedToYou, youOwe, people } = debts
+  const late = people.filter((p) => p.dueInDays !== null && p.dueInDays < 0).length
+  const owed = [
+    owedToYou > 0 && <>Owed to you <Amount value={owedToYou} /></>,
+    youOwe > 0 && <>You owe <Amount value={youOwe} /></>,
+  ].filter(Boolean)
   return (
     <Screen title="Money">
+      {nothing ? (
+        <div className="mb-6">
+          <p className="text-muted">Your total shows here once you enter the money you have now.</p>
+          <Link to="/" className={`${secondaryButton} mt-4`}>Enter it on Home</Link>
+        </div>
+      ) : (
+        <section aria-label="Total money" className="mb-6">
+          <p className="mb-1 text-sm text-muted">Total</p>
+          <p><BigAmount value={total} className={total < 0 ? 'text-bad' : ''} /></p>
+          <dl className="mt-4 grid grid-cols-2 gap-4">
+            <Figure label="Everyday" value={everyday} />
+            <Figure label="Savings" value={savingsTotal} />
+          </dl>
+        </section>
+      )}
       <ul className={`${cardClass} divide-y divide-line overflow-hidden`}>
-        <Row to="/savings" icon={<PiggyBank size={20} />} title="Savings" sub={balances ? `${formatAmount(balances.savingsTotal, 'IQD')} saved` : undefined} />
-        <Row to="/payments" icon={<CalendarClock size={20} />} title="Payments" sub={counts ? plural(counts.payments, 'active payment', 'active payments') : undefined} />
-        <Row to="/budgets" icon={<Gauge size={20} />} title="Budgets" sub={counts ? (counts.budgets ? plural(counts.budgets, 'monthly limit', 'monthly limits') : 'No limits set') : undefined} />
-      </ul>
-      <ul className={`${cardClass} mt-4 divide-y divide-line overflow-hidden`}>
-        <Row to="/settings" icon={<Settings size={20} />} title="Settings" sub="Sync, dollar rate, defaults" />
+        <Row to="/savings" icon={<PiggyBank size={18} />} color="var(--color-good)" title="Savings"
+          sub={savings.length ? savings.map((s) => s.place.name).join(', ') : 'Put money aside for something'} />
+        <Row to="/debts" icon={<HandCoins size={18} />} color="#e24d8b" title="Debts"
+          alert={late > 0 && `${late} late`} sub={owed.length ? <Parts parts={owed} /> : people.length ? 'Everyone is settled' : 'Money you lent or borrowed'} />
+        <Row to="/payments" icon={<CalendarClock size={18} />} color="#9887ef" title="Payments"
+          alert={plans.overdue > 0 && `${plans.overdue} overdue`} sub={plans.payments ? count(plans.payments, 'payment', 'payments') : 'Bills, rent and subscriptions'} />
+        <Row to="/budgets" icon={<Gauge size={18} />} color="#338ced" title="Budgets"
+          alert={plans.over > 0 && `${plans.over} over`} sub={plans.budgets ? count(plans.budgets, 'limit', 'limits') : 'Set a limit for a month'} />
+        <Row to="/settings" icon={<Settings size={18} />} title="Settings"
+          sub={scriptOutdated ? 'Your Google script needs an update' : pending > 0 ? `${pending} waiting to sync` : 'Dollar rate, sync, defaults'} />
       </ul>
     </Screen>
+  )
+}
+
+function Figure({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className={`mt-0.5 text-lg font-medium ${value < 0 ? 'text-bad' : ''}`}><Amount value={value} /></dd>
+    </div>
   )
 }

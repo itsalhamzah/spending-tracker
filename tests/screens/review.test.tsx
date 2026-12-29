@@ -114,12 +114,12 @@ test('a draft from the quick box fills the form and saves with its source', asyn
 
 test('items that do not match the receipt total show a warning', async () => {
   renderAt('/review', { draft: sampleDraft({ receipt_total: 5000 }), source: 'text' })
-  expect(await screen.findByText(/Items add up to .* but the receipt says/)).toBeInTheDocument()
+  expect(await screen.findByText(/^Items add up to/)).toHaveTextContent('Items add up to 3,500 IQD but the receipt says 5,000 IQD')
 })
 
 test('items that match the receipt total show a tick', async () => {
   renderAt('/review', { draft: sampleDraft({ receipt_total: 3500 }), source: 'text' })
-  expect(await screen.findByText(/Items .* · Receipt .* ✓/)).toBeInTheDocument()
+  expect(await screen.findByText(/· Receipt/)).toHaveTextContent('Items 3,500 IQD · Receipt 3,500 IQD ✓')
   expect(screen.queryByText(/Items add up to/)).toBeNull()
 })
 
@@ -180,4 +180,17 @@ test('attaching to an edited receipt replaces its image', async () => {
   await screen.findByRole('button', { name: 'Show the receipt full size' })
   await userEvent.click(saveButton())
   await waitFor(async () => expect((await db.receipts.get(original.id))!.local_image?.size).toBe(5))
+})
+
+test('a missing total names its item, not its line number', async () => {
+  renderAt('/review', { draft: sampleDraft(), source: 'text' })
+  await userEvent.clear(await screen.findByLabelText('Item 2 unit price'))
+  await userEvent.clear(screen.getByLabelText('Item 2 line total'))
+  expect(await screen.findByText('Bread: line total is missing')).toBeInTheDocument()
+})
+
+test('item amounts get their commas while typing', async () => {
+  renderAt('/review')
+  await userEvent.type(await screen.findByLabelText('Item 1 line total'), '12500000')
+  expect(screen.getByLabelText('Item 1 line total')).toHaveValue('12,500,000')
 })

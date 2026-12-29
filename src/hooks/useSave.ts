@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
 import { pushPending } from '../sync/sync'
 
-/** Runs one save at a time: a second tap while it runs is ignored. Success starts a sync; a failure is kept to show. */
-export function useSave() {
+/** Runs one save at a time: a second tap while it runs is ignored. Success starts a sync; a failure is kept to show, or handed to `onFailure`. */
+export function useSave(onFailure?: (message: string) => void) {
   const inFlight = useRef(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -17,7 +17,9 @@ export function useSave() {
       pushPending().catch(() => {})
       return true
     } catch (e) {
-      setFailure(e instanceof Error ? e.message : 'Something went wrong')
+      const message = e instanceof Error ? e.message : 'Something went wrong'
+      if (onFailure) onFailure(message)
+      else setFailure(message)
       return false
     } finally {
       inFlight.current = false

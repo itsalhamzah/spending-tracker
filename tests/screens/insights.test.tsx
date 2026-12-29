@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { saveRecord } from '../../src/db/records'
 import { saveReceipt } from '../../src/db/repo'
@@ -17,6 +17,8 @@ function save(over: Partial<ParsedDraft>, items: Partial<DraftItem>[]) {
   }, defaults), { source: 'manual', fx_rate: 1 })
 }
 
+// The app loads this screen when it is first opened, which on a busy machine takes longer than a test waits.
+beforeAll(async () => { await import('../../src/screens/InsightsScreen') })
 beforeEach(async () => {
   await db.delete()
   await db.open()
@@ -64,8 +66,8 @@ test('daily amounts are listed in a table view', async () => {
 test('price history shows the last price and the cheapest store', async () => {
   renderAt('/insights')
   await userEvent.type(await screen.findByLabelText('Item'), 'tomato')
-  expect(await screen.findByText('Last paid 1,250 IQD/kg at Mazi on 24 Nov')).toBeInTheDocument()
-  expect(screen.getByText('Cheapest in 6 months: 1,000 IQD/kg at Old Shop')).toBeInTheDocument()
+  expect(await screen.findByText(/^Last paid/)).toHaveTextContent('Last paid 1,250 IQD/kg at Mazi on 24 Nov')
+  expect(screen.getByText(/^Cheapest in/)).toHaveTextContent('Cheapest in 6 months: 1,000 IQD/kg at Old Shop')
   expect(screen.getByText('3 purchases')).toBeInTheDocument()
   const table = screen.getByRole('table', { name: 'Purchases of tomato' })
   expect(within(table).getAllByRole('row')).toHaveLength(4)
@@ -80,7 +82,7 @@ test('price history explains when an item has no purchases', async () => {
 test('Insights shows money in and out and links to Budgets', async () => {
   await saveRecord('income', { date: '2026-11-03', amount: 750000, currency: 'IQD', fx_rate: 1, amount_iqd: 750000, note: '' })
   renderAt('/insights')
-  expect(await screen.findByText('In 750,000 · Out 5,750')).toBeInTheDocument()
+  expect(await screen.findByText(/^In · Out/)).toHaveTextContent('In 750,000 · Out 5,750')
   expect(screen.getByRole('link', { name: 'Budgets' })).toHaveAttribute('href', '/budgets')
 })
 
@@ -88,4 +90,33 @@ test('prices that moved compares this month with before it', async () => {
   renderAt('/insights')
   const list = await screen.findByRole('list', { name: 'Prices that moved' })
   expect(within(list).getByRole('listitem')).toHaveTextContent('Tomato1,000 → 1,250/kg▲25%')
+})
+
+test('the current month is compared with the same days of the last one, and says which', async () => {
+  vi.setSystemTime(new Date('2026-11-08T12:00:00+03:00'))
+  await save({ date: '2026-10-02' }, [{ item: 'Rice', line_total: 700 }])
+  renderAt('/insights')
+  const list = await screen.findByRole('list', { name: 'Spending by category' })
+  // By 8 Nov: 3,000 now against the 700 of 2 Oct. The 1,000 of 10 Oct has no day to stand against yet.
+  expect(within(list).getAllByRole('link')[0]).toHaveTextContent('▲2,300')
+  expect(within(list).getByLabelText('2,300 IQD more than 1–8 Oct')).toBeInTheDocument()
+  expect(screen.getByText(/^Against 1–8 Oct\./)).toBeInTheDocument()
+})
+
+test('recurring payments are in the total and left out of the days, which says so', async () => {
+  const rent = await save({ date: '2026-11-24', store: 'Rent' }, [{ item: 'Rent', line_total: 400000, category: 'Bills' }])
+  await db.receipts.update(rent.id, { recurring_id: 'rec1' })
+  renderAt('/insights')
+  expect(await screen.findByLabelText('Spent in Nov 2026')).toHaveTextContent('405,750 IQD')
+  expect(screen.getByText('Spent, with payments')).toBeInTheDocument()
+  expect(screen.getByText(/^Without recurring payments/)).toHaveTextContent('Without recurring payments (400,000 IQD).')
+  const table = screen.getByRole('table', { name: 'Spending by day' })
+  expect(within(table).getAllByRole('row').map((r) => r.textContent)).toEqual(['DayAmount', 'Sun 1 Nov3,000 IQD', 'Tue 24 Nov2,750 IQD'])
+})
+
+test('the month shown is in the address, so coming back from History keeps it', async () => {
+  renderAt('/insights?month=2026-10')
+  expect(await screen.findByLabelText('Spent in Oct 2026')).toHaveTextContent('1,000 IQD')
+  expect(await screen.findByText(/^Against Sep 2026\./)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Next month' })).toBeEnabled()
 })

@@ -2,7 +2,7 @@ import { ArrowDownLeft, ArrowUpRight, Handshake } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { shortDate } from '../../domain/dates'
-import { formatPlain } from '../../domain/money'
+import { formatAmount, formatPlain } from '../../domain/money'
 import type { Currency, Debt, SavingsPlace } from '../../domain/types'
 import { useDebts } from '../../hooks/useDebts'
 import { type DebtDue, debtsDueSoon, personPath } from '../../money/debt-actions'
@@ -11,8 +11,7 @@ import { DEBT_SIGN, type PersonBalance } from '../../money/debts'
 import { dueLabel } from '../../money/schedule'
 import { SayLine } from './debt-ui'
 import { Disc, PersonDisc } from './discs'
-
-const rowClass = 'flex min-h-[60px] w-full items-center gap-3 px-3 py-2.5 text-left active:bg-line'
+import { rowClass } from './Row'
 
 function RowBody({ disc, title, sub, amount, iqd, pending }: { disc: ReactNode; title: Words; sub?: ReactNode; amount?: ReactNode; iqd?: string; pending?: boolean }) {
   return (
@@ -20,7 +19,12 @@ function RowBody({ disc, title, sub, amount, iqd, pending }: { disc: ReactNode; 
       {disc}
       <span className="min-w-0 flex-1">
         <SayLine words={title} className="font-medium" />
-        {sub && <span className="block truncate text-sm text-muted">{sub}</span>}
+        {(sub || pending) && (
+          <span className="flex text-sm text-muted">
+            {sub && <span className="min-w-0 truncate">{sub}</span>}
+            {pending && <span className="shrink-0 whitespace-pre">{sub && ' · '}Waiting to sync</span>}
+          </span>
+        )}
       </span>
       {amount && (
         <span className="shrink-0 text-right tabular-nums">
@@ -28,7 +32,6 @@ function RowBody({ disc, title, sub, amount, iqd, pending }: { disc: ReactNode; 
           {iqd && <span className="amount block text-sm text-muted">{iqd}</span>}
         </span>
       )}
-      {pending && <span role="img" aria-label="Waiting to sync" className="h-2 w-2 shrink-0 rounded-full bg-accent" />}
     </>
   )
 }
@@ -59,8 +62,10 @@ const dinarsOf = (d: { currency: Currency; amount_iqd: number; paid_from: string
 
 /** One debt among the other rows of History: "Lent to Ali", with its note or how the money moved below. */
 export function DebtRow({ debt: d, places, onOpen }: { debt: Debt; places: SavingsPlace[]; onOpen: () => void }) {
+  // Spoken with the currency, because the row leaves "IQD" out.
+  const spoken = [plain(debtTitle(d)), formatAmount(d.amount, d.currency), d.note || plain(movedWords(d, places)), d.sync_status === 'pending' && 'waiting to sync']
   return (
-    <button type="button" onClick={onOpen} className={rowClass}>
+    <button type="button" onClick={onOpen} aria-label={spoken.filter(Boolean).join(', ')} className={rowClass}>
       <RowBody disc={<PersonDisc name={d.person} />} title={debtTitle(d)} sub={d.note ? <bdi>{d.note}</bdi> : plain(movedWords(d, places))}
         amount={<span className="amount">{formatPlain(d.amount, d.currency)}</span>} iqd={dinarsOf(d)} pending={d.sync_status === 'pending'} />
     </button>

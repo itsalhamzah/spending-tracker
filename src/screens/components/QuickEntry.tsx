@@ -8,12 +8,14 @@ import { formatAmount } from '../../domain/money'
 import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS } from '../../domain/types'
 import { completeDraft, draftErrors, inThousands, tooSmall } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
+import { parseDebtText } from '../../entry/parseDebt'
 import { parseEntryText } from '../../entry/parseText'
 import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { type LastPrice, lastPrices, priceChange, usualItems } from '../../insights/habits'
 import { RATE_MESSAGE } from '../../money/moves'
 import { CategoryPicker } from './CategoryPicker'
+import { DebtEntry } from './DebtEntry'
 import { clearEntry, pickCategory, pickedCategory, readSmallAs, typeEntry, useEntryDraft } from './entry-draft'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
@@ -94,6 +96,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
 
   const typed = draft.text.trim() !== ''
   const rested = useRested(draft.text)
+  // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
+  const debt = typed ? parseDebtText(draft.text, { today }) : null
   const usdRateSet = settings.usdToIqd !== null && settings.usdToIqd > 0
   const entry = parseEntryText(draft.text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: remembered.stores,
@@ -143,7 +147,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     <div className="space-y-2">
       <textarea ref={box} rows={1} aria-label="What did you buy?" enterKeyHint="done" placeholder="Taxi 5,000, or a whole sentence" value={draft.text} onChange={(e) => typeEntry(e.target.value)}
         className="block w-full resize-none overflow-hidden rounded-xl border border-field bg-bg px-3.5 py-3 text-base text-text outline-none placeholder:text-muted focus:border-accent focus-visible:outline-none" />
-      {remembered.usual.length > 0 && (
+      {debt && <div className="pt-1"><DebtEntry draft={debt} rested={rested} onSaved={() => { clearEntry(); onDone?.() }} /></div>}
+      {!debt && remembered.usual.length > 0 && (
         <div role="group" aria-label="Usual purchases" className={`-my-0.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] ${plain ? '-mx-4 px-4' : '-mx-3 px-3'}`}>
           {remembered.usual.map((u) => (
             <button key={u.text} type="button" title={u.text} className="group flex min-h-11 shrink-0 items-center" onClick={() => addUsual(u.text)}>
@@ -152,20 +157,20 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
           ))}
         </div>
       )}
-      {hasItems && (
+      {!debt && hasItems && (
         <ul aria-label="Preview">
           {completed.items.map((it, i) => <PreviewRow key={i} item={it} currency={currency} last={remembered.last} />)}
         </ul>
       )}
-      {hasItems && readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
-      {rested && entry.problems.length > 0 && (
+      {!debt && hasItems && readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
+      {!debt && rested && entry.problems.length > 0 && (
         <ul className="space-y-1 py-1 text-sm text-warn">
           {entry.problems.map((p, i) => <li key={i}>{unread(p)}</li>)}
         </ul>
       )}
-      {typed && errors.includes(RATE_MESSAGE) && <p role="alert" className="py-1 text-sm text-warn">{RATE_MESSAGE}</p>}
-      {asking && rested && <SmallPrice items={small} onAnswer={readSmallAs} />}
-      {typed ? (
+      {!debt && typed && errors.includes(RATE_MESSAGE) && <p role="alert" className="py-1 text-sm text-warn">{RATE_MESSAGE}</p>}
+      {!debt && asking && rested && <SmallPrice items={small} onAnswer={readSmallAs} />}
+      {typed ? !debt && (
         <div className="flex gap-2 pt-1">
           {/* Not over a receipt that is being edited: opening another there would drop it. */}
           {!reviewing && <button type="button" aria-label="Edit before saving" className={`${secondaryButton} flex-1`} onClick={edit}>Edit</button>}

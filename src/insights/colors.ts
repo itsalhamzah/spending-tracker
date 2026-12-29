@@ -13,13 +13,13 @@ export const CATEGORY_COLORS: Record<Category, string> = {
   Other: '#eb6263',
 }
 
-// Chart chrome on the dark card surface. Single-series marks use the app's amber accent.
+// Chart chrome on the dark card surface. Single-series marks are light grey: amber is for buttons.
 export const CHART = {
   surface: '#151517',
   grid: '#26262a',
   baseline: '#474747',
   tick: '#8b8b93',
-  accent: '#f59e0b',
+  mark: '#b4b4bd',
 }
 
 /** Axis ticks: in full under 10,000, compact above (10K, 1.5M). */

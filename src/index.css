@@ -52,6 +52,21 @@ body {
   bottom: calc(env(safe-area-inset-bottom) + 76px);
 }
 
+/* The month stays in sight while its days scroll, below the clock. */
+.month-heading {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 10;
+}
+
+/* The field has its own clear button, which works on every phone. */
+.search-field::-webkit-search-cancel-button {
+  display: none;
+}
+.chips {
+  scrollbar-width: none;
+}
+
 /* Money held back for upcoming payments: amber stripes, so it reads as "yours, but spoken for". */
 .set-aside-swatch {
   background-image: repeating-linear-gradient(-45deg, #f59e0b 0 3px, #5c3d08 3px 6px);
@@ -61,6 +76,22 @@ body {
 .hide-amounts .amount {
   filter: blur(0.42em);
   user-select: none;
+}
+/* A field keeps its border and only its number is blurred, until it is being typed in. */
+.hide-amounts input.amount {
+  filter: none;
+}
+.hide-amounts input.amount:not(:focus, :placeholder-shown) {
+  color: transparent;
+  text-shadow: 0 0 0.6em var(--color-text);
+}
+
+.select {
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238b8b93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
 }
 
 /* In the base layer, so a field that shows focus with its border can turn the ring off (outline-none). */
@@ -80,10 +111,10 @@ body {
   margin-left: 72px;
 }
 
-/* The add sheet clears the home indicator. */
+/* A sheet clears the home indicator, and a long one stops below the status bar. */
 .sheet {
   padding-bottom: calc(env(safe-area-inset-bottom) + 16px);
-  max-height: 92dvh;
+  max-height: min(92dvh, 100dvh - env(safe-area-inset-top) - 8px);
   overflow-y: auto;
 }
 

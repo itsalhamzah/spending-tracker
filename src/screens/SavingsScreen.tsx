@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { listRecords, saveRecord } from '../db/records'
+import { listRecords, restoreRecord, saveRecord } from '../db/records'
 import { formatAmount, roundMoney } from '../domain/money'
 import type { Recurring } from '../domain/types'
 import { useBalances } from '../hooks/useBalances'
@@ -8,12 +9,13 @@ import { useSettings } from '../hooks/useSettings'
 import type { SavingsBalance } from '../money/balances'
 import { RATE_MESSAGE, recordMove } from '../money/moves'
 import { pushPending } from '../sync/sync'
+import { BigAmount } from './components/Amount'
 import { PlaceCard, type PlaceActions } from './components/PlaceCard'
 import { Screen } from './components/Screen'
-import { savedRecordWithUndo, signedAmount } from './components/saved-toast'
+import { deletedWithUndo, savedRecordWithUndo, signedAmount } from './components/saved-toast'
 import { type ToastMessage, showToast } from './components/toast-store'
 import { type NewPlace, SavingsForm } from './components/SavingsForm'
-import { primaryButton } from './components/ui'
+import { secondaryButton } from './components/ui'
 import { useToday } from '../hooks/useToday'
 import { db } from '../db/db'
 
@@ -71,33 +73,40 @@ export function SavingsScreen() {
       const saved = await recordMove({ type, place: row.place, amount, note: '', usdToIqd, date: today })
       return savedRecordWithUndo('moves', saved.id, `${type === 'to_savings' ? 'To' : 'From'} ${row.place.name} · ${formatAmount(amount, row.place.currency)}`)
     }),
+    edit: (row, name, goal) => guarded(async () => {
+      await saveRecord('savings', { ...row.place, name, goal })
+      return 'Saved'
+    }),
     archive: (row) => guarded(async () => {
       if (roundMoney(row.balance, row.place.currency) !== 0) throw new Error('Move the money out first')
       if (payments.some((r) => r.pay_from === row.place.id && r.active && !r.deleted)) throw new Error('A payment is paid from here')
       await saveRecord('savings', { ...row.place, archived: true })
-      return 'Archived'
+      return deletedWithUndo(row.place.name, () => restoreRecord('savings', row.place), 'Archived')
     }),
   }
 
   return (
-    <Screen title="Savings">
-      <section aria-label="Savings total" className="rounded-2xl border border-line bg-surface p-4 text-center">
-        <p className="text-xs font-medium text-muted">Total savings</p>
-        <p className="mt-1 text-2xl font-semibold tabular-nums">{formatAmount(balances?.savingsTotal ?? 0, 'IQD')}</p>
-      </section>
-
-      {balances && balances.savings.length === 0 && <p className="mt-4 text-sm text-muted">No savings places yet.</p>}
-      <ul className="mt-4 space-y-3">
+    <Screen title="Savings" back={{ to: '/money', label: 'Money' }}>
+      {balances && balances.savings.length > 0 && (
+        <section aria-label="Savings total" className="mb-5">
+          <p className="mb-1 text-sm text-muted">Total savings</p>
+          <p><BigAmount value={balances.savingsTotal} /></p>
+        </section>
+      )}
+      {balances && balances.savings.length === 0 && (
+        <p className="mb-4 text-muted">No savings places yet. Add one for each thing you put money aside for, like an emergency fund or a trip.</p>
+      )}
+      <ul className="space-y-3">
         {balances?.savings.map((row) => (
           <PlaceCard key={row.place.id} row={row} payments={payments} usdToIqd={usdToIqd} today={today} actions={actions} />
         ))}
       </ul>
-
-      {adding ? (
-        <SavingsForm busy={busy} onSave={(p) => void addPlace(p)} onCancel={() => setAdding(false)} />
-      ) : (
-        <button type="button" className={`${primaryButton} mt-4 w-full`} onClick={() => setAdding(true)}>Add savings place</button>
+      {balances && (
+        <button type="button" className={`${secondaryButton} mt-4 w-full`} onClick={() => setAdding(true)}>
+          <Plus size={18} aria-hidden="true" />Add savings place
+        </button>
       )}
+      {adding && <SavingsForm busy={busy} onSave={(p) => void addPlace(p)} onClose={() => setAdding(false)} />}
     </Screen>
   )
 }

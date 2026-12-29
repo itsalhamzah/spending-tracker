@@ -1,29 +1,45 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState } from 'react'
-import { deleteRecord, saveRecord } from '../../db/records'
-import { formatForInput, parseAmount, toIqd } from '../../domain/money'
-import type { Income, Move } from '../../domain/types'
+import { db } from '../../db/db'
+import { deleteRecord, restoreRecord, saveRecord } from '../../db/records'
+import { dayLabel } from '../../domain/dates'
+import { formatAmount, formatForInput, parseAmount, toIqd } from '../../domain/money'
+import type { Debt, Income, Move } from '../../domain/types'
+import { useToday } from '../../hooks/useToday'
 import { pushPending } from '../../sync/sync'
-import { Field, inputClass, primaryButton, secondaryButton } from './ui'
+import { Amount } from './Amount'
+import { AmountInput } from './AmountInput'
+import { DebtForm } from './DebtForm'
+import { incomeTitle, moveDetails, moveTitle } from './history-entry'
+import { deletedWithUndo, signedAmount } from './saved-toast'
+import { Sheet } from './Sheet'
+import type { ToastMessage } from './toast-store'
+import { dangerButton, Field, inputClass, primaryButton } from './ui'
 
-export type Target = { kind: 'income'; income: Income } | { kind: 'move'; move: Move }
+export type Target = { kind: 'income'; income: Income } | { kind: 'move'; move: Move } | { kind: 'debt'; debt: Debt }
 
-/** A small bottom sheet for an income or a move: edit an income, or delete either. */
-export function RecordSheet({ target, onClose, onMessage }: { target: Target; onClose: () => void; onMessage: (text: string) => void }) {
-  const income = target.kind === 'income' ? target.income : null
-  const rec = income ?? (target as { move: Move }).move
-  const [text, setText] = useState(formatForInput(rec.amount, rec.currency))
-  const [note, setNote] = useState(rec.note)
-  const [confirming, setConfirming] = useState(false)
+interface Props<T> {
+  record: T
+  onClose: () => void
+  onMessage: (message: string | ToastMessage) => void
+}
+
+/** What one entry of History was, how much and when. Money in and debts can be corrected; all can be deleted, with Undo. */
+export function RecordSheet({ target, ...rest }: { target: Target } & Omit<Props<never>, 'record'>) {
+  if (target.kind === 'debt') return <DebtForm existing={target.debt} onClose={rest.onClose} />
+  return target.kind === 'income' ? <IncomeSheet record={target.income} {...rest} /> : <MoveSheet record={target.move} {...rest} />
+}
+
+/** Runs one save or delete, then closes. A second tap while it runs is ignored, and a failure is said and leaves the sheet open. */
+function useOnce({ onClose, onMessage }: Omit<Props<never>, 'record'>) {
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
-  const amount = parseAmount(text, rec.currency)
-
-  async function run(action: () => Promise<void>, done: string) {
+  const run = async (action: () => Promise<string | ToastMessage>) => {
     if (inFlight.current) return
     inFlight.current = true
     setBusy(true)
     try {
-      await action()
+      const done = await action()
       pushPending().catch(() => {})
       onMessage(done)
       onClose()
@@ -33,42 +49,68 @@ export function RecordSheet({ target, onClose, onMessage }: { target: Target; on
       setBusy(false)
     }
   }
+  return { busy, run }
+}
+
+function IncomeSheet({ record: rec, onClose, onMessage }: Props<Income>) {
+  const [text, setText] = useState(formatForInput(rec.amount, rec.currency))
+  const [note, setNote] = useState(rec.note)
+  const [date, setDate] = useState(rec.date)
+  const [typed, setTyped] = useState(false)
+  const { busy, run } = useOnce({ onClose, onMessage })
+  const amount = parseAmount(text, rec.currency)
 
   const save = () => run(async () => {
-    const { sync_status: _s, deleted: _d, created_at: _c, updated_at: _u, ...fields } = income!
-    await saveRecord('income', { ...fields, amount: amount!, amount_iqd: toIqd(amount!, income!.currency, income!.fx_rate), note: note.trim() })
-  }, 'Saved')
-  const remove = () => run(() => deleteRecord(target.kind === 'income' ? 'income' : 'moves', rec.id), 'Deleted')
+    const { sync_status: _s, deleted: _d, created_at: _c, updated_at: _u, ...fields } = rec
+    await saveRecord('income', { ...fields, date, amount: amount!, amount_iqd: toIqd(amount!, rec.currency, rec.fx_rate), note: note.trim() })
+    return 'Saved'
+  })
+  const remove = () => run(async () => {
+    // Read again, so Undo brings back what was there now and not when the sheet was opened.
+    const before = (await db.income.get(rec.id)) ?? rec
+    await deleteRecord('income', rec.id)
+    return deletedWithUndo(`${incomeTitle(before)} · +${formatAmount(before.amount, before.currency)}`, () => restoreRecord('income', before))
+  })
 
-  const shell = 'fixed inset-0 flex items-end justify-center bg-black/60 p-4 pb-[calc(env(safe-area-inset-bottom)+16px)]'
   return (
-    <>
-      <div role="dialog" aria-modal="true" aria-label={income ? 'Money in' : 'Move'} className={`${shell} z-40`}>
-        <div className="w-full max-w-[448px] space-y-4 rounded-2xl border border-line bg-surface p-5">
-          {income && (
-            <>
-              <Field label="Amount"><input className={inputClass} inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} /></Field>
-              <Field label="Note"><input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-            </>
-          )}
-          <div className="flex gap-3">
-            {income && <button type="button" className={`${primaryButton} flex-1`} disabled={amount === null || amount <= 0 || busy} onClick={() => void save()}>Save</button>}
-            <button type="button" className={`${secondaryButton} flex-1`} disabled={busy} onClick={() => setConfirming(true)}>Delete</button>
-            <button type="button" className={secondaryButton} onClick={onClose}>Close</button>
-          </div>
+    <Sheet title="Money in" typed={typed} onClose={onClose}>
+      <form className="space-y-4" onChange={() => setTyped(true)}
+        onSubmit={(e) => { e.preventDefault(); if (amount !== null && amount > 0 && date) void save() }}>
+        <AmountInput label="Amount" value={text} currency={rec.currency} onChange={(t) => { setText(t); setTyped(true) }} />
+        <Field label="Note"><input className={inputClass} placeholder="Salary, gift…" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <Field label="Date"><input type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <div className="flex gap-3">
+          <button type="button" className={`${dangerButton} flex-1`} disabled={busy} onClick={() => void remove()}>Delete</button>
+          <button type="submit" className={`${primaryButton} flex-1`} disabled={amount === null || amount <= 0 || !date || busy}>Save</button>
         </div>
-      </div>
-      {confirming && (
-        <div role="dialog" aria-modal="true" aria-labelledby="record-delete-question" className={`${shell} z-50`}>
-          <div className="w-full max-w-[448px] rounded-2xl border border-line bg-surface p-5">
-            <p id="record-delete-question" className="font-medium">Delete this? It will also be removed from the Sheet.</p>
-            <div className="mt-5 flex gap-3">
-              <button type="button" className={`${secondaryButton} flex-1`} onClick={() => setConfirming(false)}>Cancel</button>
-              <button type="button" disabled={busy} className="flex-1 rounded-xl bg-red-600 px-4 py-3 font-semibold text-white active:opacity-80" onClick={() => void remove()}>Delete</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+      </form>
+    </Sheet>
+  )
+}
+
+function MoveSheet({ record: rec, onClose, onMessage }: Props<Move>) {
+  const today = useToday()
+  const { busy, run } = useOnce({ onClose, onMessage })
+  const place = useLiveQuery(async () => (rec.savings_id ? (await db.savings.get(rec.savings_id))?.name : undefined), [rec.savings_id])
+    ?? (rec.type === 'update' && rec.savings_id === null ? 'Everyday' : 'Savings')
+  const title = moveTitle(rec, place)
+
+  const remove = () => run(async () => {
+    const before = (await db.moves.get(rec.id)) ?? rec
+    await deleteRecord('moves', rec.id)
+    const { amount, currency } = before
+    return deletedWithUndo(`${title} · ${rec.type === 'update' ? signedAmount(amount, currency) : formatAmount(amount, currency)}`, () => restoreRecord('moves', before))
+  })
+
+  return (
+    <Sheet title={title} label="Move" onClose={onClose}>
+      <p className="text-[28px] font-semibold leading-tight">
+        {rec.type === 'update' && rec.amount > 0 && '+'}<Amount value={rec.amount} currency={rec.currency} />
+      </p>
+      {rec.currency === 'USD' && <p className="amount text-sm text-muted tabular-nums">{formatAmount(rec.amount_iqd, 'IQD')}</p>}
+      <p className="mt-1 text-sm text-muted">{[dayLabel(rec.date, today), ...moveDetails(rec, place)].join(' · ')}</p>
+      <p className="mt-4 text-sm text-muted">If something is wrong, delete it and enter it again.</p>
+      <button type="button" className={`${dangerButton} mt-3 w-full`} disabled={busy} onClick={() => void remove()}>Delete</button>
+    </Sheet>
   )
 }

@@ -42,7 +42,7 @@ const kept = async () => (await db.debts.filter((d) => !d.deleted).toArray()).so
 const left = async (person = 'Ali', currency = 'IQD') => personBalances(await kept(), TODAY, 1310).people.find((p) => p.key === personKey(person) && p.currency === currency)?.balance
 
 const onSaved = vi.fn()
-const entry = (text: string) => <MemoryRouter><DebtEntry draft={parseDebtText(text, { today: TODAY })!} onSaved={onSaved} /><ToastHost /></MemoryRouter>
+const entry = (text: string) => <MemoryRouter><DebtEntry draft={parseDebtText(text, { today: TODAY })!} rested onSaved={onSaved} /><ToastHost /></MemoryRouter>
 /** Types a sentence in the box, and waits for it to be said back. */
 async function type(text: string) {
   onSaved.mockClear()

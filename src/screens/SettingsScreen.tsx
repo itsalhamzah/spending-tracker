@@ -9,7 +9,8 @@ import { useSettings } from '../hooks/useSettings'
 import { saveSettings } from '../settings'
 import { pullAll, syncNow } from '../sync/sync'
 import { Screen } from './components/Screen'
-import { cardClass, Field, inputClass, primaryButton, SectionTitle, secondaryButton } from './components/ui'
+import { Sheet } from './components/Sheet'
+import { cardClass, dangerButton, Field, inputClass, SectionTitle, secondaryButton, selectClass } from './components/ui'
 
 type Message = { kind: 'ok' | 'error'; text: string } | null
 
@@ -99,7 +100,67 @@ export function SettingsScreen() {
   }
 
   return (
-    <Screen title="Settings">
+    <Screen title="Settings" back={{ to: '/money', label: 'Money' }}>
+      <SectionTitle>Money</SectionTitle>
+      <div className="space-y-3">
+        <Field label="USD → IQD rate">
+          <input className={`${inputClass} tabular-nums`} inputMode="decimal" placeholder="e.g. 1,310" value={rate}
+            onChange={(e) => setRate(e.target.value)} onBlur={commitRate} />
+        </Field>
+        <p className="-mt-1 text-xs text-muted">IQD for 1 USD. Needed before you can save a USD entry.</p>
+        {rateError && <p role="alert" className="text-sm text-bad">{rateError}</p>}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Default currency">
+            <select className={selectClass} value={settings.defaultCurrency}
+              onChange={(e) => saveSettings({ defaultCurrency: e.target.value as Currency })}>
+              {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </Field>
+          <Field label="Default payment">
+            <select className={selectClass} value={settings.defaultPayment}
+              onChange={(e) => saveSettings({ defaultPayment: e.target.value as PaymentMethod })}>
+              {PAYMENT_METHODS.map((p) => <option key={p} value={p}>{PAYMENT_METHOD_LABELS[p]}</option>)}
+            </select>
+          </Field>
+        </div>
+      </div>
+
+      <SectionTitle>Sync</SectionTitle>
+      <dl className={`${cardClass} divide-y divide-line px-3 text-sm`}>
+        <StatusRow label="Last sync">{lastSyncText(settings.lastSyncAt)}</StatusRow>
+        <StatusRow label="Waiting to sync">{pending === 0 ? 'Nothing waiting' : `${pending} ${pending === 1 ? 'entry' : 'entries'}`}</StatusRow>
+      </dl>
+      {settings.scriptOutdated && (
+        <p className="mt-3 text-sm text-warn">Your Google script needs an update before debts reach the Sheet. Everything else is synced.</p>
+      )}
+      {settings.skippedRows > 0 && (
+        <p className="mt-3 text-sm text-warn">
+          {`${settings.skippedRows} ${settings.skippedRows === 1 ? 'row' : 'rows'} in the Sheet couldn't be read`}
+        </p>
+      )}
+      <button type="button" className={`${secondaryButton} mt-3 w-full`} disabled={busy !== null} onClick={() => void runSync()}>
+        <RefreshCw size={16} className={busy === 'sync' ? 'animate-spin' : ''} aria-hidden="true" />Sync now
+      </button>
+      {dataMessage?.kind === 'ok' && <p role="status" className="mt-3 text-sm text-good">{dataMessage.text}</p>}
+      {dataMessage?.kind === 'error' && <p role="alert" className="mt-3 text-sm text-bad">{dataMessage.text}</p>}
+
+      <SectionTitle>Your Sheet</SectionTitle>
+      <div className="space-y-3">
+        {settings.sheetUrl && settings.sheetId ? (
+          <>
+            <a href={settings.sheetUrl} target="_blank" rel="noreferrer" className={`${secondaryButton} w-full`}>
+              <ExternalLink size={16} aria-hidden="true" />Open Sheet
+            </a>
+            <a href={`https://docs.google.com/spreadsheets/d/${settings.sheetId}/export?format=xlsx`} className={`${secondaryButton} w-full`}>
+              <Download size={16} aria-hidden="true" />Download as Excel
+            </a>
+          </>
+        ) : (
+          <p className="text-sm text-muted">Test the connection below to link your Sheet here.</p>
+        )}
+        <button type="button" className={`${secondaryButton} w-full`} disabled={busy !== null} onClick={() => setConfirmRestore(true)}>Restore from Sheet</button>
+      </div>
+
       <SectionTitle>Connection</SectionTitle>
       <div className="space-y-3">
         <Field label="Apps Script URL">
@@ -114,83 +175,20 @@ export function SettingsScreen() {
           {busy === 'test' ? 'Testing…' : 'Test connection'}
         </button>
         {connection?.kind === 'ok' && (
-          <p className="flex items-center gap-2 text-sm text-green-300"><CircleCheck size={16} aria-hidden="true" />{connection.text}</p>
+          <p className="flex items-center gap-2 text-sm text-good"><CircleCheck size={16} aria-hidden="true" />{connection.text}</p>
         )}
-        {connection?.kind === 'error' && <p role="alert" className="text-sm text-red-300">{connection.text}</p>}
+        {connection?.kind === 'error' && <p role="alert" className="text-sm text-bad">{connection.text}</p>}
       </div>
-
-      <SectionTitle>Money</SectionTitle>
-      <div className="space-y-3">
-        <Field label="USD → IQD rate">
-          <input className={inputClass} inputMode="decimal" placeholder="e.g. 1,310" value={rate}
-            onChange={(e) => setRate(e.target.value)} onBlur={commitRate} />
-        </Field>
-        <p className="-mt-1 text-xs text-muted">IQD for 1 USD. Needed before you can save a USD entry.</p>
-        {rateError && <p role="alert" className="text-sm text-red-300">{rateError}</p>}
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Default currency">
-            <select className={inputClass} value={settings.defaultCurrency}
-              onChange={(e) => saveSettings({ defaultCurrency: e.target.value as Currency })}>
-              {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-          </Field>
-          <Field label="Default payment">
-            <select className={inputClass} value={settings.defaultPayment}
-              onChange={(e) => saveSettings({ defaultPayment: e.target.value as PaymentMethod })}>
-              {PAYMENT_METHODS.map((p) => <option key={p} value={p}>{PAYMENT_METHOD_LABELS[p]}</option>)}
-            </select>
-          </Field>
-        </div>
-      </div>
-
-      <SectionTitle>Data</SectionTitle>
-      <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-3">
-          <button type="button" className={primaryButton} disabled={busy !== null} onClick={() => void runSync()}>
-            <RefreshCw size={16} className={busy === 'sync' ? 'animate-spin' : ''} aria-hidden="true" /> Sync now
-          </button>
-          <button type="button" className={secondaryButton} disabled={busy !== null} onClick={() => setConfirmRestore(true)}>
-            Restore from Sheet
-          </button>
-        </div>
-        {dataMessage?.kind === 'ok' && <p role="status" className="text-sm text-green-300">{dataMessage.text}</p>}
-        {dataMessage?.kind === 'error' && <p role="alert" className="text-sm text-red-300">{dataMessage.text}</p>}
-        {settings.sheetUrl && settings.sheetId ? (
-          <div className="grid grid-cols-2 gap-3">
-            <a href={settings.sheetUrl} target="_blank" rel="noreferrer" className={secondaryButton}>
-              <ExternalLink size={16} aria-hidden="true" /> Open Sheet
-            </a>
-            <a href={`https://docs.google.com/spreadsheets/d/${settings.sheetId}/export?format=xlsx`} className={secondaryButton}>
-              <Download size={16} aria-hidden="true" /> Download as Excel
-            </a>
-          </div>
-        ) : (
-          <p className="text-sm text-muted">Test the connection to link your Sheet here.</p>
-        )}
-      </div>
-
-      <SectionTitle>Status</SectionTitle>
-      <dl className={`${cardClass} divide-y divide-line px-4 text-sm`}>
-        <StatusRow label="Last sync">{lastSyncText(settings.lastSyncAt)}</StatusRow>
-        <StatusRow label="Waiting to sync">{pending === 0 ? 'Nothing waiting' : `${pending} ${pending === 1 ? 'entry' : 'entries'}`}</StatusRow>
-      </dl>
-      {settings.skippedRows > 0 && (
-        <p className="mt-3 text-sm text-amber-200">
-          {`${settings.skippedRows} ${settings.skippedRows === 1 ? 'row' : 'rows'} in the Sheet couldn't be read`}
-        </p>
-      )}
 
       {confirmRestore && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
-          <div role="dialog" aria-modal="true" aria-labelledby="restore-question" className="w-full max-w-[448px] rounded-2xl border border-line bg-surface p-5">
-            <p id="restore-question" className="font-medium">Replace this phone's synced entries with what is in the Sheet?</p>
-            <p className="mt-2 text-sm text-muted">Entries waiting to sync are kept.</p>
-            <div className="mt-5 flex gap-3">
-              <button type="button" className={`${secondaryButton} flex-1`} onClick={() => setConfirmRestore(false)}>Cancel</button>
-              <button type="button" className={`${primaryButton} flex-1`} onClick={() => void restore()}>Restore</button>
-            </div>
+        <Sheet title="Restore from Sheet" onClose={() => setConfirmRestore(false)}>
+          <p>Replace this phone's synced entries with what is in the Sheet?</p>
+          <p className="mt-2 text-sm text-muted">Entries waiting to sync are kept.</p>
+          <div className="mt-5 flex gap-3">
+            <button type="button" className={`${secondaryButton} flex-1`} onClick={() => setConfirmRestore(false)}>Cancel</button>
+            <button type="button" className={`${dangerButton} flex-1`} onClick={() => void restore()}>Restore</button>
           </div>
-        </div>
+        </Sheet>
       )}
     </Screen>
   )

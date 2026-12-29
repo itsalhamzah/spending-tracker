@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { saveReceipt, setBudget } from '../../src/db/repo'
+import { saveRecord } from '../../src/db/records'
 import type { Category, Unit } from '../../src/domain/types'
 import { completeDraft } from '../../src/domain/validate'
 import { saveSettings } from '../../src/settings'
@@ -123,7 +124,7 @@ test('Money gathers savings, payments, budgets and settings', async () => {
   renderAt('/money')
   for (const [name, href] of [['Savings', '/savings'], ['Payments', '/payments'], ['Budgets', '/budgets'], ['Settings', '/settings']])
     expect(await screen.findByRole('link', { name: new RegExp(`^${name}`) })).toHaveAttribute('href', href)
-  expect(await screen.findByText('1 monthly limit')).toBeInTheDocument()
+  expect(await screen.findByText('1 limit')).toBeInTheDocument()
 })
 
 test('History filters by category and month, searches, and totals what is shown', async () => {
@@ -156,7 +157,7 @@ test('Budgets shows the day of the month and what is left per day', async () => 
   renderAt('/budgets')
   expect(await screen.findByText(/day 8 of 31/)).toBeInTheDocument()
   // 210,000 left over 24 days is 8,750, a multiple of 250.
-  expect(await screen.findByText('About 8,750 IQD a day for the rest of the month')).toBeInTheDocument()
+  expect(await screen.findByText(/^About/)).toHaveTextContent('About 8,750 IQD a day for the rest of the month')
 })
 
 test('Home compares this month with the same point last month', async () => {
@@ -183,4 +184,22 @@ test('Home says when the last sync was', async () => {
   saveSettings({ apiUrl: 'https://example.invalid/exec', token: 't', lastSyncAt: '2026-12-08T08:55:00.000Z' })
   renderAt('/')
   expect(await screen.findByText('Synced 5 min ago')).toBeInTheDocument()
+})
+
+test('Money says first what needs attention', async () => {
+  const base = { category: 'Bills', varies: false, currency: 'IQD', every_months: 1, due_day: 5, pay_from: 'everyday', active: true } as const
+  await saveRecord('recurring', { ...base, name: 'Rent', amount: 400_000, next_due: '2026-12-05' })
+  await saveRecord('recurring', { ...base, name: 'Internet', amount: 35_000, next_due: '2026-12-20' })
+  await setBudget('Food', 10_000)
+  await setBudget('Café', 50_000)
+  await buy('Lunch', 12_000, '2026-12-02', 'Food')
+  renderAt('/money')
+  expect(await screen.findByRole('link', { name: /^Payments/ })).toHaveTextContent('Payments1 overdue · 2 payments')
+  expect(screen.getByRole('link', { name: /^Budgets/ })).toHaveTextContent('Budgets1 over · 2 limits')
+})
+
+test.each(['/savings', '/payments', '/budgets', '/settings'])('%s goes back to Money', async (path) => {
+  renderAt(path)
+  await userEvent.click(await screen.findByRole('link', { name: 'Back to Money' }))
+  expect(await screen.findByRole('heading', { name: 'Money' })).toBeInTheDocument()
 })

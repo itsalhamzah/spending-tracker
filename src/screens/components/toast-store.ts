@@ -23,6 +23,21 @@ export function showToast(message: string | ToastMessage) {
   emit()
 }
 
+let next: string | ToastMessage | null = null
+
+/** For something done while leaving a screen: a toast belongs to its screen, so this one waits for the screen that opens. */
+export function toastOnNextScreen(message: string | ToastMessage) {
+  next = message
+}
+
+/** Called when a screen opens. */
+export function showWaitingToast() {
+  if (next === null) return
+  const message = next
+  next = null
+  showToast(message)
+}
+
 export function clearToast() {
   if (!current) return
   current = null

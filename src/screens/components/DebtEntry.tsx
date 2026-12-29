@@ -28,14 +28,14 @@ const noFixes = (about: string): Fixes => ({ about, swapped: false, paid_from: n
 /**
  * A debt typed in the entry box, said back in words before it is added: "You lent Ali 20,000 IQD. Everyday money goes
  * down by 20,000. Ali will owe you 70,000 IQD in all." It saves by itself and shows Saved with Undo; `onSaved` is for
- * clearing the box.
+ * clearing the box. `rested`: the typing has paused, so a question doesn't flash between the digits of "20,000".
  */
-export function DebtEntry({ draft, onSaved }: { draft: DebtDraft; onSaved: () => void }) {
+export function DebtEntry(props: { draft: DebtDraft; rested: boolean; onSaved: () => void }) {
   const data = useDebts()
-  return data ? <Entry draft={draft} data={data} onSaved={onSaved} /> : null
+  return data ? <Entry data={data} {...props} /> : null
 }
 
-function Entry({ draft, data, onSaved }: { draft: DebtDraft; data: DebtData; onSaved: () => void }) {
+function Entry({ draft, data, rested, onSaved }: { draft: DebtDraft; data: DebtData; rested: boolean; onSaved: () => void }) {
   const { debts, corrected, usdToIqd, today } = data
   const { busy, failure, run } = useSave()
   const about = [draft.type, draft.paid_from, draft.person].join('|')
@@ -97,7 +97,7 @@ function Entry({ draft, data, onSaved }: { draft: DebtDraft; data: DebtData; onS
           {crossed && <Fix onClick={() => fix({ separate: true })}><u>It's for something else</u></Fix>}
         </div>
       </div>
-      <SaveButtons label="Add" description={description} ready={ready} small={small} busy={busy} failure={failure}
+      <SaveButtons label="Add" description={rested ? description : description && { ...description, ask: null }} ready={ready && rested} small={rested ? small : null} busy={busy} failure={failure}
         onThousands={() => setThousandsOf(draft.amount)} onKeep={() => setKeptAs(amount)} onSave={save} />
     </div>
   )

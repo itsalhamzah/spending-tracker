@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { db } from '../../db/db'
 import { dayLabel } from '../../domain/dates'
 import { useToday } from '../../hooks/useToday'
+import { DebtRow } from './DebtRows'
 import { type Entry, IncomeRow, MoveRow, ReceiptRow, type Stats } from './HistoryRows'
 import { RecordSheet, type Target } from './RecordSheet'
 import { showToast } from './toast-store'
@@ -24,11 +25,12 @@ async function newest<T extends { date: string; deleted: boolean }, I>(table: Ta
 }
 
 async function lastEntries() {
-  const [receipts, income, moves] = await Promise.all([newest(db.receipts), newest(db.income), newest(db.moves)])
+  const [receipts, income, moves, debts] = await Promise.all([newest(db.receipts), newest(db.income), newest(db.moves), newest(db.debts)])
   const entries = [
     ...receipts.map((receipt): Entry => ({ kind: 'receipt', id: receipt.id, date: receipt.date, created_at: receipt.created_at, receipt })),
     ...income.map((i): Entry => ({ kind: 'income', id: i.id, date: i.date, created_at: i.created_at, income: i })),
     ...moves.map((m): Entry => ({ kind: 'move', id: m.id, date: m.date, created_at: m.created_at, move: m })),
+    ...debts.map((d): Entry => ({ kind: 'debt', id: d.id, date: d.date, created_at: d.created_at, debt: d })),
   ].sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at)).slice(0, SHOWN)
 
   const stats = new Map<string, Stats>()
@@ -41,8 +43,8 @@ async function lastEntries() {
     s.byCategory.set(i.category, (s.byCategory.get(i.category) ?? 0) + i.amount_iqd)
     stats.set(i.receipt_id, s)
   }
-  const places = new Map((await db.savings.toArray()).map((p) => [p.id, p.name])) // a handful at most
-  return { entries, stats, places }
+  const allPlaces = await db.savings.toArray() // a handful at most
+  return { entries, stats, allPlaces, places: new Map(allPlaces.map((p) => [p.id, p.name])) }
 }
 
 /** The last few entries, by day, so what was just added can be seen and corrected. */
@@ -67,6 +69,7 @@ export function Recent() {
                 <li key={e.id}>
                   {e.kind === 'receipt' && <ReceiptRow receipt={e.receipt} stats={data.stats.get(e.id) ?? NO_ITEMS} />}
                   {e.kind === 'income' && <IncomeRow income={e.income} onOpen={() => setOpen({ kind: 'income', income: e.income })} />}
+                  {e.kind === 'debt' && <DebtRow debt={e.debt} places={data.allPlaces} onOpen={() => setOpen({ kind: 'debt', debt: e.debt })} />}
                   {e.kind === 'move' && (
                     <MoveRow move={e.move} place={e.move.savings_id ? (data.places.get(e.move.savings_id) ?? 'Savings') : 'Everyday'}
                       onOpen={() => setOpen({ kind: 'move', move: e.move })} />

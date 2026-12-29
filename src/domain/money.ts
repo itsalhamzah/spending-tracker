@@ -14,7 +14,7 @@ export function roundMoney(value: number, currency: Currency): number {
 }
 
 /** Arabic-Indic and Persian digits to 0-9. */
-function westernDigits(s: string): string {
+export function westernDigits(s: string): string {
   return s
     .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))
     .replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x06f0))

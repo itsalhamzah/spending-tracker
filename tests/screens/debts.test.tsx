@@ -208,6 +208,7 @@ describe('a person', () => {
     await had('paid_back', 1_000, { date: '2026-12-05' })
     await had('got_back', 1_000, { date: '2026-12-06', paid_from: '', let_go: true })
     await had('paid_back', 2_000, { date: '2026-12-07', paid_from: '', let_go: true })
+    await db.debts.toCollection().modify({ sync_status: 'synced' })
     person()
     const card = await screen.findByLabelText('What is left')
     // What came back (5,000 + 5,000 + 1,000) is taken off the oldest debt first.

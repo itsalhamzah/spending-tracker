@@ -14,6 +14,9 @@ const CATEGORY_ICONS: Record<Category, LucideIcon> = {
   Other: Tag,
 }
 
+/** A category typed into the Sheet by hand may not be one of ours; it looks like Other. */
+const looksOf = (category: Category) => (category in CATEGORY_ICONS ? category : 'Other')
+
 /** The round tile at the start of a row. Decorative: the row says the same in words. */
 export function Disc({ children, color }: { children: ReactNode; color?: string }) {
   return (
@@ -25,14 +28,16 @@ export function Disc({ children, color }: { children: ReactNode; color?: string 
 }
 
 export function CategoryDisc({ category }: { category: Category }) {
-  const Icon = CATEGORY_ICONS[category]
-  return <Disc color={CATEGORY_COLORS[category]}><Icon size={18} /></Disc>
+  const looks = looksOf(category)
+  const Icon = CATEGORY_ICONS[looks]
+  return <Disc color={CATEGORY_COLORS[looks]}><Icon size={18} /></Disc>
 }
 
 /** The category's icon alone, in its colour, for places too small for the disc. */
 export function CategoryIcon({ category, size = 16 }: { category: Category; size?: number }) {
-  const Icon = CATEGORY_ICONS[category]
-  return <Icon size={size} color={CATEGORY_COLORS[category]} aria-hidden="true" className="shrink-0" />
+  const looks = looksOf(category)
+  const Icon = CATEGORY_ICONS[looks]
+  return <Icon size={size} color={CATEGORY_COLORS[looks]} aria-hidden="true" className="shrink-0" />
 }
 
 /** A person's initials: "Ali Hassan" → AH. */

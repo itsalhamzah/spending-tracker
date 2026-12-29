@@ -1,7 +1,9 @@
 import { X } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { formatForInput, parseAmount, parseQuantity } from '../../domain/money'
 import { CATEGORIES, type Category, type Currency, UNITS, type Unit } from '../../domain/types'
-import { cardClass, inputClass } from './ui'
+import { AmountInput } from './AmountInput'
+import { cardClass, inputClass, selectClass } from './ui'
 
 /** One item line as typed: numbers stay text until the field loses focus. */
 export interface FormItem {
@@ -24,7 +26,15 @@ interface Props {
   onRemove: () => void
 }
 
-const small = 'mb-1 block text-[11px] font-medium text-muted'
+/** The visible label of a field whose own name also says which item it belongs to. */
+function Small({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <span aria-hidden="true" className="mb-1 block text-xs font-medium text-muted">{label}</span>
+      {children}
+    </div>
+  )
+}
 
 export function ItemRow({ index, value, currency, itemNamesListId, onChange, onRemove }: Props) {
   const n = index + 1
@@ -38,8 +48,8 @@ export function ItemRow({ index, value, currency, itemNamesListId, onChange, onR
   }
 
   return (
-    <div className={`${cardClass} p-3`}>
-      <div className="flex items-start gap-2">
+    <div className={`${cardClass} space-y-3 p-3`}>
+      <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           <input
             aria-label={`Item ${n} name`}
@@ -53,7 +63,7 @@ export function ItemRow({ index, value, currency, itemNamesListId, onChange, onR
           {value.original_text !== null && (
             <input
               aria-label={`Item ${n} original text`}
-              className="mt-1 w-full bg-transparent px-1 text-sm text-muted outline-none"
+              className="mt-1 min-h-11 w-full bg-transparent rounded-xl border border-transparent px-3 text-base text-muted outline-none focus:border-accent focus:text-text"
               dir="auto"
               value={value.original_text}
               onChange={(e) => onChange({ original_text: e.target.value })}
@@ -63,72 +73,47 @@ export function ItemRow({ index, value, currency, itemNamesListId, onChange, onR
         <button
           type="button"
           aria-label={`Remove item ${n}`}
-          className="mt-1.5 rounded-lg p-1.5 text-muted active:bg-line"
+          className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted active:bg-line"
           onClick={onRemove}
         >
           <X size={18} aria-hidden="true" />
         </button>
       </div>
 
-      <div className="mt-2 grid grid-cols-[3.5rem_4.5rem_1fr_1fr] gap-2">
-        <label>
-          <span className={small}>Qty</span>
+      <div className="grid grid-cols-[4rem_5.25rem_1fr] gap-2">
+        <Small label="Quantity">
           <input
             aria-label={`Item ${n} quantity`}
-            className={`${inputClass} px-2 text-center`}
+            className={`${inputClass} text-center`}
             inputMode="decimal"
             value={value.quantity}
             onChange={(e) => onChange({ quantity: e.target.value })}
             onBlur={tidyQuantity}
           />
-        </label>
-        <label>
-          <span className={small}>Unit</span>
-          <select
-            aria-label={`Item ${n} unit`}
-            className={`${inputClass} px-2`}
-            value={value.unit}
-            onChange={(e) => onChange({ unit: e.target.value as Unit })}
-          >
-            {UNITS.map((u) => (
-              <option key={u} value={u}>{u}</option>
-            ))}
+        </Small>
+        <Small label="Unit">
+          <select aria-label={`Item ${n} unit`} className={selectClass} value={value.unit} onChange={(e) => onChange({ unit: e.target.value as Unit })}>
+            {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
           </select>
-        </label>
-        <label>
-          <span className={small}>Unit price</span>
-          <input
-            aria-label={`Item ${n} unit price`}
-            className={`${inputClass} px-2 text-right`}
-            inputMode="decimal"
-            value={value.unit_price}
-            onChange={(e) => onChange({ unit_price: e.target.value })}
-            onBlur={() => tidyAmount('unit_price')}
-          />
-        </label>
-        <label>
-          <span className={small}>Total</span>
-          <input
-            aria-label={`Item ${n} line total`}
-            className={`${inputClass} px-2 text-right`}
-            inputMode="decimal"
-            value={value.line_total}
-            onChange={(e) => onChange({ line_total: e.target.value })}
-            onBlur={() => tidyAmount('line_total')}
-          />
-        </label>
+        </Small>
+        <Small label="Category">
+          <select aria-label={`Item ${n} category`} className={selectClass} value={value.category} onChange={(e) => onChange({ category: e.target.value as Category })}>
+            {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </Small>
       </div>
 
-      <select
-        aria-label={`Item ${n} category`}
-        className={`${inputClass} mt-2 py-2 text-sm`}
-        value={value.category}
-        onChange={(e) => onChange({ category: e.target.value as Category })}
-      >
-        {CATEGORIES.map((c) => (
-          <option key={c} value={c}>{c}</option>
-        ))}
-      </select>
+      {/* Half the width each: 12,500,000 has to fit on the narrowest phone. */}
+      <div className="grid grid-cols-2 gap-2">
+        <Small label="Unit price">
+          <AmountInput compact label={`Item ${n} unit price`} placeholder="" value={value.unit_price} currency={currency}
+            onChange={(unit_price) => onChange({ unit_price })} onBlur={() => tidyAmount('unit_price')} />
+        </Small>
+        <Small label="Total">
+          <AmountInput compact label={`Item ${n} line total`} placeholder="" value={value.line_total} currency={currency}
+            onChange={(line_total) => onChange({ line_total })} onBlur={() => tidyAmount('line_total')} />
+        </Small>
+      </div>
     </div>
   )
 }

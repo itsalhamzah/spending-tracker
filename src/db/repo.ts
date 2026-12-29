@@ -94,6 +94,15 @@ export async function deleteReceipt(id: string): Promise<void> {
   })
 }
 
+/** Undo for deleteReceipt: the receipt, its items and its photo go back as they were, also after the Sheet dropped them. */
+export async function restoreReceipt({ receipt, items }: { receipt: Receipt; items: Item[] }): Promise<void> {
+  await db.transaction('rw', db.receipts, db.items, async () => {
+    await db.items.where('receipt_id').equals(receipt.id).delete()
+    await db.receipts.put({ ...receipt, deleted: false, sync_status: 'pending', updated_at: new Date().toISOString() })
+    await db.items.bulkPut(items)
+  })
+}
+
 export async function getReceipt(id: string): Promise<{ receipt: Receipt; items: Item[] } | undefined> {
   return db.transaction('r', db.receipts, db.items, async () => {
     const receipt = await db.receipts.get(id)

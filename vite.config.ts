@@ -23,6 +23,23 @@ function stylesInPage(): Plugin {
   }
 }
 
+/** Lists in index.html the files that are only fetched when a screen is opened. src/update.ts reads them before an update removes them. */
+function screenFiles(): Plugin {
+  let base = '/'
+  return {
+    name: 'screen-files',
+    apply: 'build',
+    configResolved(config) { base = config.base },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_, { bundle }) {
+        const files = Object.values(bundle ?? {}).filter((f) => f.type === 'chunk' && f.isDynamicEntry).map((f) => base + f.fileName)
+        return [{ tag: 'script', attrs: { type: 'application/json', id: 'screen-files' }, children: JSON.stringify(files), injectTo: 'body' }]
+      },
+    },
+  }
+}
+
 /** Leaves out the .woff copies of the font: every browser that can run the app reads the smaller .woff2 ones. */
 function woff2Only(): Plugin {
   return {
@@ -58,6 +75,7 @@ export default defineConfig({
     tailwindcss(),
     woff2Only(),
     stylesInPage(),
+    screenFiles(),
     VitePWA({
       registerType: 'autoUpdate',
       // Registered by a line inside the page: a separate script would hold up the first paint.

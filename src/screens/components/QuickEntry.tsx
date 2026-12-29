@@ -9,7 +9,7 @@ import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS } f
 import { completeDraft, draftErrors, inThousands, tooSmall } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { asLoan, parseDebtText } from '../../entry/parseDebt'
-import { parseEntryText } from '../../entry/parseText'
+import { readKeepingNames } from '../../entry/usualNames'
 import { useIdle } from '../../hooks/useIdle'
 import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
@@ -18,7 +18,7 @@ import { RATE_MESSAGE } from '../../money/moves'
 import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
 import { DebtEntry } from './DebtEntry'
-import { clearEntry, type EntryDraft, entryDraft, pickCategory, pickedCategory, readSmallAs, typeEntry, useEntryDraft } from './entry-draft'
+import { clearEntry, type EntryDraft, entryDraft, pickCategory, pickedCategory, readSmallAs, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
 import { RowAmount } from './RowAmount'
@@ -63,9 +63,9 @@ const recall = () => memory().catch(() => NO_MEMORY)
 
 /** What the text says as spending, and whether it can be added like that. */
 function readEntry(draft: EntryDraft, { history, stores }: Memory, settings: Settings, today: string) {
-  const entry = parseEntryText(draft.text, {
+  const entry = readKeepingNames(draft.text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores,
-  })
+  }, draft.tapped)
   const asTyped = completeDraft(entry.draft, { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
   const small = asTyped.items.filter((i) => tooSmall(i.line_total, asTyped.currency))
   const asking = small.length > 0 && draft.small === null
@@ -131,10 +131,10 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }, [draft.text])
 
   const rested = useRested(draft.text)
-  // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
-  const debt = typed ? parseDebtText(draft.text, { today }) : null
-  const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
   const { entry, small, asking, completed, currency, errors, hasItems, canAdd } = readEntry(draft, known ?? NO_MEMORY, settings, today)
+  // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
+  const debt = typed && entry.isDebt ? parseDebtText(draft.text, { today }) : null
+  const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
   // The place, day and payment read from the text, so a wrong guess shows before Add.
   const readToo = [
     entry.draft.store && `at ${entry.draft.store}`,
@@ -175,8 +175,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     onDone?.()
   }
 
-  function addUsual(text: string) {
-    typeEntry(typed ? `${draft.text.trim().replace(/,$/, '')}, ${text}` : text)
+  function addUsual(usual: UsualItem) {
+    tapUsual(usual)
     box.current?.focus()
   }
 
@@ -188,7 +188,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
       {!debt && usual.length > 0 && (
         <div role="group" aria-label="Usual purchases" className={`-my-0.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] ${plain ? '-mx-4 px-4' : '-mx-3 px-3'}`}>
           {usual.map((u) => (
-            <button key={u.text} type="button" title={u.text} className="group flex min-h-11 shrink-0 items-center" onClick={() => addUsual(u.text)}>
+            <button key={u.text} type="button" title={u.text} className="group flex min-h-11 shrink-0 items-center" onClick={() => addUsual(u)}>
               <span className="rounded-full bg-line px-3 py-1.5 text-sm group-active:opacity-70">{`+ ${u.item}`}</span>
             </button>
           ))}

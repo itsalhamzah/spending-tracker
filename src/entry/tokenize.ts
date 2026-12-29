@@ -1,6 +1,7 @@
 import { addDays } from '../domain/dates'
 import { parseAmount, parseQuantity } from '../domain/money'
 import type { Currency, PaymentMethod, Unit } from '../domain/types'
+import { repair } from './speech'
 import {
   BACK_REFERENCES, CARD_KINDS, DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, HELPERS, LINK_PHRASES, LINKS, NEVER_OPENING, NEVER_PHRASES, NEVER_SPENDING, NOISE, NOT_SPENDING, OPENERS, ORDERS,
   PAST_VERBS, PURPOSE, PURPOSE_AFTER_TO, ROUGHLY, SMALL_NUMBERS, SOFT_OPENERS, SOMEONE, SPEAKER, SPOKEN_VERBS, TENS, THING, UNIT_WORDS, WEEKDAYS, type VerbKind,
@@ -130,7 +131,8 @@ export function numberAt(ws: Word[], i: number): Reading | null {
   } else {
     const first = belowHundred(ws, i)
     if (first) { group = first.value; j = first.next }
-    else if (says(skipA(i), 'hundred') || scaleAt(skipA(i))) { group = 1; j = skipA(i) }
+    // "a thousand", and "alf" alone. A bare "thousand" has lost its number ("taxi tree thousand"): it is no 1,000.
+    else if ((skipA(i) > i && says(skipA(i), 'hundred|thousand|million')) || (scaleAt(skipA(i)) && !says(skipA(i), 'thousand|thousands|million'))) { group = 1; j = skipA(i) }
     else return null
   }
   if (says(j, 'k|grand')) return { raw: '', value: group * 1000, next: j + 1 }
@@ -168,7 +170,7 @@ export function numberAt(ws: Word[], i: number): Reading | null {
 
 const PAYMENTS: Record<string, PaymentMethod> = { zaincash: 'zaincash', cash: 'cash', card: 'card', fib: 'fib', qi: 'qi' }
 const DAYS: [string, number][] = [
-  ['the? day before yesterday', -2], ['yesterday morning|afternoon|evening|night?', -1], ['last night', -1], ['a day ago', -1], ['a week ago', -7],
+  ['earlier today', 0], ['a couple of? days ago', -2], ['the? day before yesterday', -2], ['yesterday morning|afternoon|evening|night?', -1], ['last night', -1], ['a day ago', -1], ['a week ago', -7],
   ["today|tonight|today's|tonight's", 0], ["yesterday's", -1], ['this morning|afternoon|evening|noon', 0],
 ]
 const DAY_NAME = 'sunday|monday|tuesday|wednesday|thursday|friday|saturday'
@@ -187,12 +189,14 @@ export function dayAt(ws: Word[], i: number, today: string): { back: number; nex
   return { back: -(back === 0 && last ? 7 : back) + 0, next }
 }
 
-export interface Tokens { toks: Tok[]; payment: PaymentMethod | null; date: string | null; dollarSign: boolean }
+/** `twoDays`: two different days were said, and one entry has one day. */
+export interface Tokens { toks: Tok[]; payment: PaymentMethod | null; date: string | null; dollarSign: boolean; twoDays: boolean }
 
 /** Reads the words, takes out the payment method, the day and the words that say nothing, and marks numbers, units and verbs. */
 export function tokenize(text: string, today: string): Tokens {
-  const ws = split(text)
+  const ws = repair(split(text))
   const toks: Tok[] = []
+  let twoDays = false
   let payment: PaymentMethod | null = null
   let date: string | null = null
   const span = (i: number, next: number): At => ({ start: ws[i].start, end: ws[next - 1].end, w: text.slice(ws[i].start, ws[next - 1].end) })
@@ -227,7 +231,13 @@ export function tokenize(text: string, today: string): Tokens {
 
     // When and how it was paid
     const day = dayAt(ws, i, today)
-    if (day) { date = addDays(today, day.back); i = day.next; continue }
+    if (day) {
+      const said = addDays(today, day.back)
+      if (date && date !== said) twoDays = true
+      date = said
+      i = day.next
+      continue
+    }
     const zain = phraseAt(ws, i, 'zain cash')
     const method = zain ? 'zaincash' : own(PAYMENTS, lw)
     if (lw === 'card' && ws[i - 1]?.lw === 'qi') { i++; continue } // "Qi card"
@@ -312,7 +322,7 @@ export function tokenize(text: string, today: string): Tokens {
     const link = firstPhrase(ws, i, LINK_PHRASES)
     if (link) { i = add(i, link, 'link'); continue }
     if (lw === 'x' || lw === '×') { i = add(i, i + 1, 'x'); continue }
-    if (lw === 'each') { i = add(i, phraseAt(ws, i, 'each one') ?? i + 1, 'each'); continue }
+    if (lw === 'each') { i = add(i, phraseAt(ws, i, 'each one|way|time') ?? i + 1, 'each'); continue }
     const plus = lw === '+' || (lw === 'plus' && !!prev() && isPrice(prev()!))
     if (lw === 'and' || lw === '&' || plus) { i = add(i, i + 1, 'and'); continue }
     if (lw === 'is' && clause().some((t) => isWord(t, 'price'))) { i = add(i, i + 1, 'bad'); continue } // "the price of the phone is 200,000"
@@ -337,7 +347,7 @@ export function tokenize(text: string, today: string): Tokens {
   }
   // "apples, 3 kilos, 4,500": the measure belongs to the name before it.
   const joined = toks.filter((t, i) => !(t.k === 'break' && t.mark === 'comma' && toks[i - 1]?.k === 'word' && toks[i + 1]?.k === 'num' && toks[i + 2]?.k === 'unit' && (!toks[i + 3] || toks[i + 3].k === 'break')))
-  return { toks: joined, payment, date, dollarSign: text.includes('$') }
+  return { toks: joined, payment, date, dollarSign: text.includes('$'), twoDays }
 }
 
 /** "Phone card", "gift card", or any card right after "bought": a thing, not a way to pay. */

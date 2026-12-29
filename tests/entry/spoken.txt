@@ -589,8 +589,8 @@ I went to KFC and then I spent 5,000 and then I bought fried chicken => Fried Ch
 i went to kfc and i got a burger and it was 6000 => Burger 6000 ; at Kfc
 i got a burger from kfc 6000 => Burger 6000 ; at Kfc
 i took taxi 5000 and i bought coffee 3000 => Taxi 5000 + Coffee 3000
-I spent 5000, no wait, 6000 on a taxi => no
-I spent 5000 sorry 6000 on a taxi => no
+I spent 5000, no wait, 6000 on a taxi => Taxi 6000
+I spent 5000 sorry 6000 on a taxi => Taxi 6000
 I spent 5000 or 6000 on a taxi => no
 
 # English as a second language
@@ -1137,7 +1137,7 @@ I got a discount of 5,000 => no
 I saved 5,000 on the jacket => no
 The jacket was 65,000 but I got it for 50,000 => no
 Actually it was 6,000 not 5,000 => no
-Lunch was 5,000, sorry, 6,000 => no
+Lunch was 5,000, sorry, 6,000 => Lunch 6000
 Lunch 5,000 or 6,000 => no
 Lunch between 5,000 and 6,000 => no
 How much did I spend this month => no

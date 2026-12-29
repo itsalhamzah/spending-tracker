@@ -16,9 +16,10 @@ export const FILLERS = new Set(['of', 'for', 'a', 'an', 'the', 'my', 'our', 'som
 /** Words that carry nothing in a spoken sentence, wherever they stand. */
 export const NOISE = new Set([
   'um', 'umm', 'uh', 'uhh', 'uhm', 'erm', 'hmm', 'like', 'just', 'also', 'basically', 'actually', 'there', 'altogether', 'afterwards', 'please', 'thanks',
+  'yeah', 'yep', 'okay', 'ok', 'literally', 'honestly',
 ])
 /** Words that only open a sentence ("so I went ..."). */
-export const OPENERS = new Set(['so', 'ok', 'okay', 'well', 'yeah', 'yes', 'and', 'but', 'hey', 'hi', 'hello', 'oh', 'alright', 'right', 'listen', 'look', 'what'])
+export const OPENERS = new Set(['so', 'ok', 'okay', 'well', 'yeah', 'yes', 'and', 'but', 'hey', 'hi', 'hello', 'oh', 'alright', 'right', 'listen', 'look', 'what', 'buy'])
 /** Words that open a sentence when somebody or a verb follows ("first I took ..."), and otherwise may start a name ("first aid kit"). */
 export const SOFT_OPENERS = new Set(['first', 'firstly', 'finally', 'next', 'later', 'now', 'earlier', 'when', 'if'])
 /** Words that only soften the amount after them ("about 5000"). */
@@ -33,7 +34,7 @@ export const EMPTY_PHRASES = [
   'for example', 'i think|guess|believe|mean|suppose', 'you know', 'something like', 'as well', 'or so', 'or something', 'in total', 'a? total of', 'right now', 'thank you',
   "let's say", 'more or less', 'by the way', 'on my|the way to work|school|university|home', 'on my|the way home|back|there|here', 'on my|the way',
   'after|before work|class|school|university|college', 'in the morning|afternoon|evening|night', 'at night|noon|midnight',
-  'an|one hour ago', 'a few minutes|hours ago', 'a pair of', 'from me|us', "that|which|that's is? all", 'all together',
+  'an|one hour ago', 'just now', 'let me see|think|check', 'what else', 'what was it', "that's|thats it|everything|all", 'that is it|all|everything', 'this week|month|year', 'a few minutes|hours ago', 'a pair of', 'from me|us', "that|which|that's is? all", 'all together',
   'add|save|record|write it|this|that down?',
 ]
 /** "Add 5000 for a taxi", "can you please record ...", "I want to add ...": an order to the app, not part of the entry. */
@@ -77,18 +78,19 @@ export const LINKS = new Set(['was', 'were', 'is', 'are', 'cost', 'costs', 'cost
 export const LINK_PHRASES = ['came|comes|come out|up? to', 'charged me|us', 'took me|us']
 /** Money coming in, money moved, nothing bought, not yet, or a slip: never read as spending. */
 export const NOT_SPENDING = new Set([
-  'sold', 'saved', 'won', 'no',
+  'sold', 'saved', 'won', 'no', 'bonus', 'budget',
 ])
 export const NEVER_SPENDING = new Set([
   'tomorrow', 'will', 'would', 'should', 'gonna', 'owe', 'owes', 'owed', 'salary', 'paycheck', 'refund', 'refunded', 'cashback', 'sorry', 'oops', 'wait', 'or', 'euro', 'euros', 'pounds', 'lira', 'riyal', 'riyals', 'dirham', 'dirhams',
   'received', 'earned', 'borrowed', 'lent', 'transferred', 'withdrew', 'deposited', 'not', 'never', "didn't", 'didnt', "don't", 'dont',
   'twice', 'returned', 'sent', 'stole', 'cancelled', 'canceled', 'remind',
+  'thousand', 'thousands', 'million', // without its number: "taxi tree thousand"
   'صرفت', 'دفعت', 'اشتريت', 'شريت', 'رحت', 'اخذت',
 ])
 
 /** The same, for words that mean it only together, or only at the start of a sentence. */
-export const NEVER_PHRASES = ['balance|budget|dollar is|was', 'discount of', 'price is|was', "i'll|we'll", 'thinking of|about', 'planning|going|supposed|about to']
-export const NEVER_OPENING = ['next week|month|year', 'delete|undo|remove|cancel', 'is|are|should|can|could|do|does|did|how|why|where|who|will|would']
+export const NEVER_PHRASES = ['balance|budget|dollar is|was', 'discount of', 'price is|was', "i'll|we'll", 'thinking of|about', 'planning|going|supposed|about to', 'is|are due', 'i|we was|were paid|given', 'oh|owns|own me|us', 'out of the? bank|atm|savings', 'eid money', 'bonus of', 'my|the|a|monthly allowance|bonus', 'budget for|is']
+export const NEVER_OPENING = ['next week|month|year', 'delete|undo|remove|cancel', 'need|have|want|got to', 'last week|month|year', 'is|are|should|can|could|do|does|did|how|why|where|who|will|would']
 
 /** Words before "card" that make it something you buy, not a way to pay. */
 export const CARD_KINDS = new Set(['phone', 'sim', 'gift', 'recharge', 'memory', 'sd', 'asiacell', 'korek', 'zain', 'id', 'business', 'birthday', 'greeting', 'game', 'bus', 'graphics', 'scratch', 'internet', 'balance'])

@@ -3,6 +3,7 @@ import { parseAmount } from '../domain/money'
 import type { Currency, DebtType } from '../domain/types'
 import { addMonthsKeepingDay } from '../money/schedule'
 import { guessCategory } from './categories'
+import { repair } from './speech'
 import { dayAt, firstPhrase, isStop, numberAt, phraseAt, split, type Word } from './tokenize'
 import { DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, NOISE, OPENERS, ROUGHLY, SMALL_NUMBERS, WEEKDAYS } from './words'
 
@@ -119,7 +120,7 @@ function dueAt(ws: Word[], i: number, today: string): { due: string; next: numbe
 
 /** Reads a sentence about money lent or borrowed, or returns null when it isn't clearly one. */
 export function parseDebtText(text: string, { today }: { today: string }): DebtDraft | null {
-  const ws = split(text)
+  const ws = repair(split(text))
   const said: string[] = []
   let price: { raw: string; value: number | null } | null = null
   let currency: Currency = 'IQD'

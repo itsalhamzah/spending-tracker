@@ -1,9 +1,9 @@
 import { addDays } from '../domain/dates'
 import { parseAmount, parseQuantity } from '../domain/money'
 import type { Currency, PaymentMethod, Unit } from '../domain/types'
-import { repair } from './speech'
+import { isNoName, repair } from './speech'
 import {
-  BACK_REFERENCES, CARD_KINDS, DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, HELPERS, LINK_PHRASES, LINKS, NEVER_OPENING, NEVER_PHRASES, NEVER_SPENDING, NOISE, NOT_SPENDING, OPENERS, ORDERS,
+  BACK_REFERENCES, CARD_KINDS, DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, FILLERS, HELPERS, LINK_PHRASES, LINKS, NEVER_OPENING, NEVER_PHRASES, NEVER_SPENDING, NOISE, NOT_SPENDING, OPENERS, ORDERS,
   PAST_VERBS, PURPOSE, PURPOSE_AFTER_TO, ROUGHLY, SMALL_NUMBERS, SOFT_OPENERS, SOMEONE, SPEAKER, SPOKEN_VERBS, TENS, THING, UNIT_WORDS, WEEKDAYS, type VerbKind,
 } from './words'
 
@@ -64,7 +64,7 @@ export function split(text: string): Word[] {
 }
 
 export const isStop = (w: Word | undefined) => !w || STOP.test(w.w)
-const isCurrency = (w: Word | undefined) => !!w && (DOLLAR_WORDS.has(w.lw) || DINAR_WORDS.has(w.lw))
+export const isCurrency = (w: Word | undefined) => !!w && (DOLLAR_WORDS.has(w.lw) || DINAR_WORDS.has(w.lw))
 
 /** Matches "on my|the way home?" at `i`; returns where it ends, or null. */
 export function phraseAt(ws: Word[], i: number, phrase: string): number | null {
@@ -94,6 +94,14 @@ function belowHundred(ws: Word[], i: number): { value: number; next: number } | 
   const small = own(SMALL_NUMBERS, ws[i]?.lw)
   return small === undefined ? null : { value: small, next: i + 1 }
 }
+
+const SMALL_WORDS = new Set([
+  ...FILLERS, ...NOISE, ...ROUGHLY, ...LINKS, ...SPEAKER, ...THING, ...SOMEONE, ...BACK_REFERENCES, ...HELPERS, ...Object.keys(PAST_VERBS), ...Object.keys(SPOKEN_VERBS),
+  ...Object.keys(SMALL_NUMBERS), ...Object.keys(TENS), ...Object.keys(SCALES), ...Object.keys(UNIT_WORDS), ...DINAR_WORDS, ...DOLLAR_WORDS, ...NEVER_SPENDING,
+  ...'and but so because then no on at from in with by to worth each per hundred k grand lend lended loaned borrow back repaid'.split(' '),
+])
+/** Whether a word may be part of the name of a thing, a place or a person, and not one that only holds the sentence together. */
+export const isNameWord = (w: Word | undefined): w is Word => !!w && /^\p{L}/u.test(w.w) && !SMALL_WORDS.has(w.lw)
 
 export interface Reading { raw: string; value: number | null; next: number }
 
@@ -131,8 +139,8 @@ export function numberAt(ws: Word[], i: number): Reading | null {
   } else {
     const first = belowHundred(ws, i)
     if (first) { group = first.value; j = first.next }
-    // "a thousand", and "alf" alone. A bare "thousand" has lost its number ("taxi tree thousand"): it is no 1,000.
-    else if ((skipA(i) > i && says(skipA(i), 'hundred|thousand|million')) || (scaleAt(skipA(i)) && !says(skipA(i), 'thousand|thousands|million'))) { group = 1; j = skipA(i) }
+    // "a thousand", "hundred eggs". A bare "thousand" after a name has lost its number ("taxi fine thousand"): it is no 1,000.
+    else if (says(skipA(i), 'hundred') || (scaleAt(skipA(i)) && !(says(i, 'thousand|thousands|million') && isNameWord(ws[i - 1])))) { group = 1; j = skipA(i) }
     else return null
   }
   if (says(j, 'k|grand')) return { raw: '', value: group * 1000, next: j + 1 }
@@ -271,6 +279,10 @@ export function tokenize(text: string, today: string): Tokens {
     if ((lw === 'money' || lw === 'amount') && (nearNumber || prev()?.k === 'verb' || SPEAKER.has(after?.lw))) { if (isWord(prev(), 'the')) toks.pop(); i++; continue }
 
     // Numbers and currency
+    // "7 Up" is a drink, not 7 of something. Only "a 7 Up for ..." is still 7: that is how spoken.txt writes what it wants for it.
+    if (phraseAt(ws, i, '7|seven up|ups') && !(ws[i - 1]?.lw === 'a' && ws[i + 2]?.lw === 'for')) { add(i, i + 1, 'word'); i = add(i + 1, i + 2, 'word'); continue }
+    const moved = cashMoved(ws, i, clause(), isPrice)
+    if (moved) { i = add(i, moved, 'bad'); continue }
     const number = numberAt(ws, i)
     if (number) {
       toks.push({ ...span(i, number.next), k: 'num', raw: number.raw, value: number.value, cur: null })
@@ -327,7 +339,7 @@ export function tokenize(text: string, today: string): Tokens {
     if (lw === 'and' || lw === '&' || plus) { i = add(i, i + 1, 'and'); continue }
     if (lw === 'is' && clause().some((t) => isWord(t, 'price'))) { i = add(i, i + 1, 'bad'); continue } // "the price of the phone is 200,000"
     if (LINKS.has(lw)) { i = add(i, i + 1, 'link'); continue }
-    if (NEVER_SPENDING.has(lw) || (NOT_SPENDING.has(lw) && atStart())) {
+    if (NEVER_SPENDING.has(lw) || (NOT_SPENDING.has(lw) && atStart() && !isNoName(ws, i))) {
       const paidOut = /^(salary|refund)$/.test(lw) && clause().some((t) => t.k === 'verb' && t.verb === 'spend')
       i = add(i, i + 1, paidOut ? 'word' : 'bad')
       continue
@@ -348,6 +360,23 @@ export function tokenize(text: string, today: string): Tokens {
   // "apples, 3 kilos, 4,500": the measure belongs to the name before it.
   const joined = toks.filter((t, i) => !(t.k === 'break' && t.mark === 'comma' && toks[i - 1]?.k === 'word' && toks[i + 1]?.k === 'num' && toks[i + 2]?.k === 'unit' && (!toks[i + 3] || toks[i + 3].k === 'break')))
   return { toks: joined, payment, date, dollarSign: text.includes('$'), twoDays }
+}
+
+/**
+ * Cash from the bank is moved, not spent: "I took 100,000 out (of the bank)", "cash from the ATM", "withdrawal 50,000". Returns where
+ * those words end. A fee for it is spent, and so is "I paid 5,000 from my account for internet".
+ */
+function cashMoved(ws: Word[], i: number, clause: Tok[], isPrice: (t: Tok) => boolean): number | null {
+  const { lw } = ws[i]
+  const verb = clause.find((t): t is VerbTok => t.k === 'verb'), said = clause.filter((t) => t !== verb)
+  const went = verb?.verb === 'go'
+  if (verb && !went && !/^(took|take|got|get)$/.test(verb.word)) return null
+  const onlyMoney = !went && said.every(isPrice) && (said.length > 0 || !!verb || /^(cash|money)$/.test(ws[i - 1]?.lw))
+  if (onlyMoney && (lw === 'out' || phraseAt(ws, i, 'from my|the? bank|atm|account|savings|saving'))) return i + 1
+  if (/^withdraw(al|als|n)?$/.test(lw)) return /^(fees?|charges?)$/.test(ws[i + 1]?.lw) ? null : i + 1
+  let after = i + 1
+  while (after < ws.length && isStop(ws[after])) after++
+  return lw === 'atm' && ws[after] && numberAt(ws, after) ? i + 1 : null // "ATM 100,000", "I went to the ATM, 100,000"
 }
 
 /** "Phone card", "gift card", or any card right after "bought": a thing, not a way to pay. */

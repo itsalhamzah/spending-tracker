@@ -53,7 +53,7 @@ const PAID_BACK = /\b(back|returned|repaid)\b/i
 
 /** Not a person: a pronoun, a small word that belongs to the sentence, or a word that says it hasn't happened. */
 const NOT_A_NAME = new Set(('i we me us him her them it you he she they someone somebody nobody everyone the a an this that for to from back and or as of on in at with money cash loan debt '
-  + 'not never didn\'t don\'t won\'t will would should can could did does do if when how what who').split(' '))
+  + 'no not sorry oops wait never didn\'t don\'t won\'t will would should can could did does do if when how what who').split(' '))
 const RELATION = /^(?:my|our) (?:friend|brother|sister|cousin|uncle|aunt|neighbou?r|colleague|roommate|boss|dad|mom|father|mother|wife|husband|son|daughter) (?=\S)/i
 
 const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)

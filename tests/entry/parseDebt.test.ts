@@ -96,6 +96,34 @@ describe('debts said in the entry box', () => {
   ])('%s', (text, want) => { expect(read(text)).toBe(want) })
 })
 
+describe('dictated debts', () => {
+  test.each([
+    ['I lent Ali 20,000 no 30,000', 'lent Ali 30000'],
+    ['I lent Ali 20,000, sorry, 30,000 until Friday', 'lent Ali 30000 due 01-01'],
+    ['I lent 20,000 no 30,000 to Ali', 'lent Ali 30000'],
+    ['I lent 20,000 to Ali, no, 30,000', 'lent Ali 30000'],
+    ['I lent Ali 20 no 30 thousand', 'lent Ali 30000'],
+    ['I lent Ali 20,000 no 25,000 no 30,000 for lunch', 'lent Ali 30000 (Lunch)'],
+    ['I lent Ali 50 dollars no 60', 'lent Ali $60'],
+    ['Ali owes me 20,000 I mean 30,000', 'lent Ali 30000 no cash'],
+    ['Ali paid me back 20,000 no wait 30,000', 'got_back Ali 30000'],
+    ['I borrowed 50,000 sorry 60,000 from Ali', 'borrowed Ali 60000'],
+    ['I lent Ali, sorry, Omar 20,000', 'lent Omar 20000'],
+    ['I lent Ali 20,000 no Omar 20,000', 'lent Omar 20000'],
+    ['I lent my brother sorry my sister 20,000', 'lent My sister 20000'],
+    ['I lent Ali for thousand', 'lent Ali 4000'],
+    ['I lent Ali 5000 dinner', 'lent Ali 5000'],
+    // who, or how much?
+    ['I lent Ali no Omar 20,000', 'no'],
+    ['I lent Ali 20,000 no Omar 30,000', 'no'],
+    ['I lent Ali 20,000 not 30,000', 'no'],
+    ['I lent Ali 20,000 sorry', 'no'],
+    ['I lent Ali sorry 20,000', 'no'],
+    ['I lent Ali for hundred thousand', 'no'],
+    ['Ali Hassan sorry Omar owes me 20,000', 'no'],
+  ])('%s', (text, want) => { expect(read(text)).toBe(want) })
+})
+
 describe('left alone: not a debt, or not clear enough', () => {
   test.each([
     'taxi 5000', 'I went to KFC. I spent 5,000 and bought three pieces of fried chicken', 'I gave Ali 20,000', 'I paid Ali 20,000', 'Ali gave me 20,000', 'Ali paid me 20,000',

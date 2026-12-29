@@ -67,14 +67,17 @@ function PaymentRow({ payment: p, today, onOpen }: { payment: Recurring; today: 
   const varies = p.varies ? '~' : ''
   const days = daysUntil(p.next_due, today)
   const due = p.active ? dueLabel(days) : 'ended'
-  const spoken = [p.name, `${p.varies ? 'about ' : ''}${formatAmount(p.amount, p.currency)}`, scheduleLabel(p.every_months), due, p.category].join(', ')
+  const spoken = [p.name, ...(p.note ? [p.note] : []), `${p.varies ? 'about ' : ''}${formatAmount(p.amount, p.currency)}`, scheduleLabel(p.every_months), due, p.category].join(', ')
   return (
     <button type="button" onClick={onOpen} aria-label={spoken} className={rowClass}>
       <RowBody disc={<CategoryDisc category={p.category} />} title={p.name} sub={(
-        <Parts parts={[
-          <span key="due" className={p.active && days < 0 ? 'text-bad' : p.active && days <= 1 ? 'font-medium text-text' : ''}>{due[0].toUpperCase() + due.slice(1)}</span>,
-          scheduleLabel(p.every_months),
-        ]} />
+        <span className="flex min-w-0 flex-col">
+          {p.note && <bdi className="truncate">{p.note}</bdi>}
+          <Parts parts={[
+            <span key="due" className={p.active && days < 0 ? 'text-bad' : p.active && days <= 1 ? 'font-medium text-text' : ''}>{due[0].toUpperCase() + due.slice(1)}</span>,
+            scheduleLabel(p.every_months),
+          ]} />
+        </span>
       )}>
         <span className="amount shrink-0 font-medium tabular-nums">{`${varies}${formatPlain(p.amount, p.currency)}`}</span>
       </RowBody>

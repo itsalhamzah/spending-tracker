@@ -99,6 +99,7 @@ export function DueSoon() {
             <CategoryDisc category={r.category} />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{r.name}</span>
+              {r.note && <bdi className="block truncate text-sm text-muted">{r.note}</bdi>}
               <span className="block text-sm text-muted">
                 <span className={days < 0 ? 'font-medium text-bad' : days <= 1 ? 'text-warn' : ''}>{dueLabel(days)}</span>
                 {' · '}{r.varies && '~'}<RowAmount value={r.amount} currency={r.currency} />
@@ -106,7 +107,7 @@ export function DueSoon() {
             </span>
             <span className="flex shrink-0">
               <button type="button" className="min-h-11 min-w-11 rounded-xl px-2.5 text-sm font-medium text-muted active:bg-line disabled:opacity-50"
-                aria-label={`Skip ${r.name}`} disabled={busyIds.includes(r.id)} onClick={() => void skip(r)}>Skip</button>
+                aria-label={`Skip ${[r.name, r.note].filter(Boolean).join(', ')}`} disabled={busyIds.includes(r.id)} onClick={() => void skip(r)}>Skip</button>
               <button type="button" className="min-h-11 rounded-xl bg-line px-3.5 text-sm font-medium active:opacity-70 disabled:opacity-50" disabled={busyIds.includes(r.id)}
                 onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
             </span>

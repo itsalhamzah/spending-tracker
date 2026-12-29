@@ -18,6 +18,13 @@ test('eventSpec', () => {
   expect(R.eventSpec(rec({ active: false }), '2026-12-01')).toBeNull()
 })
 
+test('a note says which payment it is, in the calendar and the email', () => {
+  const plan = rec({ name: 'Cellular plan', amount: 30000, next_due: '2026-12-02', note: 'Asiacell' })
+  expect(R.eventSpec(plan, '2026-12-01').title).toBe('Pay Cellular plan (Asiacell) — 30,000 IQD')
+  expect(R.dueDigest([plan], '2026-12-01').subject).toBe('Due soon: Cellular plan (Asiacell) 30,000 IQD tomorrow')
+  expect(R.dueDigest([plan, rec({ note: '' })], '2026-12-01').body).toMatch(/^Cellular plan \(Asiacell\) — 30,000 IQD — due Wed 2 Dec \(tomorrow\)\nInternet — /)
+})
+
 test('dueDigest', () => {
   expect(R.dueDigest([rec({ next_due: '2026-12-10' })], '2026-12-01')).toBeNull()
   expect(R.dueDigest([rec({ next_due: '2026-12-02', active: false })], '2026-12-01')).toBeNull()

@@ -219,3 +219,38 @@ test('a custom schedule: every 2 months, paid, then changed', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(async () => expect((await db.recurring.toArray())[0].every_months).toBe(1))
 })
+
+test('a note says who or where: in the list, on Home, in History, and it can be changed', async () => {
+  const { unmount } = renderAt('/payments')
+  await userEvent.click(await screen.findByRole('button', { name: 'Add payment' }))
+  await userEvent.type(screen.getByLabelText('Name'), 'Cellular plan')
+  await userEvent.type(screen.getByLabelText('Note (optional)'), ' Asiacell ')
+  await userEvent.type(screen.getByLabelText('Amount'), '30000')
+  await userEvent.type(screen.getByLabelText('Next due'), '2026-12-03')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const row = await screen.findByRole('button', { name: 'Cellular plan, Asiacell, 30,000 IQD, Monthly, in 2 days, Bills' })
+  expect(within(row).getByText('Asiacell')).toBeInTheDocument()
+  unmount()
+
+  const home = renderAt('/')
+  const due = within(await screen.findByRole('region', { name: 'Due soon' }))
+  expect(due.getByText('Asiacell')).toBeInTheDocument()
+  expect(due.getByRole('button', { name: 'Skip Cellular plan, Asiacell' })).toBeInTheDocument()
+  await userEvent.click(due.getByRole('button', { name: 'Paid' }))
+  await waitFor(async () => expect((await db.receipts.toArray()).map((r) => [r.store, r.note])).toEqual([['Cellular plan', 'Asiacell']]))
+  home.unmount()
+
+  const history = renderAt('/history')
+  expect(await screen.findByRole('link', { name: /^Cellular plan, .*Paid, Asiacell, Bills/ })).toBeInTheDocument()
+  history.unmount()
+
+  renderAt('/payments')
+  await userEvent.click(await screen.findByRole('button', { name: /^Cellular plan/ }))
+  const note = screen.getByLabelText('Note (optional)')
+  expect(note).toHaveValue('Asiacell')
+  await userEvent.clear(note)
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('button', { name: /^Cellular plan, 30,000 IQD/ })).toBeInTheDocument()
+  expect((await db.recurring.toArray())[0].note).toBe('')
+  expect((await db.receipts.toArray())[0].note).toBe('Asiacell') // what was paid before stays as it was
+})

@@ -44,7 +44,7 @@ interface PullData {
   moves?: SheetRecord<'moves'>[]
   recurring?: SheetRecord<'recurring'>[]
   debts?: SheetRecord<'debts'>[]
-  custom_schedules?: boolean // missing from a script that only reads the schedules in EVERY_MONTHS
+  payment_details?: boolean // missing from a script that doesn't know notes of payments, or schedules outside EVERY_MONTHS
   skipped: number
 }
 interface Bundle {
@@ -132,7 +132,7 @@ function setScriptOutdated(scriptOutdated: boolean) {
  * They wait here until the script says it reads them.
  */
 export const waitsForScript = (r: AnyRecord) =>
-  'every_months' in r && !EVERY_MONTHS.includes(r.every_months) && !loadSettings().customSchedules
+  'every_months' in r && !EVERY_MONTHS.includes(r.every_months) && !loadSettings().paymentDetails
 
 // How often the Sheet was changed from this phone. A pull compares it, to tell whether its answer may be out of date.
 let sheetChanges = 0
@@ -321,6 +321,15 @@ async function writeChanges<T extends object>(name: string, local: T[], gone: st
   if (changed.length) await table.bulkPut(changed)
 }
 
+/**
+ * A payment from the Sheet, with the phone's note when an older script never stored it. The first answer of a script
+ * that does store notes has an empty one: then the payment waits to be sent again. After that, empty means empty.
+ */
+function withNote(r: SheetRecord<'recurring'>, mine: string | undefined): Partial<RecordOf<'recurring'>> {
+  const lost = r.note === undefined || (r.note === '' && !loadSettings().paymentDetails)
+  return mine && lost ? { ...r, note: mine, sync_status: r.note === undefined ? 'synced' : 'pending' } : r
+}
+
 /** Same rules as receipts: pending records stay, synced ones the Sheet no longer has go, the rest is as the Sheet has it. */
 async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[] | undefined): Promise<void> {
   if (!server) return
@@ -329,11 +338,12 @@ async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[
   // Money in, moves and debts: amount_iqd is recalculated from the amount the Sheet holds (the owner may have edited it).
   // A dollar debt paid in dinars keeps the dinars that moved, because recordDebt saves the exact rate they imply.
   const fresh = (r: SheetRecord<RecordTable>) => {
+    if (table === 'recurring') return withNote(r as SheetRecord<'recurring'>, (local.find((l) => l.id === r.id) as RecordOf<'recurring'> | undefined)?.note)
     if (table !== 'income' && table !== 'moves' && table !== 'debts') return r
     const m = r as unknown as SheetRecord<'income'>
     return { ...r, amount_iqd: toIqd(m.amount, m.currency, m.fx_rate) }
   }
-  const wanted = server.filter((r) => !pending.has(r.id)).map((r) => ({ ...fresh(r), sync_status: 'synced' as const, deleted: false }) as AnyRecord)
+  const wanted = server.filter((r) => !pending.has(r.id)).map((r) => ({ sync_status: 'synced', deleted: false, ...fresh(r) }) as AnyRecord)
   await writeChanges(table, local, gone, wanted, idOf)
 }
 
@@ -351,8 +361,8 @@ export async function pullAll(): Promise<{ skipped: number }> {
     if (!(await applyPull(data, () => sheetChanges === asked))) continue
     if (loadSettings().skippedRows !== data.skipped) saveSettings({ skippedRows: data.skipped })
     if (data.debts) setScriptOutdated(false)
-    const customSchedules = data.custom_schedules === true
-    if (loadSettings().customSchedules !== customSchedules) saveSettings({ customSchedules })
+    const paymentDetails = data.payment_details === true
+    if (loadSettings().paymentDetails !== paymentDetails) saveSettings({ paymentDetails })
     return { skipped: data.skipped }
   }
 }
@@ -403,10 +413,10 @@ export function syncNow(): Promise<SyncResult> {
   syncRun = (async () => {
     try {
       const push = await pushPending()
-      const couldRead = loadSettings().customSchedules
+      const knew = loadSettings().paymentDetails
       const { skipped } = await pullAll()
       // The script has been updated: what waited for that goes out now.
-      if (!couldRead && loadSettings().customSchedules) {
+      if (!knew && loadSettings().paymentDetails) {
         const { pushed, failed } = await pushPending()
         push.pushed += pushed
         push.failed += failed

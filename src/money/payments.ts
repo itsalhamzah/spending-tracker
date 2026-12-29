@@ -34,7 +34,7 @@ export async function payRecurring(id: string, opts: { amount: number; date: str
       items: [{ item: r.name, original_text: null, quantity: 1, unit: 'pc', unit_price: opts.amount, line_total: opts.amount, category: r.category }],
     }, { today: opts.date, currency: r.currency, payment_method: settings.defaultPayment })
     const receipt = await saveReceipt(draft, {
-      source: 'recurring', fx_rate: r.currency === 'IQD' ? 1 : opts.fxRate, recurring_id: r.id, paid_from: r.pay_from,
+      source: 'recurring', fx_rate: r.currency === 'IQD' ? 1 : opts.fxRate, recurring_id: r.id, paid_from: r.pay_from, note: r.note,
     })
     await advance(r)
     return receipt

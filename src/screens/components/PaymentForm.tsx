@@ -21,6 +21,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
   const settings = useSettings()
   const savings = useLiveQuery(() => listRecords('savings'), [])
   const [name, setName] = useState(existing?.name ?? '')
+  const [note, setNote] = useState(existing?.note ?? '')
   const [currency, setCurrency] = useState<Currency>(existing?.currency ?? 'IQD')
   const [amountText, setAmountText] = useState(existing ? formatForInput(existing.amount, existing.currency) : '')
   const [varies, setVaries] = useState(existing?.varies ?? false)
@@ -66,7 +67,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
     await saveRecord('recurring', {
       id: existing?.id, name: name.trim(), category, amount: amount!, varies, currency, every_months: every,
       // The due day is kept unless the date was changed here (a "31st" payment due 28 Feb is still a 31st payment).
-      due_day: existing && nextDue === existing.next_due ? existing.due_day : Number(nextDue.slice(8, 10)), next_due: nextDue, pay_from: payFrom, active: existing?.active ?? true,
+      due_day: existing && nextDue === existing.next_due ? existing.due_day : Number(nextDue.slice(8, 10)), next_due: nextDue, pay_from: payFrom, active: existing?.active ?? true, note: note.trim(),
     })
     return 'Saved'
   })
@@ -86,6 +87,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
       {/* noValidate: `min` is only what the calendar offers. */}
       <form className="space-y-4" noValidate onChange={() => setTouched(true)} onSubmit={(e) => { e.preventDefault(); if (errors.length === 0 && !busy) void save() }}>
         <Field label="Name"><input className={inputClass} placeholder={existing ? undefined : 'Internet, rent…'} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Note (optional)"><input className={inputClass} dir="auto" placeholder="Provider or place" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <div>
           <AmountInput label="Amount" value={amountText} currency={currency} onChange={(t) => { setAmountText(t); setTouched(true) }} />
           <label className="mt-1 flex min-h-11 items-center gap-3 text-sm">

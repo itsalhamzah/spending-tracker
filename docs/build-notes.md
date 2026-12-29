@@ -346,11 +346,13 @@ Odd prices (`isOddPrice` in `src/domain/validate.ts`)
 - Not asked: by card, in dollars, when the total was worked out ("7 pens at 110 each"), or when the price is the same as the last time — cost if wrong: one more tap.
 - The answer counts until the box is empty, so typing on doesn't ask again. Review and debts don't ask.
 
-## Custom payment schedules (29 December 2026)
+## Custom payment schedules and notes (29 December 2026)
 
-Branch `claude/brave-ramanujan-l0f6f2`. **The Google script must be updated for these payments to reach the Sheet and the calendar** (README, "Changing the Apps Script later"). Until then they stay on the phone, everything else syncs, and Settings and Money say so.
+Branch `claude/brave-ramanujan-l0f6f2`. **The Google script must be updated for custom schedules and notes to reach the Sheet and the calendar** (README, "Changing the Apps Script later"). Until then both stay on the phone, everything else syncs, and Settings and Money say so.
 
 - Schedule has "Custom", with a box for the number of months, from 1 to 120. It starts at 2, which is what the user needed. There are no days or weeks, because a due day belongs to a month — cost if wrong: a weekly payment can't be entered, and adding it needs a new column in the Sheet.
 - `every_months` is now any whole number. A custom 3 is saved as 3, so it shows as "Every 3 months" when it is opened again.
-- The script before this stores a custom payment and then leaves it out when it is read back, and a pull removes from the phone what the Sheet doesn't return. So the phone holds these payments back until an answer has `custom_schedules: true`, and sends them right after it.
+- The script before this stores a custom payment and then leaves it out when it is read back, and a pull removes from the phone what the Sheet doesn't return. So the phone holds these payments back until an answer has `payment_details: true`, and sends them right after it.
 - A payment that was monthly and is changed to a custom schedule keeps its old row in the Sheet, and its old calendar event, until the script is updated.
+- A payment has a note for the provider or the place, so that the name can say what it is ("Cellular plan", with the note "Asiacell"). It shows under the name in Payments and Home, goes with each payment into History, where a search finds it, and into the calendar event and the email.
+- The note is a new last column of the Recurring tab, which the script adds by itself. Before that the payment syncs without its note, and a pull keeps the phone's note. The first answer of the updated script sends the notes out; after that an empty note in the Sheet means that there is none.

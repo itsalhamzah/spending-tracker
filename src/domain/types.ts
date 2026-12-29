@@ -151,6 +151,7 @@ export interface Recurring extends Synced {
   next_due: string
   pay_from: string
   active: boolean
+  note?: string // the provider or the place; missing on payments from before notes
   created_at: string
   updated_at: string
 }

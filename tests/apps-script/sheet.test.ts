@@ -108,7 +108,7 @@ const ts = '2026-11-30T10:00:00.000Z'
 const income = { id: 'i1', date: '2026-11-30', amount: 100, currency: 'USD', fx_rate: 1310, amount_iqd: 131000, note: 'pay', created_at: ts, updated_at: ts }
 const place = { id: 's1', name: 'Safe', currency: 'IQD', goal: null, archived: false, created_at: ts, updated_at: ts }
 const move = { id: 'm1', date: '2026-11-30', type: 'to_savings', savings_id: 's1', amount: 5000, currency: 'IQD', fx_rate: 1, amount_iqd: 5000, note: '', created_at: ts, updated_at: ts }
-const recurring = { id: 'r1', name: 'Rent', category: 'Bills', amount: 300000, varies: false, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true, created_at: ts, updated_at: ts }
+const recurring = { id: 'r1', name: 'Rent', category: 'Bills', amount: 300000, varies: false, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true, created_at: ts, updated_at: ts, note: 'Housing, block 4' }
 const recRow = S.rowFromRecord('Recurring', recurring)
 const moveRow = S.rowFromRecord('Moves', move)
 const placeRow = S.rowFromRecord('Savings', place)
@@ -121,6 +121,11 @@ const receiptBase = {
   id: 'r', date: '2026-11-30', store: '', currency: 'IQD', fx_rate: 1, payment_method: 'cash', items_total: 1,
   receipt_total: null, source: 'text', receipt_image: null, note: '', created_at: ts, updated_at: ts,
 }
+
+test('a Recurring tab from before notes gets the column, and its payments have no note', () => {
+  expect(S.missingColumns(S.HEADERS.Recurring.slice(0, 13), S.HEADERS.Recurring, 'Recurring')).toEqual(['note'])
+  expect(S.recordFromRow('Recurring', withCol(recRow, 'note', '', 'Recurring'), fmt)).toEqual({ ...recurring, note: '' })
+})
 
 test('new tabs round-trip and reject bad cells', () => {
   for (const [tab, record] of [['Income', income], ['Savings', place], ['Moves', move], ['Recurring', recurring]] as const)

@@ -12,7 +12,7 @@ const HEADERS = {
   Moves: ['id', 'date', 'type', 'savings_id', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'note',
     'created_at', 'updated_at'],
   Recurring: ['id', 'name', 'category', 'amount', 'varies', 'currency', 'every_months', 'due_day', 'next_due',
-    'pay_from', 'active', 'created_at', 'updated_at'],
+    'pay_from', 'active', 'created_at', 'updated_at', 'note'],
   Debts: ['id', 'date', 'person', 'type', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'due', 'paid_from',
     'let_go', 'note', 'created_at', 'updated_at'],
 }
@@ -386,8 +386,8 @@ function readAll() {
   const moves = read('Moves')
   const recurring = read('Recurring')
   const debts = read('Debts')
-  // custom_schedules tells the app that a payment may repeat after any number of months: it holds such payments back until then.
-  return { custom_schedules: true, receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, skipped: skipped }
+  // payment_details tells the app that payments may have a note and repeat after any number of months: until then it keeps both on the phone.
+  return { payment_details: true, receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, skipped: skipped }
 }
 
 if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, DEBT_TYPE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan, readAll }

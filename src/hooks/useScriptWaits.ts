@@ -1,14 +1,19 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from '../db/db'
+import { listRecords } from '../db/records'
 import { waitsForScript } from '../sync/sync'
 import { useSettings } from './useSettings'
 
+const LIST = new Intl.ListFormat('en-GB')
+
 /** What stays on the phone until the Google script is updated, in words, or null when nothing does. */
 export function useScriptWaits(): string | null {
-  const { scriptOutdated, customSchedules } = useSettings()
-  const payments = useLiveQuery(
-    async () => customSchedules === false && (await db.recurring.toArray()).some((r) => r.sync_status === 'pending' && !r.deleted && waitsForScript(r)),
-    [customSchedules], false,
-  )
-  return [scriptOutdated && 'debts', payments && 'payments with a custom schedule'].filter(Boolean).join(' and ') || null
+  const { scriptOutdated, paymentDetails } = useSettings()
+  const payments = useLiveQuery(() => listRecords('recurring'), []) ?? []
+  const old = paymentDetails === false
+  const waits = [
+    scriptOutdated && 'debts',
+    old && payments.some(waitsForScript) && 'payments with a custom schedule',
+    old && payments.some((r) => r.note) && 'notes on payments',
+  ].filter((w) => w !== false)
+  return waits.length ? LIST.format(waits) : null
 }

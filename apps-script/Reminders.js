@@ -42,11 +42,16 @@ function reminderDayLabel_(date) {
   return REMINDER_DAY_NAMES[d.getUTCDay()] + ' ' + (+p[2]) + ' ' + REMINDER_MONTH_NAMES[+p[1] - 1]
 }
 
+/** "Cellular plan (Asiacell)": the note says which one it is. */
+function reminderName_(recurring) {
+  return recurring.name + (recurring.note ? ' (' + recurring.note + ')' : '')
+}
+
 /** What the calendar event for one payment should look like, or null when the payment is inactive. */
 function eventSpec(recurring, today) {
   if (!recurring.active) return null
   return {
-    title: 'Pay ' + recurring.name + ' — ' + reminderMoney_(recurring.amount, recurring.currency),
+    title: 'Pay ' + reminderName_(recurring) + ' — ' + reminderMoney_(recurring.amount, recurring.currency),
     date: recurring.next_due,
     reminders: REMINDER_MINUTES.slice(),
   }
@@ -59,10 +64,10 @@ function dueDigest(recurringRecords, today) {
     .sort(function (a, b) { return reminderDays_(a.next_due, today) - reminderDays_(b.next_due, today) })
   if (!due.length) return null
   const subject = due.length === 1
-    ? 'Due soon: ' + due[0].name + ' ' + reminderMoney_(due[0].amount, due[0].currency) + ' ' + reminderWording_(reminderDays_(due[0].next_due, today))
+    ? 'Due soon: ' + reminderName_(due[0]) + ' ' + reminderMoney_(due[0].amount, due[0].currency) + ' ' + reminderWording_(reminderDays_(due[0].next_due, today))
     : 'Due soon: ' + due.length + ' payments'
   const lines = due.map(function (r) {
-    return r.name + ' — ' + reminderMoney_(r.amount, r.currency) + ' — due ' + reminderDayLabel_(r.next_due) +
+    return reminderName_(r) + ' — ' + reminderMoney_(r.amount, r.currency) + ' — due ' + reminderDayLabel_(r.next_due) +
       ' (' + reminderWording_(reminderDays_(r.next_due, today)) + ')'
   })
   return { subject: subject, body: lines.join('\n') + '\n\n' + REMINDER_APP_LINK }

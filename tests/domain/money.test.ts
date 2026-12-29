@@ -23,6 +23,19 @@ test('parseAmount handles discounts, Persian digits, the dinar sign and USD thou
   expect(parseAmount('1.2.3', 'USD')).toBeNull()
 })
 
+test.each([
+  // a decimal is thousands, written short
+  ['1.5', 1500], ['1.25', 1250], ['27.5', 27500], ['0.5', 500], ['0.25', 250], ['3.00', 3000], ['150.5', 150500], ['1,5', 1500], ['-1.5', -1500], ['1.5 IQD', 1500],
+  ['١٫٥', 1500], ['١٬٥', 1500], ['۲٫۵', 2500],
+  // marks between groups of three
+  ['3.000', 3000], ['12.500', 12500], ['1.250.000', 1250000], ['1,250,000', 1250000], ['٣٫٠٠٠', 3000], ['0.250', 250],
+  // a bank writes the fils out, and they are always zero
+  ['23,500.00', 23500], ['23.500,00', 23500], ['8000.00', 8000], ['1,250,000.0', 1250000],
+])('dinars with a mark: %s', (text, amount) => { expect(parseAmount(text, 'IQD')).toBe(amount) })
+test.each(['500.00', '1250.5', '3,000.50', '1,0000', '500,1000', '1,00,000', '3,000.000', '1.2.3', '3,000,00', '.5', '5,'])('dinars that can be read two ways are not guessed: %s', (text) => {
+  expect(parseAmount(text, 'IQD')).toBeNull()
+})
+
 test('formatAmount', () => {
   expect(formatAmount(3000, 'IQD')).toBe('3,000 IQD')
   expect(formatAmount(-500, 'IQD')).toBe('-500 IQD')
@@ -57,6 +70,6 @@ test('formatForInput shows amounts the way parseAmount reads them back', async (
   expect(formatForInput(-250, 'IQD')).toBe('-250')
   expect(formatForInput(12.5, 'USD')).toBe('12.50')
   expect(formatForInput(1250.75, 'USD')).toBe('1,250.75')
-  for (const [v, c] of [[3000, 'IQD'], [1250.75, 'USD'], [-250, 'IQD']] as const)
+  for (const [v, c] of [[3000, 'IQD'], [1250.75, 'USD'], [-250, 'IQD'], [1500, 'IQD'], [999, 'IQD'], [1250000, 'IQD'], [1.5, 'USD'], [0, 'IQD']] as const)
     expect(parseAmount(formatForInput(v, c), c)).toBe(v)
 })

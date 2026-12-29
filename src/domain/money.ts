@@ -30,8 +30,20 @@ export function parseQuantity(input: string): number | null {
 }
 
 /**
+ * Whole dinars from digits with "," and "." in them. Dinars have no decimals, so "3.000" is 3000 and "1.5" is short for 1,500.
+ * What can be read two ways ("500.00", "1,0000") is null.
+ */
+function dinars(s: string): number | null {
+  const short = /^(\d{1,3})[.,](\d{1,2})$/.exec(s)
+  if (short) return Number(short[1]) >= 250 && Number(short[2]) === 0 ? null : Number(short[1] + short[2].padEnd(3, '0'))
+  // The fils, as a bank writes them: "23,500.00".
+  const whole = /^(\d{4,}|\d{1,3}([.,])\d{3}(?:\2\d{3})*(?!\2))[.,]0{1,2}$/.exec(s)?.[1] ?? s
+  return /^(?:\d+|\d{1,3}([.,])\d{3}(?:\1\d{3})*)$/.test(whole) ? Number(whole.replace(/[.,]/g, '')) : null
+}
+
+/**
  * Reads an amount as written on an Iraqi receipt or typed by hand.
- * IQD: every "," and "." is a thousands mark ("3.000" = 3000).
+ * IQD: "," and "." mark the thousands ("3.000" = 3000, "1.5" = 1500).
  * USD: with both marks, "," is thousands; a lone "," before exactly 2 final digits is the decimal point.
  */
 export function parseAmount(input: string, currency: Currency): number | null {
@@ -43,8 +55,8 @@ export function parseAmount(input: string, currency: Currency): number | null {
     .replace(/[\s‎‏؜]/g, '') // spaces and right-to-left marks
 
   if (currency === 'IQD') {
-    s = s.replace(/[.,]/g, '')
-    return /^-?\d+$/.test(s) ? Number(s) + 0 : null
+    const amount = dinars(s.replace(/^-/, ''))
+    return amount !== null && s.startsWith('-') ? -amount + 0 : amount
   }
 
   if (s.includes(',') && s.includes('.')) s = s.replace(/,/g, '')

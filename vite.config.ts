@@ -80,8 +80,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       // Registered by a line inside the page: a separate script would hold up the first paint.
       injectRegister: 'inline',
-      // The phone fetches the icons itself, once, when the app is added to the home screen, so they stay out of the
-      // files kept for offline use.
+      // The phone fetches the icons and launch pictures itself, once, when the app is added to the home screen, so
+      // they stay out of the files kept for offline use.
       includeManifestIcons: false,
       manifest: {
         name: 'Spending Tracker',

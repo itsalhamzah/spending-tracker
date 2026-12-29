@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { render, screen } from '@testing-library/react'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { expect, test, vi } from 'vitest'
 import { App } from '../src/App'
 
@@ -42,4 +42,18 @@ test('reopening on another screen, the frame does not say Home', () => {
   for (const home of ['', '#/', '#/add']) expect(titleAt(home)).toEqual(['Home', 1])
   for (const other of ['#/history', '#/history?month=2026-12', '#/debts/Ali']) expect(titleAt(other)).toEqual(['', 0])
   document.body.innerHTML = ''
+})
+
+test('every launch picture is there and exactly as big as the screen it is for', () => {
+  const links = [...page().querySelectorAll('link[rel="apple-touch-startup-image"]')]
+  expect(links.length).toBeGreaterThan(0)
+  for (const link of links) {
+    const media = link.getAttribute('media')!
+    const [w, h, ratio] = /^\(device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\) and \(orientation: portrait\)$/.exec(media)!.slice(1).map(Number)
+    const file = `public/${link.getAttribute('href')}`
+    expect(existsSync(file), file).toBe(true)
+    const png = readFileSync(file)
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([w * ratio, h * ratio])
+  }
+  expect(new Set(links.map((l) => l.getAttribute('media'))).size).toBe(links.length)
 })

@@ -293,7 +293,7 @@ Speed
 - History draws 20 days at once and the rest right after. Its rows are plain links, because thousands of router links slowed every letter typed in the search.
 - Tried and dropped, no gain: loading every screen separately, and reading Insights ahead of time.
 
-Known issues, older than this and not fixed
-- A purchase saved and sent while an older pull is still on its way can vanish from the phone until the next sync; the Sheet has it.
-- Review: if a sync removed the receipt that is open, tapping Delete leaves Save and Delete disabled.
-- A usual-purchase chip whose name the entry box reads differently ("Lunch At Work") saves a slightly different item.
+Three older bugs fixed after it
+- A purchase saved and sent while an older pull was still on its way could vanish from the phone until the next sync. A pull now notices that this phone has changed the Sheet meanwhile, drops that answer and asks again. In a random check with something saved during every sync, the old code went wrong in almost half of the cases and the new code in none of 2,544.
+- Review: if a sync had removed the receipt that was open, tapping Delete left Save and Delete disabled. It now says the entry isn't here any more, and a delete that fails gives the reason and can be tried again.
+- A usual-purchase chip whose name the entry box reads differently ("Lunch At Work", "Starbucks", "Milk 2L") saved a slightly different item. The box now remembers which chips were tapped and keeps their names, also when the price or the amount is changed. Names that are typed are read as before.

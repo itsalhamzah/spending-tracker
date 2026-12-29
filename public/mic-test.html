@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Nothing can leave this page: the policy below blocks every network request the page could make. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mic test">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>Mic test</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f8; --card:#fff; --ink:#16191d; --soft:#5b6470; --line:#d9dde2; --go:#0b6b50; --goInk:#fff; --good:#0b6b50; --bad:#b3261e; --warn:#8a5a00 }
+  @media (prefers-color-scheme: dark) { :root { --bg:#101316; --card:#1a1f24; --ink:#eef1f4; --soft:#a3adb8; --line:#323a43; --go:#3fbf95; --goInk:#06231a; --good:#5fd3ad; --bad:#ff8a80; --warn:#f2c066 } }
+  * { box-sizing: border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); -webkit-text-size-adjust:100% }
+  main { max-width:560px; margin:0 auto; display:grid; gap:14px }
+  h1 { font-size:22px; margin:0 } h2 { font-size:17px; margin:0 0 6px }
+  p { margin:0 0 10px } .soft { color:var(--soft); font-size:14px }
+  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; min-width:0 }
+  button { font:inherit; font-weight:600; min-height:48px; padding:10px 16px; border-radius:12px; border:1px solid var(--line); background:transparent; color:var(--ink); touch-action:manipulation }
+  button.go { background:var(--go); color:var(--goInk); border-color:var(--go); width:100% }
+  button:disabled { opacity:.5 }
+  :focus-visible { outline:3px solid var(--go); outline-offset:2px }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center }
+  .say { font-size:20px; font-weight:650; margin:0 0 10px; overflow-wrap:anywhere }
+  .heard { min-height:52px; border:1px dashed var(--line); border-radius:10px; padding:12px; margin:10px 0; font-size:18px; overflow-wrap:anywhere }
+  .good { color:var(--good) } .bad { color:var(--bad) } .warn { color:var(--warn) }
+  table { width:100%; border-collapse:collapse; font-size:14px } td { padding:5px 0; border-top:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere } td:last-child { text-align:right; padding-left:10px; font-weight:600 }
+  textarea { width:100%; margin-top:10px; min-height:84px; font:inherit; font-size:18px; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink) }
+  select { font:inherit; min-height:44px; padding:6px 8px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink) }
+  label { display:inline-flex; gap:8px; align-items:center; min-height:44px }
+  pre { margin:8px 0 0; max-height:220px; overflow:auto; font:12px/1.5 ui-monospace,Menlo,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere }
+  meter { width:100%; height:18px }
+  summary { min-height:44px; display:flex; align-items:center; font-weight:600; cursor:pointer }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Mic test</h1>
+    <p class="soft">Finds out what works on this phone. Run it twice: once in Safari, once opened from the home screen. This page sends nothing anywhere. In test 1 the browser itself does the listening: on an iPhone that is Apple's, in Chrome or Edge the sound may go to Google or Microsoft.</p>
+  </header>
+
+  <section aria-labelledby="h-env"><h2 id="h-env">This device</h2><table id="env"></table></section>
+
+  <section aria-labelledby="h1x">
+    <h2 id="h1x">1. A mic button in the page</h2>
+    <p class="soft">Tap, then say the sentence. Do it at least <b>three times without closing the page</b>: on iOS 27 the first try can work and the next ones hear nothing.</p>
+    <p class="say" data-say></p>
+    <button class="go" id="listen">Start listening</button>
+    <div class="heard" id="heard" aria-live="polite">Nothing heard yet.</div>
+    <div id="verdict" class="soft" aria-live="polite"></div>
+    <div class="row">
+      <button id="next">Next sentence</button>
+      <label>Language <select id="lang"><option value="en-US">en-US</option><option value="en-GB">en-GB</option><option value="en-IN">en-IN</option><option value="">phone's own</option></select></label>
+      <label><input type="checkbox" id="cont"> Keep listening</label>
+      <label id="localWrap" hidden><input type="checkbox" id="local"> On-device only</label>
+    </div>
+    <table id="tries"></table>
+  </section>
+
+  <section aria-labelledby="h2x">
+    <h2 id="h2x">2. The keyboard's own mic</h2>
+    <p class="soft">Tap the button, then the mic key on the keyboard, and say the same sentence. Then turn on Airplane Mode and try once more.</p>
+    <p class="say" data-say></p>
+    <button id="focus">Open the keyboard</button>
+    <textarea id="box" aria-label="Dictate here" autocapitalize="sentences" autocomplete="off" placeholder="Dictate here"></textarea>
+    <div class="row" style="margin-top:8px"><button id="keep">Check and clear</button><button id="next2">Next sentence</button></div>
+    <table id="kb"></table>
+  </section>
+
+  <section aria-labelledby="h3x">
+    <h2 id="h3x">3. The raw microphone</h2>
+    <p class="soft">Only sound, no words. A recogniser built into the app would need this. Talk for four seconds. Did the phone ask for permission again?</p>
+    <button id="raw">Test for 4 seconds</button>
+    <p><meter id="level" min="0" max="1" value="0" aria-label="Loudness"></meter></p>
+    <div id="rawOut" class="soft" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h4x">
+    <h2 id="h4x">4. Room for a recogniser</h2>
+    <p class="soft">Fills memory step by step, up to 700 MB, then lets go. The page may reload itself. That is a result too, and it is remembered.</p>
+    <button id="mem">Test memory</button>
+    <div id="memOut" class="soft" aria-live="polite" style="margin-top:8px"></div>
+  </section>
+
+  <section aria-labelledby="h5x">
+    <h2 id="h5x">Results</h2>
+    <div class="row"><button id="copy">Copy results</button><button id="clear">Clear</button></div>
+    <details><summary>Everything that happened</summary><pre id="log"></pre></details>
+  </section>
+</main>
+
+<script>
+'use strict'
+const $ = (id) => document.getElementById(id)
+const KEY = 'mic-test-log'
+const store = { get: (k) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }, del: (k) => { try { localStorage.removeItem(k) } catch { /* private mode */ } } }
+const lines = (store.get(KEY) || '').split('\n').filter(Boolean)
+function log(s) {
+  lines.push(new Date().toTimeString().slice(0, 8) + ' ' + s)
+  if (lines.length > 400) lines.splice(0, lines.length - 400)
+  store.set(KEY, lines.join('\n')); $('log').textContent = lines.join('\n')
+}
+function row(table, a, b, cls) {
+  const tr = document.createElement('tr'), x = document.createElement('td'), y = document.createElement('td')
+  x.textContent = a; y.textContent = b; if (cls) y.className = cls
+  tr.append(x, y); table.append(tr)
+}
+
+/* ---------- this device ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
+const version = (/Version\/([\d.]+)/.exec(navigator.userAgent) || /(?:Edg|Chrome)\/([\d.]+)/.exec(navigator.userAgent) || [])[1] || '?'
+async function showEnv() {
+  const t = $('env'); t.replaceChildren()
+  const facts = [
+    ['Opened from', standalone ? 'home screen (app)' : 'browser tab'],
+    ['Browser version', version],
+    ['Online', navigator.onLine ? 'yes' : 'no'],
+    ['Secure page (needed for a mic)', window.isSecureContext ? 'yes' : 'NO', window.isSecureContext ? 'good' : 'bad'],
+    ['Speech recognition', window.SpeechRecognition ? 'present' : SR ? 'present (webkit)' : 'missing', SR ? 'good' : 'bad'],
+    ['On-device switch', SR && 'available' in SR ? 'present' : 'missing'],
+    ['Word hints (phrases)', SR && 'phrases' in SR.prototype ? 'present' : 'missing'],
+    ['Raw microphone', navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? 'present' : 'missing'],
+    ['WebAssembly / WebGPU', (typeof WebAssembly === 'object' ? 'yes' : 'no') + ' / ' + ('gpu' in navigator ? 'yes' : 'no')],
+    ['Shared memory (threads)', window.crossOriginIsolated ? 'yes' : 'no'],
+  ]
+  try { const p = await navigator.permissions.query({ name: 'microphone' }); facts.push(['Mic permission now', p.state]) } catch { facts.push(['Mic permission now', 'not told']) }
+  try { const e = await navigator.storage.estimate(); facts.push(['Storage allowed', Math.round(e.quota / 1e6) + ' MB']) } catch { /* not offered */ }
+  if (SR && 'available' in SR) {
+    $('localWrap').hidden = false
+    try { facts.push(['On-device English', await SR.available({ langs: ['en-US'], processLocally: true })]) } catch (e) { facts.push(['On-device English', 'error ' + e.name]) }
+  }
+  for (const f of facts) row(t, ...f)
+  log('--- opened: ' + facts.map((f) => f[0] + '=' + f[1]).join('; ') + '; UA=' + navigator.userAgent)
+}
+addEventListener('online', () => log('now online')); addEventListener('offline', () => log('now offline'))
+
+/* ---------- sentences and a small check of the amounts ---------- */
+const SAY = [
+  ['I spent five thousand at KFC', [5000]], ['Coffee four thousand five hundred', [4500]], ['I spent thirteen thousand on chicken', [13000]],
+  ['I spent thirty thousand on chicken', [30000]], ['Taxi three thousand', [3000]], ['Water two hundred fifty', [250]],
+  ['Rice twelve thousand and eggs six thousand', [12000, 6000]], ['Milk for one thousand seven hundred fifty', [1750]],
+]
+let at = 0
+const showSay = () => { for (const e of document.querySelectorAll('[data-say]')) e.textContent = '“' + SAY[at][0] + '”' }
+const nextSay = () => { at = (at + 1) % SAY.length; showSay() }
+$('next').onclick = nextSay; $('next2').onclick = nextSay
+const W = { one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90 }
+function amounts(text) {
+  const ws = text.toLowerCase().replace(/(\d)[,\u066C](?=\d{3})/g, '$1').replace(/-/g, ' ').match(/[a-z']+|\d+(?:\.\d+)?/g) || []
+  const out = []
+  let total = 0, cur = 0, n = 0
+  const end = () => { if (n) out.push(total + cur); total = cur = n = 0 }
+  ws.forEach((w, i) => {
+    if (w in W) { if (cur % 10 || (cur % 100 && W[w] >= 10)) end(); cur += W[w]; n++ }
+    else if (/^\d/.test(w)) { if (cur) end(); cur += Number(w); n++ }
+    else if (w === 'hundred' && n) cur = (cur || 1) * 100
+    else if (w === 'thousand' && n) { total += (cur || 1) * 1000; cur = 0 }
+    else if (!(w === 'and' && n && ws[i + 1] in W)) end()
+  })
+  end()
+  return out.filter((v) => v >= 100)
+}
+const right = (text) => JSON.stringify(amounts(text)) === JSON.stringify(SAY[at][1])
+
+/* ---------- 1. the browser's recogniser ---------- */
+let tryNo = 0, active = null
+$('listen').onclick = () => {
+  if (active) { log('you tapped stop'); active.stop(); return }
+  if (!SR) { $('verdict').textContent = 'This browser has no speech recognition.'; $('verdict').className = 'bad'; return }
+  const no = ++tryNo, t0 = performance.now(), ms = () => Math.round(performance.now() - t0), seen = {}
+  let text = '', error = '', done = false, firstWord = 0, stuck = 0
+  const r = new SR()
+  r.lang = $('lang').value; r.interimResults = true; r.continuous = $('cont').checked; r.maxAlternatives = 3
+  if ($('local').checked && 'processLocally' in r) r.processLocally = true
+  const finish = (why) => {
+    if (done) return
+    done = true; clearTimeout(stuck); active = null
+    $('listen').textContent = 'Start listening'
+    const ok = text && right(text)
+    const word = text ? (ok ? 'amount right' : 'amount wrong') : error ? 'refused: ' + error : seen.audiostart ? 'mic opened, heard nothing' : seen.start ? 'started, mic never opened' : 'never started'
+    $('verdict').textContent = 'Try ' + no + ': ' + word + ' (' + (ms() / 1000).toFixed(1) + ' s' + (firstWord ? ', first word after ' + (firstWord / 1000).toFixed(1) + ' s' : '') + ')'
+    $('verdict').className = ok ? 'good' : text ? 'warn' : 'bad'
+    if (!text) $('heard').textContent = 'Nothing heard.'
+    row($('tries'), 'Try ' + no + (text ? ': ' + text : ''), word, ok ? 'good' : text ? 'warn' : 'bad')
+    log('TRY ' + no + ' [' + (standalone ? 'home screen' : 'tab') + ', ' + (navigator.onLine ? 'online' : 'offline') + '] said "' + SAY[at][0] + '" heard "' + text + '" -> ' + word + ' (' + why + ')')
+  }
+  // The iOS 27 fault gives no error and no end, so a silent recogniser has to be timed out.
+  const watch = (wait) => { clearTimeout(stuck); stuck = setTimeout(() => { log('try ' + no + ': no words for ' + wait / 1000 + ' s, giving up'); try { r.abort() } catch { /* already gone */ } finish('timed out') }, wait) }
+  for (const ev of ['start', 'audiostart', 'soundstart', 'speechstart', 'speechend', 'soundend', 'audioend', 'nomatch', 'end']) {
+    r.addEventListener(ev, () => {
+      seen[ev] = ms(); log('try ' + no + ': ' + ev + ' at ' + seen[ev] + ' ms')
+      if (done) return
+      if (ev === 'audiostart') $('heard').textContent = 'Listening… speak now.'
+      if (ev === 'end') finish('ended by itself')
+    })
+  }
+  r.addEventListener('error', (e) => { error = e.error; log('try ' + no + ': ERROR ' + e.error + ' "' + (e.message || '') + '" at ' + ms() + ' ms'); if (e.error === 'not-allowed' || e.error === 'service-not-allowed') finish('error') })
+  r.addEventListener('result', (e) => {
+    if (done) return
+    if (!firstWord) firstWord = ms()
+    text = Array.from(e.results, (x) => x[0].transcript).join(' ').replace(/\s+/g, ' ').trim()
+    const last = e.results[e.results.length - 1]
+    $('heard').textContent = text
+    log('try ' + no + ': ' + (last.isFinal ? 'FINAL' : 'so far') + ' at ' + ms() + ' ms: ' + Array.from(last, (a) => a.transcript + ' (' + a.confidence.toFixed(2) + ')').join(' | '))
+    watch(r.continuous ? 60000 : 8000)
+  })
+  $('heard').textContent = 'Opening the mic…'; $('verdict').textContent = ''
+  $('listen').textContent = 'Stop'; active = r; watch(12000)
+  try { r.start(); log('try ' + no + ': start() called, lang=' + (r.lang || 'default')) } catch (e) { error = e.name; log('try ' + no + ': start() threw ' + e.name + ' ' + e.message); finish('threw') }
+}
+
+/* ---------- 2. the keyboard ---------- */
+let kbNo = 0, kbFirst = 0
+$('focus').onclick = () => $('box').focus()
+$('box').addEventListener('input', (e) => { const t = performance.now(); if (!kbFirst) kbFirst = t; log('keyboard: ' + (e.inputType || 'input') + ' +' + Math.round(t - kbFirst) + ' ms, ' + $('box').value.length + ' letters') })
+$('keep').onclick = () => {
+  const v = $('box').value.trim(); if (!v) return
+  const ok = right(v); kbNo++
+  row($('kb'), v, ok ? 'amount right' : 'amount wrong', ok ? 'good' : 'warn')
+  log('KEYBOARD ' + kbNo + ' [' + (standalone ? 'home screen' : 'tab') + ', ' + (navigator.onLine ? 'online' : 'offline') + '] said "' + SAY[at][0] + '" got "' + v + '" -> ' + (ok ? 'right' : 'wrong'))
+  $('box').value = ''; kbFirst = 0
+}
+
+/* ---------- 3. raw microphone ---------- */
+$('raw').onclick = async () => {
+  const out = $('rawOut'), t0 = performance.now()
+  $('raw').disabled = true; out.className = 'soft'
+  let stream = null, ctx = null
+  try {
+    if (!navigator.mediaDevices) throw new Error('no microphone access on this page')
+    ctx = new (window.AudioContext || window.webkitAudioContext)()
+    out.textContent = 'Waiting for permission…'
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+    const wait = Math.round(performance.now() - t0)
+    await ctx.resume()
+    const an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an)
+    const buf = new Uint8Array(an.fftSize); let peak = 0; const until = performance.now() + 4000
+    out.textContent = 'Talk now…'
+    while (performance.now() < until) {
+      an.getByteTimeDomainData(buf)
+      const v = buf.reduce((m, x) => Math.max(m, Math.abs(x - 128) / 128), 0)
+      peak = Math.max(peak, v); $('level').value = v
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    const s = 'Mic opened after ' + (wait / 1000).toFixed(1) + ' s' + (wait > 900 ? ' (it probably asked for permission)' : ' (no question asked)') + ', ' + ctx.sampleRate + ' Hz, ' + (peak > 0.03 ? 'sound heard' : 'SILENT')
+    out.textContent = s; out.className = peak > 0.03 ? 'good' : 'bad'; log('RAW MIC ' + s + ', loudest ' + peak.toFixed(2))
+  } catch (e) { out.textContent = 'Failed: ' + e.name + ' ' + e.message; out.className = 'bad'; log('RAW MIC failed ' + e.name + ' ' + e.message) }
+  finally { if (stream) for (const t of stream.getTracks()) t.stop(); if (ctx) ctx.close().catch(() => {}); $('level').value = 0; $('raw').disabled = false }
+}
+
+/* ---------- 4. memory ---------- */
+$('mem').onclick = async () => {
+  const out = $('memOut'); $('mem').disabled = true; out.className = 'soft'
+  let mb = 0
+  try {
+    const PAGE = 65536, STEP = 50, m = new WebAssembly.Memory({ initial: 16, maximum: 12000 })
+    while (mb < 700) {
+      const from = m.buffer.byteLength; m.grow(STEP * 16)
+      const v = new Uint8Array(m.buffer, from); for (let i = 0; i < v.length; i += 4096) v[i] = (i >> 12) % 255 + 1 // touched, so it is really used
+      mb += STEP; store.set('mic-test-mem', String(mb)); out.textContent = mb + ' MB…'
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    out.textContent = 'Reached 700 MB without trouble.'; out.className = 'good'; log('MEMORY reached 700 MB')
+  } catch (e) { out.textContent = 'Stopped at ' + mb + ' MB: ' + e.message; out.className = 'warn'; log('MEMORY stopped at ' + mb + ' MB: ' + e.message) }
+  store.del('mic-test-mem'); $('mem').disabled = false
+}
+const died = store.get('mic-test-mem')
+if (died) { store.del('mic-test-mem'); $('memOut').textContent = 'Last time the phone closed the page after ' + died + ' MB.'; $('memOut').className = 'warn'; log('MEMORY page was closed by the phone after ' + died + ' MB') }
+
+/* ---------- results ---------- */
+$('copy').onclick = async () => {
+  const text = lines.join('\n')
+  try { await navigator.clipboard.writeText(text); $('copy').textContent = 'Copied' }
+  catch { const d = document.querySelector('details'); d.open = true; getSelection().selectAllChildren($('log')); $('copy').textContent = 'Selected: copy it by hand' }
+  setTimeout(() => { $('copy').textContent = 'Copy results' }, 2500)
+}
+$('clear').onclick = () => { lines.length = 0; store.del(KEY); $('log').textContent = ''; $('tries').replaceChildren(); $('kb').replaceChildren() }
+
+$('log').textContent = lines.join('\n'); showSay(); showEnv()
+</script>
+</body>
+</html>

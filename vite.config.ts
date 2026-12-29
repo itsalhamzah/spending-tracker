@@ -125,6 +125,9 @@ export default defineConfig({
         inlineWorkboxRuntime: true,
         // Precache the bundled Outfit font too, so the app works offline.
         globPatterns: ['**/*.{js,css,html,woff2}'],
+        // The microphone test is a page of its own: not kept offline, and not answered with the app.
+        globIgnores: ['mic-test.html'],
+        navigateFallbackDenylist: [/\/mic-test\.html$/],
         // Just after a deploy the website can still hand out the page before it. Kept as the new version, that page would
         // ask for files that no longer exist, and the app wouldn't open again. With a fingerprint the phone refuses it,
         // stays on the version it has and tries again at the next launch.

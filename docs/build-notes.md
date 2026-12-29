@@ -79,7 +79,7 @@ Decisions made while building the app from [the plan](spending-tracker-plan.md),
 
 - added dexie-react-hooks (useLiveQuery) so the Add screen's lists and waiting-to-sync count update as the queue and sync work in the background — cost if wrong: one small dependency.
 - App exports AppRoutes so screens can be tested in a MemoryRouter — cost if wrong: none.
-- quantities use the new parseQuantity ("0.5", "1,5" → decimals; Task 2 carry resolved); amount fields show formatForInput ("3,000", "12.50"), which parseAmount reads back unchanged; IQD unit prices show as whole dinars — cost if wrong: an IQD unit price like 333.33 is shown and saved as 333 when the field is edited.
+- quantities use the new parseQuantity ("0.5", "1,5" → decimals; Task 2 carry resolved); amount fields show formatForInput ("3,000", "12.50"), which parseAmount reads back unchanged; IQD unit prices show as whole dinars — corrected on 29 December 2026: 333.33 used to become 333 as soon as the field was left; now it is kept unless it is retyped.
 - editing a USD receipt keeps the rate it was saved with (and counts as "rate set"); a receipt switched to USD takes Settings' rate — spec says the rate is copied "when a USD receipt is saved"; re-pricing old receipts at today's rate would change past totals — cost if wrong: an edited old USD receipt isn't re-priced.
 - editing keeps the receipt's source, note and local_image; Discard becomes "Cancel" (back to History) when editing — cost if wrong: none.
 - Save/Discard sit in a sticky bar above the tab bar so Save is one tap away on long receipts (G1) — cost if wrong: none.
@@ -297,3 +297,30 @@ Three older bugs fixed after it
 - A purchase saved and sent while an older pull was still on its way could vanish from the phone until the next sync. A pull now notices that this phone has changed the Sheet meanwhile, drops that answer and asks again. In a random check with something saved during every sync, the old code went wrong in almost half of the cases and the new code in none of 2,544.
 - Review: if a sync had removed the receipt that was open, tapping Delete left Save and Delete disabled. It now says the entry isn't here any more, and a delete that fails gives the reason and can be tried again.
 - A usual-purchase chip whose name the entry box reads differently ("Lunch At Work", "Starbucks", "Milk 2L") saved a slightly different item. The box now remembers which chips were tapped and keeps their names, also when the price or the amount is changed. Names that are typed are read as before.
+
+## Dictation and data entry fixes (29 December 2026)
+
+Branch `claude/brave-ramanujan-l0f6f2`. Nothing in `apps-script/` changed, so no `clasp push` or redeploy is needed.
+
+Dictated text (`src/entry/speech.ts`)
+- What the phone's keyboard microphone writes is repaired before it is read: "for thousand", "5000 dinner", "5003 coffees", commas at pauses, spoken punctuation, fractions and clock times. No AI and no extra service.
+- A correction counts: "5000, sorry, 6000" is 6,000. This is the user's own decision; those sentences used to be refused. Where it isn't clear what is taken back ("taxi 5000 no bus 6000"), it is refused.
+- "Taxi for thousand" is 4,000, but "I bought gum for thousand" is refused, because it can be 1,000 or 4,000.
+- A price that belongs to nothing, or a quantity in the middle of a sentence, is reported and never dropped.
+- Checked with 136 sentences the rules were not written for: 107 right, 18 refused, 2 wrong amounts. The version before had 60 right and 30 wrong amounts.
+- Still wrong: "lunch at thousand" is 1,000, a shirt for "25,002 pairs of socks" is 25,002, and "texting 5000" can't be told from a name.
+
+Amounts and pasted text (`src/entry/pasted.ts`, `src/domain/money.ts`)
+- A small decimal in dinars means thousands: "milk 1.5" is 1,500, also in debts. In dollars it stays 1.5.
+- The total, tax and change of a pasted receipt are not items. A total that doesn't match the items is reported.
+- A bank or card message is one purchase; its balance is ignored.
+- Money that comes in ("income", "wage", "bonus", "allowance") is refused.
+- Two shops or two days in one entry are refused, because an entry has one store and one day — cost if wrong: two entries instead of one. A second shop that the app doesn't know and that is named without "at" is still missed.
+- The patterns must not have two parts that can take the same spaces: a long gap after "total" took 35 seconds until that was fixed.
+
+Review, debts and money
+- Changing one price or total on Review changes the other, and what couldn't be read is shown at the top.
+- Return saves the debt, payment and money forms, and tapping twice can't save twice.
+
+Microphone test (`public/mic-test.html`)
+- A page of its own that shows what speech recognition can do on the phone. It sends nothing. It isn't linked from the app or kept offline. Remove it, and its two lines in `vite.config.ts`, once the choice is made.

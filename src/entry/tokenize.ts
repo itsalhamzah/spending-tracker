@@ -207,7 +207,7 @@ export function tokenize(text: string, today: string): Tokens {
   let twoDays = false
   let payment: PaymentMethod | null = null
   let date: string | null = null
-  const span = (i: number, next: number): At => ({ start: ws[i].start, end: ws[next - 1].end, w: text.slice(ws[i].start, ws[next - 1].end) })
+  const span = (i: number, next: number): At => ({ start: ws[i].start, end: ws[next - 1].end, w: next === i + 1 ? ws[i].w : text.slice(ws[i].start, ws[next - 1].end) }) // a repaired word as it was meant
   const prev = () => toks[toks.length - 1] as Tok | undefined
   const atStart = () => !prev() || prev()!.k === 'break'
   const clause = () => toks.slice(toks.findLastIndex((t) => t.k === 'break') + 1)

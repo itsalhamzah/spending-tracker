@@ -375,3 +375,26 @@ describe('found in the last check', () => {
     ['taxi for 5003 coffees for 6000', 'Taxi 5000 + 3 Coffee 6000'],
   ])
 })
+
+describe('names that dictation mishears', () => {
+  each([
+    ['Launch at KFC 8000', 'Lunch 8000 at KFC'],
+    ['launch 8000', 'Lunch 8000'],
+    ['launch KFC 8000', 'Lunch 8000 at KFC'],
+    ['bread 500 launch 8000', 'Bread 500 + Lunch 8000'],
+    ['I spent 8000 on launch', 'Lunch 8000'],
+    ['two launches 8000', '2 Lunch 8000'],
+    ['boat launch 8000', 'Boat Launch 8000'],
+    ['launch party 8000', 'Launch Party 8000'],
+    ['I spent 14,000 on groceries at car for', 'Grocery 14000 at Carrefour'],
+    ['groceries at car for 14000', 'Grocery 14000 at Carrefour'],
+    ['groceries at car for for 14000', 'Grocery 14000 at Carrefour'],
+    ['groceries at Car 4 14000', 'Grocery 14000 at Carrefour'],
+    ['I went to care for and spent 14000 on groceries', 'Grocery 14000 at Carrefour'],
+    ['groceries 14,000 from car four', 'Grocery 14000 at Carrefour'],
+    ['groceries 14,000 at car for yesterday', 'Grocery 14000 at Carrefour 12-27'],
+    ['car for 200000', 'Car 200000'],
+    ['groceries at car for thousand', 'Grocery 4000 at Car'],
+    ['petrol for the car for 60000', 'Petrol Car 60000'],
+  ])
+})

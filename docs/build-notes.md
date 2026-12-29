@@ -309,6 +309,7 @@ Dictated text (`src/entry/speech.ts`)
 - A price that belongs to nothing, or a quantity in the middle of a sentence, is reported and never dropped.
 - Checked with 136 sentences the rules were not written for: 107 right, 18 refused, 2 wrong amounts. The version before had 60 right and 30 wrong amounts.
 - "Lunch at thousand" is refused, because it can be 1,000 or 8,000.
+- The user dictated 20 sentences with the keyboard microphone: every amount, day and currency was right. Two names were misheard and are now repaired: "launch" is lunch, except in "boat launch" and "launch party", and "at car for" is at Carrefour. The sentences themselves are not kept here, because this repository is public.
 - "Last month rent 200000" is a bill, saved today. "Last week taxi 5000" is refused, because the day isn't known.
 - Still wrong: "taxi 5003" with nothing after it is 5,003, and "texting 5000" can't be told from a name.
 

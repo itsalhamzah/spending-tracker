@@ -1,7 +1,7 @@
 import { parseAmount, parseQuantity } from '../domain/money'
 import { guessCategory } from './categories'
 import { dayAt, firstPhrase, isCurrency, isNameWord, isStop, numberAt, phraseAt, split, type Word } from './tokenize'
-import { DOLLAR_WORDS, FILLERS, NEVER_OPENING, NOISE, NOT_SPENDING, PAST_VERBS, ROUGHLY, SMALL_NUMBERS, SPEAKER, TENS, UNIT_WORDS } from './words'
+import { DOLLAR_WORDS, FILLERS, NEVER_OPENING, NOISE, NOT_SPENDING, PAST_VERBS, PLACES, ROUGHLY, SMALL_NUMBERS, SPEAKER, TENS, UNIT_WORDS } from './words'
 
 /*
  * Repairs what dictation does to a sentence, word by word, before it is read: fractions, spoken punctuation, small numbers heard
@@ -60,6 +60,20 @@ function punctuation(ws: Word[]): Word[] {
     else if (says(w, 'new') && says(next, 'line') && ended && !says(ws[i + 2], 'of')) { out.push({ ...as(w, '\n'), end: next.end }); i++ }
     else if (says(w, 'full') && says(next, 'stop') && i > 0) { out.push({ ...as(w, '.'), end: next.end }); i++ }
     else if (says(w, 'period') && (ended ? !says(next, 'pad|pads|pants|products|cup') : !next && isNameWord(ws[i - 1]))) out.push(as(w, '.'))
+    else out.push(w)
+  }
+  return out
+}
+
+/** "Launch at KFC" is lunch, unless it is a kind of launch ("boat launch", "launch party"), and "at car for" is at Carrefour. */
+function misheardNames(ws: Word[]): Word[] {
+  const out: Word[] = []
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i], next = ws[i + 1], after = ws[i + 2]
+    const alone = !isNameWord(ws[i - 1]) && (!isNameWord(next) || PLACES.includes(next.lw))
+    const number = says(next, '4|four') && !isUnit(after) && !isNameWord(after) // "at car 4 kg of rice"
+    if (says(w, 'launch|launches') && alone) out.push(as(w, 'lunch'))
+    else if (says(w, 'car|care') && says(ws[i - 1], 'at|from|to|in') && (says(next, 'for') || number) && !isScale(after)) { out.push({ ...as(w, 'Carrefour'), end: next.end }); i++ }
     else out.push(w)
   }
   return out
@@ -343,7 +357,7 @@ function corrections(ws: Word[]): Word[] {
 }
 
 export function repair(ws: Word[]): Word[] {
-  return [fractions, punctuation, homophones, dinars, mergedNumbers, clockTimes, corrections].reduce((words, step) => step(words), ws)
+  return [fractions, punctuation, misheardNames, homophones, dinars, mergedNumbers, clockTimes, corrections].reduce((words, step) => step(words), ws)
 }
 
 /**

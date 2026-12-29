@@ -131,7 +131,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }, [draft.text])
 
   const rested = useRested(draft.text)
-  const { entry, small, asking, completed, currency, errors, hasItems, canAdd } = readEntry(draft, known ?? NO_MEMORY, settings, today)
+  const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today)
+  const { entry, small, asking, completed, currency, errors, hasItems, canAdd } = read(draft)
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
   const debt = typed && entry.isDebt ? parseDebtText(draft.text, { today }) : null
   const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
@@ -176,7 +177,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }
 
   function addUsual(usual: UsualItem) {
-    tapUsual(usual)
+    tapUsual(usual, (draft) => read(draft).entry.problems.length)
     box.current?.focus()
   }
 

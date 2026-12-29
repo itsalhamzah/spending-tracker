@@ -99,3 +99,73 @@ test('a name typed without a tap, and one the box reads well, are read as before
   await userEvent.type(box(), ' at Mazi, starbucks 4000')
   expect((await add()).items.map(([name]) => name)).toEqual(['Taxi', 'Starbuck'])
 })
+
+/** Taps a usual purchase with this in the box already, and returns what the box says then. */
+async function tapAfter(typed: string, item: string) {
+  await userEvent.clear(box())
+  await userEvent.click(box())
+  await userEvent.paste(typed)
+  await tap(item)
+  return (box() as HTMLTextAreaElement).value
+}
+
+test('a half-typed name is replaced by the usual purchase it is the start of', async () => {
+  await usual('Milk')
+  await usual('Tomato', { quantity: 2, unit: 'kg' })
+  await usual('Lunch At Work')
+  await usual('Milk 2L')
+  await usual('Fish And Chips')
+  await open()
+  const milk = 'Milk 5000', tomato = '2 kg Tomato 5000'
+  for (const [typed, item, text] of [
+    ['mil', 'Milk', milk], ['Milk ', 'Milk', milk], ['m', 'Milk', milk],
+    ['bread 500, mil', 'Milk', `bread 500, ${milk}`], ['bread 500,mil', 'Tomato', 'bread 500, 2 kg Tomato 5000, mil'], ['bread 500\nmil', 'Milk', `bread 500, ${milk}`],
+    ['bread 500 and mil', 'Milk', `bread 500 and ${milk}`], ['bread 500 mil', 'Milk', `bread 500 ${milk}`], ['I bought mil', 'Milk', `I bought ${milk}`],
+    ['to', 'Tomato', tomato], ['bread 500,tom', 'Tomato', `bread 500, ${tomato}`], ['2 kg', 'Tomato', tomato], ['bread 500, 2 kg tom', 'Tomato', `bread 500, ${tomato}`],
+    ['lunch at w', 'Lunch At Work', 'Lunch At Work 5000'], ['milk 2', 'Milk 2L', 'Milk 2L 5000'], ['fish and ch', 'Fish And Chips', 'Fish And Chips 5000'],
+  ]) expect(await tapAfter(typed, item), typed).toBe(text)
+})
+
+test('another half-typed purchase stays last, to be typed on', async () => {
+  await usual('Taxi', {}, 'Transport')
+  await usual('Lunch At Work')
+  await open()
+  const taxi = 'Taxi 5000'
+  for (const [typed, text] of [
+    ['mil', `${taxi}, mil`], ['mil ', `${taxi}, mil `], ['bread 500, mil', `bread 500, ${taxi}, mil`], ['bread 500\nmil', `bread 500, ${taxi}, mil`],
+    ['bread 500, 2 kg tom', `bread 500, ${taxi}, 2 kg tom`], ['3 coffees', `${taxi}, 3 coffees`],
+    ['I spent 5000 on', `${taxi}, I spent 5000 on`], ['fresh ta', `${taxi}, fresh ta`], ['I lent Ali', `${taxi}, I lent Ali`],
+  ]) expect(await tapAfter(typed, 'Taxi'), typed).toBe(text)
+
+  await tapAfter('mil', 'Lunch At Work')
+  expect(box()).toHaveFocus()
+  await userEvent.keyboard('k 1000')
+  expect(box()).toHaveValue('Lunch At Work 5000, milk 1000')
+  expect(await add()).toEqual({ items: [['Lunch At Work', 1, 'pc', 5000, 'Food'], ['Milk', 1, 'pc', 1000, 'Groceries']], store: '' })
+})
+
+test('after anything finished, or a comma, the usual purchase comes last as before', async () => {
+  await usual('Taxi', {}, 'Transport')
+  await open()
+  const taxi = 'Taxi 5000'
+  for (const [typed, text] of [
+    ['bread 500', `bread 500, ${taxi}`], ['bread 500 ', `bread 500, ${taxi}`], ['bread 500, ', `bread 500, ${taxi}`], ['bread 500\n', `bread 500, ${taxi}`],
+    ['bread 5,000', `bread 5,000, ${taxi}`], ['bread, 500', `bread, 500, ${taxi}`], ['bread 500 at Maz', `bread 500 at Maz, ${taxi}`], ['milk, ', `milk, ${taxi}`],
+    ['yesterday', `yesterday, ${taxi}`], ['card', `card, ${taxi}`], ['I went to KFC', `I went to KFC, ${taxi}`], ['I went to KFC and paid 9000 for lunch', `I went to KFC and paid 9000 for lunch, ${taxi}`],
+    ['lunch 9000 at KFC, coffee 3000 at Costa', `lunch 9000 at KFC, coffee 3000 at Costa, ${taxi}`],
+    // An amount on its own is of what he taps then.
+    ['2 kg', `2 kg, ${taxi}`], ['bread 500, 2', `bread 500, 2, ${taxi}`],
+    // Bought twice, typed or tapped.
+    ['taxi 5000', `taxi 5000, ${taxi}`], [taxi, `${taxi}, ${taxi}`],
+  ]) expect(await tapAfter(typed, 'Taxi'), typed).toBe(text)
+})
+
+test('a place he knows stays before the usual purchase bought there', async () => {
+  await usual('Taxi', {}, 'Transport', 'Mazi')
+  await open()
+  await userEvent.type(box(), 'mazi')
+  await screen.findByText("Couldn't read: mazi")
+  await tap('Taxi')
+  expect(box()).toHaveValue('mazi, Taxi 5000')
+  expect(screen.getByLabelText('Also read')).toHaveTextContent('at Mazi')
+})

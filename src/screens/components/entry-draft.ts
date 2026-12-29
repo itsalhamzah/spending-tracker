@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Category } from '../../domain/types'
-import type { Tapped } from '../../entry/usualNames'
+import { putUsual, type Tapped } from '../../entry/usualNames'
 
 // What is typed in the entry box lives outside React, like the toast: Home and the add sheet show the same text, and
 // closing the sheet or changing screen keeps it until it is added or cleared.
@@ -33,10 +33,10 @@ export const entryDraft = () => current
 export const useEntryDraft = () => useSyncExternalStore(subscribe, () => current, () => EMPTY)
 
 export const typeEntry = (text: string) => set(text.trim() ? { ...current, text, small: null } : { ...EMPTY, text })
-/** Puts a usual purchase after what is in the box. */
-export function tapUsual({ item, text }: Tapped) {
-  const before = current.text.trim().replace(/,$/, '')
-  set({ ...current, text: before ? `${before}, ${text}` : text, tapped: [...current.tapped.filter((t) => t.item !== item), { item, text }], small: null })
+/** Puts a usual purchase into the text. `unread` counts the parts of a draft that can't be read. */
+export function tapUsual({ item, text }: Tapped, unread: (draft: EntryDraft) => number) {
+  const next: EntryDraft = { ...current, tapped: [...current.tapped.filter((t) => t.item !== item), { item, text }], small: null }
+  set({ ...next, text: putUsual(current.text, { item, text }, (text) => unread({ ...next, text })) })
 }
 export const pickCategory = (item: string, category: Category) => set({ ...current, picked: new Map(current.picked).set(key(item), category) })
 export const pickedCategory = (draft: EntryDraft, item: string) => draft.picked.get(key(item))

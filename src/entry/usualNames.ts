@@ -40,3 +40,29 @@ export function readKeepingNames(text: string, opts: ReadOptions, tapped: readon
     isDebt: parseDebtText(marked, { today: opts.today }) !== null,
   }
 }
+
+const isStartOf = (typed: string, whole: string) => whole.toLowerCase().startsWith(typed.trim().toLowerCase())
+const withComma = (text: string) => { const t = text.trim().replace(/[,،;]$/, ''); return t && `${t}, ` }
+
+/**
+ * The text of the box with a usual purchase he taps put into it. It takes the place of its own name half typed ("mil" and
+ * Milk). Another purchase that isn't finished stays last, so that he can go on typing it: "Taxi 5000, mil". After anything
+ * else it comes last itself. `unread` counts the parts of a text that can't be read.
+ */
+export function putUsual(text: string, { item, text: usual }: Tapped, unread: (text: string) => number): string {
+  // What he typed last, after a line break or a comma, but not the one in "5,000". Nothing, right after a comma.
+  const last = text.split(/[\n،;]|,(?![\d٠-٩۰-۹])/).at(-1)!.trimStart()
+  const before = withComma(text.slice(0, text.length - last.length))
+  if (isStartOf(last, item)) return before + usual
+
+  // "mil" can't be read, and still can't with something after it, as "taxi, 5000" can.
+  const after = withComma(text) + usual
+  if (unread(last) === 0 || unread(after) <= unread(before + usual)) return after
+
+  // "I bought mil", "bread 500 mil", "2 kg tom"
+  for (const { index } of last.matchAll(/\S+/g)) {
+    const typed = last.slice(index), finished = last.slice(0, index)
+    if ((isStartOf(typed, item) || isStartOf(typed, usual)) && unread(finished) === 0) return before + finished + usual
+  }
+  return `${before}${usual}, ${last}`
+}

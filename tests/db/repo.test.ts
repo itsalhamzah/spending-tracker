@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import {
   categoryHistory, deleteReceipt, getReceipt, itemsBetween, knownItemNames, knownStores,
-  listBudgets, listReceipts, saveReceipt, setBudget,
+  listBudgets, listReceipts, paymentsBetween, saveReceipt, setBudget,
 } from '../../src/db/repo'
 import type { DraftItem, ParsedDraft } from '../../src/domain/types'
 import { completeDraft } from '../../src/domain/validate'
@@ -164,6 +164,26 @@ test('categoryHistory uses the most recent category for a name', async () => {
   await saveReceipt(draftWith([{ item: ' tea ', category: 'Groceries' }], { date: '2026-11-20' }), { source: 'manual', fx_rate: 1 })
   await saveReceipt(draftWith([{ item: 'Tea', category: 'Food' }], { date: '2026-11-05' }), { source: 'manual', fx_rate: 1 })
   expect((await categoryHistory()).get('tea')).toBe('Groceries')
+})
+
+test('categoryHistory lets the item saved last win within a day', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  for (const [at, category] of [['08:00', 'Café'], ['20:00', 'Food'], ['12:00', 'Other']] as const) {
+    vi.setSystemTime(`2026-11-20T${at}:00Z`)
+    await saveReceipt(draftWith([{ item: 'Tea', category }], { date: '2026-11-20' }), { source: 'manual', fx_rate: 1 })
+  }
+  expect((await categoryHistory()).get('tea')).toBe('Food')
+})
+
+test('paymentsBetween finds the receipts of regular payments in those days, both ends included', async () => {
+  const pay = (date: string, recurring_id: string | null = 'rent') => saveReceipt(iqdDraft(1, { date }), { source: 'recurring', fx_rate: 1, recurring_id })
+  await pay('2026-10-31')
+  const first = await pay('2026-11-01')
+  const last = await pay('2026-11-30')
+  await pay('2026-12-01')
+  await pay('2026-11-10', null)
+  await deleteReceipt((await pay('2026-11-12')).id)
+  expect(await paymentsBetween('2026-11-01', '2026-11-30')).toEqual(new Set([first.id, last.id]))
 })
 
 test('attaching a new photo to a receipt that already has a Drive image clears the old link', async () => {

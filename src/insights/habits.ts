@@ -11,7 +11,9 @@ export interface UsualItem {
 }
 
 const key = (name: string) => name.trim().toLowerCase()
-const newestFirst = (a: Item, b: Item) => b.date.localeCompare(a.date) || b.updated_at.localeCompare(a.updated_at)
+/** Whether `a` was bought after `b`, or on the same day and saved after it. */
+export const isNewer = (a: Item, b: Item) => a.date > b.date || (a.date === b.date && a.updated_at > b.updated_at)
+const newestFirst = (a: Item, b: Item) => (isNewer(a, b) ? -1 : isNewer(b, a) ? 1 : 0)
 
 /** The entry text for buying `it` again at the same quantity and price. Dollar items keep their $ sign. */
 export function entryText(it: Pick<Item, 'item' | 'quantity' | 'unit' | 'line_total' | 'currency'>): string {
@@ -20,12 +22,14 @@ export function entryText(it: Pick<Item, 'item' | 'quantity' | 'unit' | 'line_to
   return `${amount}${it.item} ${price}`
 }
 
+export const USUAL_DAYS = 90
+
 /**
  * The items bought at least twice in the last 90 days, most often first (newest breaks ties), at their latest
  * quantity and price. Items from recurring payments and discount lines are left out.
  */
 export function usualItems(items: Item[], today: string, limit = 6, skipReceipts: Set<string> = new Set()): UsualItem[] {
-  const since = addDays(today, -90)
+  const since = addDays(today, -USUAL_DAYS)
   const groups = new Map<string, Item[]>()
   for (const i of items) {
     if (i.date < since || i.date > today || i.line_total <= 0 || skipReceipts.has(i.receipt_id)) continue
@@ -42,16 +46,19 @@ export function usualItems(items: Item[], today: string, limit = 6, skipReceipts
     .map((g) => ({ item: g[0].item, category: g[0].category, text: entryText(g[0]), count: g.length }))
 }
 
-export interface LastPrice { unit_price: number; unit: Unit; currency: Item['currency']; date: string }
+export type LastPrice = Pick<Item, 'unit_price' | 'unit' | 'currency' | 'date'>
+
+/** Every item is looked at once: sorting all of them only to find the newest of each name takes much longer. */
+function keepNewest(newest: Map<string, Item>, k: string, i: Item) {
+  const before = newest.get(k)
+  if (!before || isNewer(i, before)) newest.set(k, i)
+}
 
 /** Lower-case item name → the price per unit it was last bought at. */
 export function lastPrices(items: Item[]): Map<string, LastPrice> {
-  const map = new Map<string, LastPrice>()
-  for (const i of [...items].sort(newestFirst)) {
-    const k = key(i.item)
-    if (!map.has(k) && i.unit_price > 0) map.set(k, { unit_price: i.unit_price, unit: i.unit, currency: i.currency, date: i.date })
-  }
-  return map
+  const last = new Map<string, Item>()
+  for (const i of items) if (i.unit_price > 0) keepNewest(last, key(i.item), i)
+  return last
 }
 
 /** Percent change from the last price paid, rounded; null when not comparable or within ±5%. */
@@ -68,15 +75,13 @@ export interface PriceMove { item: string; unit: Unit; before: number; now: numb
  * biggest change first. Only IQD prices, compared per unit.
  */
 export function priceMoves(items: Item[], month: string, limit = 5): PriceMove[] {
-  const sorted = items.filter((i) => i.currency === 'IQD' && i.unit_price > 0).sort(newestFirst)
+  const priced = items.filter((i) => i.currency === 'IQD' && i.unit_price > 0)
+  const nameAndUnit = (i: Item) => `${key(i.item)}|${i.unit}`
   const inMonth = new Map<string, Item>()
+  // Newest first here, because that order decides between equal changes below.
+  for (const i of priced.filter((i) => i.date.slice(0, 7) === month).sort(newestFirst)) keepNewest(inMonth, nameAndUnit(i), i)
   const before = new Map<string, Item>()
-  for (const i of sorted) {
-    const k = `${key(i.item)}|${i.unit}`
-    const m = i.date.slice(0, 7)
-    if (m === month) { if (!inMonth.has(k)) inMonth.set(k, i) }
-    else if (m < month && !before.has(k)) before.set(k, i)
-  }
+  for (const i of priced) if (i.date.slice(0, 7) < month) keepNewest(before, nameAndUnit(i), i)
   const moves: PriceMove[] = []
   for (const [k, now] of inMonth) {
     const was = before.get(k)

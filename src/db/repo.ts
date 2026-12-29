@@ -1,6 +1,7 @@
 import { toIqd } from '../domain/money'
 import type { Budget, Category, Item, ParsedDraft, Receipt, Source } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
+import { isNewer } from '../insights/habits'
 import { db } from './db'
 
 export interface SaveMeta {
@@ -115,15 +116,27 @@ export async function getReceipt(id: string): Promise<{ receipt: Receipt; items:
 
 const desc = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0)
 
+/**
+ * Receipts that aren't deleted, in no useful order. Here and in listRecords the whole table is read and then filtered:
+ * a filter inside the query makes the database hand over the rows one by one, which takes about twice as long.
+ */
+const keptReceipts = async () => (await db.receipts.toArray()).filter((r) => !r.deleted)
+
 /** Receipts that aren't deleted: newest date first, then most recently created. */
 export async function listReceipts(): Promise<Receipt[]> {
-  const receipts = await db.receipts.filter((r) => !r.deleted).toArray()
+  const receipts = await keptReceipts()
   return receipts.sort((a, b) => desc(a.date, b.date) || desc(a.created_at, b.created_at))
 }
 
 /** Items dated from `from` to `to`, both included (YYYY-MM-DD). */
 export async function itemsBetween(from: string, to: string): Promise<Item[]> {
   return db.items.where('date').between(from, to, true, true).toArray()
+}
+
+/** Ids of the receipts dated from `from` to `to` that paid a regular payment. An item has the date of its receipt. */
+export async function paymentsBetween(from: string, to: string): Promise<Set<string>> {
+  const receipts = await db.receipts.where('date').between(from, to, true, true).toArray()
+  return new Set(receipts.filter((r) => !r.deleted && r.recurring_id).map((r) => r.id))
 }
 
 function mostFrequent(names: Iterable<string>, limit: number): string[] {
@@ -136,21 +149,22 @@ function mostFrequent(names: Iterable<string>, limit: number): string[] {
 }
 
 export async function knownItemNames(limit = 300): Promise<string[]> {
-  const names = (await db.items.orderBy('item').keys()) as string[]
-  return mostFrequent(names, limit)
+  return mostFrequent((await db.items.toArray()).map((i) => i.item), limit)
 }
 
 /** Lower-case item name → category of its most recent item (by date, then updated_at). */
 export async function categoryHistory(): Promise<Map<string, Category>> {
-  const items = await db.items.toArray()
-  items.sort((a, b) => a.date.localeCompare(b.date) || a.updated_at.localeCompare(b.updated_at))
-  const map = new Map<string, Category>()
-  for (const i of items) map.set(i.item.trim().toLowerCase(), i.category)
-  return map
+  const latest = new Map<string, Item>()
+  for (const i of await db.items.toArray()) {
+    const name = i.item.trim().toLowerCase()
+    const before = latest.get(name)
+    if (!before || !isNewer(before, i)) latest.set(name, i)
+  }
+  return new Map([...latest].map(([name, i]) => [name, i.category]))
 }
 
 export async function knownStores(limit = 100): Promise<string[]> {
-  const receipts = await db.receipts.filter((r) => !r.deleted).toArray()
+  const receipts = await keptReceipts()
   return mostFrequent(receipts.map((r) => r.store), limit)
 }
 

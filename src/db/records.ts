@@ -61,7 +61,7 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 /** Records that aren't deleted. Income, moves and debts: newest first. Savings: by name. Recurring: by next due date, then name. */
 export async function listRecords<T extends RecordTable>(table: T): Promise<RecordOf<T>[]> {
-  const rows = await tableOf(table).filter((r) => !r.deleted).toArray()
+  const rows = (await tableOf(table).toArray()).filter((r) => !r.deleted)
   const sorted = (compare: (a: AnyRecord, b: AnyRecord) => number) => rows.sort(compare) as RecordOf<T>[]
   if (table === 'savings')
     return sorted((a, b) => cmp((a as SavingsPlace).name, (b as SavingsPlace).name))

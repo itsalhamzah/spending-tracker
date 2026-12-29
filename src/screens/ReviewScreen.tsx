@@ -192,13 +192,19 @@ export function ReviewScreen() {
   async function remove() {
     if (saving) return
     setSaving(true)
-    const before = existing && (await getReceipt(existing.id))
-    if (!before) return
-    const { receipt, items } = before
-    await deleteReceipt(receipt.id)
-    pushPending().catch(() => {})
-    toastOnNextScreen(deletedWithUndo(`${receipt.store || items[0]?.item || 'Receipt'} · ${formatAmount(receipt.items_total, receipt.currency)}`, () => restoreReceipt(before)))
-    leave()
+    setSaveError(null)
+    try {
+      const before = existing && (await getReceipt(existing.id))
+      if (!before) return setSource('missing') // a sync has removed it meanwhile
+      const { receipt, items } = before
+      await deleteReceipt(receipt.id)
+      pushPending().catch(() => {})
+      toastOnNextScreen(deletedWithUndo(`${receipt.store || items[0]?.item || 'Receipt'} · ${formatAmount(receipt.items_total, receipt.currency)}`, () => restoreReceipt(before)))
+      leave()
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e))
+      setSaving(false)
+    }
   }
 
   /** "Line 2: line total is missing" → "Bread: line total is missing", for lines that have a name. */

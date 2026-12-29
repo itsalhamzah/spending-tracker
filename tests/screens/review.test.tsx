@@ -194,3 +194,31 @@ test('item amounts get their commas while typing', async () => {
   await userEvent.type(await screen.findByLabelText('Item 1 line total'), '12500000')
   expect(screen.getByLabelText('Item 1 line total')).toHaveValue('12,500,000')
 })
+
+test('deleting a receipt that a sync has just removed says so, and nothing stays locked', async () => {
+  const r = await saveReceipt(sampleDraft(), { source: 'manual', fx_rate: 1 })
+  renderAt(`/review?receipt=${r.id}`)
+  const remove = await screen.findByRole('button', { name: 'Delete receipt' })
+  // What a pull does when the Sheet no longer has it.
+  await db.receipts.delete(r.id)
+  await db.items.clear()
+  await userEvent.click(remove)
+  expect(await screen.findByText("This entry isn't here any more.")).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Back to Home' })).toBeInTheDocument()
+  expect(await db.receipts.count()).toBe(0)
+  expect(pushPending).not.toHaveBeenCalled()
+})
+
+test('a delete that fails gives the reason and can be tried again', async () => {
+  const r = await saveReceipt(sampleDraft(), { source: 'manual', fx_rate: 1 })
+  renderAt(`/review?receipt=${r.id}`)
+  const remove = await screen.findByRole('button', { name: 'Delete receipt' })
+  const failing = vi.spyOn(db.receipts, 'put').mockRejectedValueOnce(new Error('The phone is full'))
+  await userEvent.click(remove)
+  expect(await screen.findByRole('alert')).toHaveTextContent('The phone is full')
+  expect(saveButton()).toBeEnabled()
+  expect((await getReceipt(r.id))?.items).toHaveLength(2) // nothing half deleted
+  failing.mockRestore()
+  await userEvent.click(remove)
+  await waitFor(async () => expect(await getReceipt(r.id)).toBeUndefined())
+})

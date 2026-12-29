@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -9,6 +9,7 @@ import type { DebtType } from '../../src/domain/types'
 import { personPath, saveDebt } from '../../src/money/debt-actions'
 import { type DebtInput, personBalances, personKey } from '../../src/money/debts'
 import { RATE_MESSAGE } from '../../src/money/moves'
+import { DebtForm } from '../../src/screens/components/DebtForm'
 import { DebtPersonScreen } from '../../src/screens/DebtPersonScreen'
 import { saveSettings } from '../../src/settings'
 import { pushPending } from '../../src/sync/sync'
@@ -182,6 +183,56 @@ describe('adding', () => {
     expect((await kept())[0].amount).toBe(30_000)
   })
 
+  test('Return saves once the form is complete, and only once', async () => {
+    renderAt('/debts?add=lent')
+    await sheet()
+    await fill('Who', 'Ali{Enter}')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await fill('Amount', '20000')
+    await fill('Note (optional)', 'Taxi{Enter}{Enter}')
+    await saved('Saved · Lent to Ali · 20,000 IQD')
+    expect(await kept()).toMatchObject([{ person: 'Ali', amount: 20_000, note: 'Taxi' }])
+  })
+
+  test('a second Save while the sheet is still closing saves nothing more', async () => {
+    const onClose = vi.fn() // the sheet stays for a moment, as it does on a slow phone
+    render(<MemoryRouter><DebtForm onClose={onClose} /></MemoryRouter>)
+    await fill('Who', 'Ali')
+    await fill('Amount', '20000')
+    await tap('Save')
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    await tap('Save')
+    await userEvent.type(screen.getByLabelText('Who'), '{Enter}')
+    await act(() => new Promise((ok) => setTimeout(ok, 50)))
+    expect(await kept()).toHaveLength(1)
+  })
+
+  test('Return doesn\'t skip the question about a small amount', async () => {
+    renderAt('/debts?add=lent')
+    await sheet()
+    await fill('Who', 'Ali')
+    await fill('Amount', '20{Enter}')
+    await userEvent.type(screen.getByLabelText('Who'), '{Enter}')
+    expect(screen.getByRole('button', { name: 'Keep 20 IQD' })).toBeInTheDocument()
+    expect(await kept()).toHaveLength(0)
+    await tap('20,000 IQD')
+    await userEvent.type(screen.getByLabelText('Who'), '{Enter}')
+    await closed()
+    expect(await kept()).toMatchObject([{ amount: 20_000 }])
+  })
+
+  test('a day outside what the calendar offers is still saved', async () => {
+    renderAt('/debts?add=lent')
+    await sheet()
+    await fill('Who', 'Ali')
+    await fill('Amount', '20000')
+    await userEvent.clear(screen.getByLabelText('Date'))
+    await userEvent.type(screen.getByLabelText('Date'), '2026-12-20')
+    await tap('Save')
+    await closed()
+    expect(await kept()).toMatchObject([{ date: '2026-12-20' }])
+  })
+
   test('dollars need the rate from Settings', async () => {
     renderAt('/debts?add=lent')
     await sheet()
@@ -304,6 +355,18 @@ describe('paybacks', () => {
     await closed()
     expect(await left()).toBe(-5000)
     expect(await screen.findByLabelText('What is left')).toHaveTextContent('You owe Ali5,000 IQD')
+  })
+
+  test('Return doesn\'t skip the question about the rest', async () => {
+    await had('lent', 20_000)
+    person()
+    await tap('Ali paid me back')
+    await fill('Amount', '25000')
+    await fill('Note (optional)', 'Cash{Enter}')
+    expect(screen.getByRole('group', { name: 'Question' })).toHaveTextContent('Ali owed you 20,000 and gave you 25,000.')
+    await tap('Mine to keep')
+    await closed()
+    expect((await kept()).map((d) => d.note)).toEqual(['', 'Cash', ''])
   })
 
   test('too much: his to keep, and Undo removes both rows', async () => {
@@ -513,6 +576,7 @@ describe('changing and deleting an entry', () => {
     await openRow(/You lent/)
     await tap('Delete')
     expect(await screen.findByRole('group', { name: 'Question' })).toHaveTextContent("Without this, you'd owe Ali 20,000 IQD. Delete it?")
+    fireEvent.submit(document.querySelector('form')!) // Return answers nothing
     await tap('Keep it')
     expect(await kept()).toHaveLength(2)
     await tap('Delete')

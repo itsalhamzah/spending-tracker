@@ -68,31 +68,33 @@ function Entry({ draft, data, rested, onSaved }: { draft: DebtDraft; data: DebtD
 
   const readToo = [draft.date && dayLabel(draft.date, today), input.due && `Due ${weekdayDate(input.due)}`].filter(Boolean).join(' · ')
   return (
-    <div role="group" aria-label="Debt" className="space-y-3">
-      <div className="rounded-xl border border-line bg-bg px-3 pt-3">
-        {crossed && (
-          <div className="mb-3 space-y-3">
-            <p className="font-medium [overflow-wrap:anywhere]"><Say words={clearsWords(person, balanceWith(debts, person, other), other, amount)} /></p>
-            <AmountInput label={other === 'USD' ? 'Dollars this clears' : 'Dinars this clears'} value={clearsText} currency={other} onChange={(clears) => fix({ clears })} />
+    <form onSubmit={(e) => { e.preventDefault(); if (rested && description && !description.ask && small === null) save() }}>
+      <div role="group" aria-label="Debt" className="space-y-3">
+        <div className="rounded-xl border border-line bg-bg px-3 pt-3">
+          {crossed && (
+            <div className="mb-3 space-y-3">
+              <p className="font-medium [overflow-wrap:anywhere]"><Say words={clearsWords(person, balanceWith(debts, person, other), other, amount)} /></p>
+              <AmountInput label={other === 'USD' ? 'Dollars this clears' : 'Dinars this clears'} value={clearsText} currency={other} onChange={(clears) => fix({ clears })} />
+            </div>
+          )}
+          <p aria-live="polite" className="[overflow-wrap:anywhere]">{description && <Say words={description.words} />}</p>
+          {(readToo || draft.note) && (
+            <p aria-label="Also read" className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{readToo}{readToo && draft.note && ' · '}{draft.note && <bdi>{draft.note}</bdi>}</p>
+          )}
+          {paid_from === '' && asRead === '' && draft.paid_from !== '' && (
+            <p className="mt-1 text-sm text-muted">{`You corrected your everyday money on ${shortDate(corrected!, today)}, after this, so it is already counted.`}</p>
+          )}
+          <div className="flex flex-wrap gap-x-5">
+            <Fix onClick={() => fix({ swapped: !fixes.swapped, clears: null, separate: false })}>Wrong way round? <u>Swap</u></Fix>
+            {paid_from === '' && <Fix onClick={() => fix({ paid_from: 'everyday' })}><u>{movesNow(type, draft.paid_from === '')}</u></Fix>}
+            {paid_from !== '' && asRead === '' && <Fix onClick={() => fix({ paid_from: null })}><u>It's already counted</u></Fix>}
+            {crossed && <Fix onClick={() => fix({ separate: true })}><u>It's for something else</u></Fix>}
           </div>
-        )}
-        <p aria-live="polite" className="[overflow-wrap:anywhere]">{description && <Say words={description.words} />}</p>
-        {(readToo || draft.note) && (
-          <p aria-label="Also read" className="mt-1 text-sm text-muted [overflow-wrap:anywhere]">{readToo}{readToo && draft.note && ' · '}{draft.note && <bdi>{draft.note}</bdi>}</p>
-        )}
-        {paid_from === '' && asRead === '' && draft.paid_from !== '' && (
-          <p className="mt-1 text-sm text-muted">{`You corrected your everyday money on ${shortDate(corrected!, today)}, after this, so it is already counted.`}</p>
-        )}
-        <div className="flex flex-wrap gap-x-5">
-          <Fix onClick={() => fix({ swapped: !fixes.swapped, clears: null, separate: false })}>Wrong way round? <u>Swap</u></Fix>
-          {paid_from === '' && <Fix onClick={() => fix({ paid_from: 'everyday' })}><u>{movesNow(type, draft.paid_from === '')}</u></Fix>}
-          {paid_from !== '' && asRead === '' && <Fix onClick={() => fix({ paid_from: null })}><u>It's already counted</u></Fix>}
-          {crossed && <Fix onClick={() => fix({ separate: true })}><u>It's for something else</u></Fix>}
         </div>
+        <SaveButtons label="Add" description={rested ? description : description && { ...description, ask: null }} ready={ready && rested} small={rested ? small : null} busy={busy} failure={null}
+          onThousands={() => setThousandsOf(draft.amount)} onKeep={() => setKeptAs(amount)} onSave={save} />
       </div>
-      <SaveButtons label="Add" description={rested ? description : description && { ...description, ask: null }} ready={ready && rested} small={rested ? small : null} busy={busy} failure={null}
-        onThousands={() => setThousandsOf(draft.amount)} onKeep={() => setKeptAs(amount)} onSave={save} />
-    </div>
+    </form>
   )
 }
 

@@ -49,7 +49,10 @@ function titleFor(existing: Debt | undefined, start: DebtStart, person: string):
 function Form({ existing, start = { type: 'lent' }, onClose, data }: Props & { data: DebtData }) {
   const { debts, places, corrected, usdToIqd, today } = data
   const { defaultCurrency } = useSettings()
-  const { busy, failure, run } = useSave()
+  const { busy: saving, failure, run } = useSave()
+  const [done, setDone] = useState(false)
+  const busy = saving || done // the sheet can take a moment to close, and a second tap must not save again
+  const close = (ok: boolean) => { if (ok) { setDone(true); onClose() } }
   const [type, setType] = useState(existing?.type ?? start.type)
   const [name, setName] = useState(existing?.person ?? start.person ?? '')
   const [currency, setCurrency] = useState<Currency>(existing?.currency ?? start.currency ?? defaultCurrency)
@@ -108,16 +111,17 @@ function Form({ existing, start = { type: 'lent' }, onClose, data }: Props & { d
   const save = (answer?: PaybackAnswer) => void run(async () => {
     const { saved, undo } = await saveDebt(input, answer)
     showUndoable({ text: 'Saved', ...debtDetail(saved), undo, undone: existing ? 'Changed back' : 'Removed' })
-  }).then((ok) => { if (ok) onClose() })
+  }).then(close)
 
   const without = existing && withoutIt(debts, existing)
   const remove = () => void run(async () => {
     showUndoable({ text: 'Deleted', ...debtDetail(existing!), undo: await deleteDebt(existing!), undone: 'Put back' })
-  }).then((ok) => { if (ok) onClose() })
+  }).then(close)
 
   return (
     <Sheet title={titleFor(existing, start, person)} label={existing ? `Edit: ${plain(debtTitle(existing))}` : undefined} onClose={onClose}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (description && !description.ask && small === null && !busy) save() }}>
+      {/* noValidate: `min` and `max` are only what the calendar offers. */}
+      <form className="space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); if (description && !description.ask && small === null && !deleting && !busy) save() }}>
         {(existing || !start.person) && (
           <>
             <Choices label="Which way" options={directions(type, let_go)} value={type} onChange={setType} />

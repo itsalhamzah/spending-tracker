@@ -61,7 +61,7 @@ export function ReceivedForm({ onBack, onDone }: FormProps) {
   })
 
   return (
-    <div className="space-y-3">
+    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void add() }}>
       <Heading title="Received" onBack={onBack}>
         <div className="w-32"><Segments label="Currency" name="received-currency" options={CURRENCY_OPTIONS} value={currency} onChange={switchTo} /></div>
       </Heading>
@@ -70,8 +70,8 @@ export function ReceivedForm({ onBack, onDone }: FormProps) {
         <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
       {rate === null && <p role="alert" className="text-sm text-warn">{RATE_MESSAGE}</p>}
-      <button type="button" className={`${primaryButton} w-full`} disabled={busy || amount === null || amount <= 0 || rate === null} onClick={() => void add()}>Add</button>
-    </div>
+      <button type="submit" className={`${primaryButton} w-full`} disabled={busy || amount === null || amount <= 0 || rate === null}>Add</button>
+    </form>
   )
 }
 
@@ -99,7 +99,7 @@ export function MoveForm({ onBack, onDone }: FormProps) {
   })
 
   return (
-    <div className="space-y-3">
+    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void add() }}>
       <Heading title="Move" onBack={onBack} />
       {places && !place && <Link to="/savings" className={`${secondaryButton} w-full`}>Add a savings place first</Link>}
       {place && places && (
@@ -115,9 +115,9 @@ export function MoveForm({ onBack, onDone }: FormProps) {
             <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
           {needsRate && <p role="alert" className="text-sm text-warn">{RATE_MESSAGE}</p>}
-          <button type="button" className={`${primaryButton} w-full`} disabled={busy || amount === null || amount <= 0 || needsRate} onClick={() => void add()}>Add</button>
+          <button type="submit" className={`${primaryButton} w-full`} disabled={busy || amount === null || amount <= 0 || needsRate}>Add</button>
         </>
       )}
-    </div>
+    </form>
   )
 }

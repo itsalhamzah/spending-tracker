@@ -191,6 +191,21 @@ describe('a debt typed in the entry box', () => {
     expect(await left('Ali', 'USD')).toBe(50)
   })
 
+  test('Return in the amount they clear adds it, but answers no question', async () => {
+    saveSettings({ usdToIqd: 1310 })
+    await had('lent', 100, { currency: 'USD' })
+    await type('Ali paid me back 131,000')
+    const clears = screen.getByLabelText('Dollars this clears')
+    await userEvent.clear(clears)
+    await userEvent.type(clears, '120{Enter}')
+    expect(screen.getByRole('group', { name: 'Question' })).toHaveTextContent('Ali owed you $100.00 and gave you $120.00.')
+    expect(await kept()).toHaveLength(1)
+    await userEvent.clear(clears)
+    await userEvent.type(clears, '90{Enter}{Enter}')
+    await added()
+    expect((await kept()).map((d) => [d.type, d.amount])).toEqual([['lent', 100], ['got_back', 90]])
+  })
+
   test('or are for something else', async () => {
     saveSettings({ usdToIqd: 1310 })
     await had('lent', 100, { currency: 'USD' })

@@ -409,3 +409,11 @@ test('a price half typed is not called too small, one left that way is', async (
   expect(screen.queryByText(/looks too small/)).toBeNull()
   expect(await screen.findByText(/looks too small/)).toBeInTheDocument()
 })
+
+test("what the entry box couldn't read is said at the top, before he can save", async () => {
+  renderAt('/review', { draft: sampleDraft({ warnings: ["Couldn't read: Costa (add each shop separately)"] }), source: 'text' })
+  const note = await screen.findByText(/add each shop separately/)
+  // Above the first field, so it can't sit out of sight below the items while Save works.
+  expect(note.compareDocumentPosition(screen.getByLabelText('Store'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(screen.getAllByText(/add each shop separately/)).toHaveLength(1)
+})

@@ -84,6 +84,17 @@ function toDraft(f: Form): ParsedDraft {
 /** Whether a line's numbers are fine as they are: a unit price can be rounded, like $0.42 for 12 at $5.00. A quantity of 0 is an error already. */
 const fits = (i: DraftItem) => !i.quantity || (i.line_total !== null && i.unit_price === round2(i.line_total / i.quantity))
 
+function Warnings({ label, messages, className }: { label: string; messages: string[]; className: string }) {
+  if (messages.length === 0) return null
+  return (
+    <section aria-label={label} className={`${className} space-y-1 rounded-xl border border-line bg-surface p-3 text-sm text-text`}>
+      {messages.map((m) => (
+        <p key={m} className="flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" /><span className="min-w-0"><AmountText>{m}</AmountText></span></p>
+      ))}
+    </section>
+  )
+}
+
 export function ReviewScreen() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
@@ -149,7 +160,7 @@ export function ReviewScreen() {
   const found = draftWarnings({ ...completed, items: completed.items.map((i) => (fits(i) ? { ...i, unit_price: null } : i)) })
   // "Line 2: …" is shown in that line, the rest below the total.
   const lineWarnings = (index: number) => found.filter((w) => w.startsWith(`Line ${index + 1}: `)).map((w) => w.replace(/^Line \d+: /, ''))
-  const warnings = [...form.warnings, ...found.filter((w) => !/^Line \d+: /.test(w))]
+  const warnings = found.filter((w) => !/^Line \d+: /.test(w))
   const currency = completed.currency!
   const total = itemsTotal(completed.items, currency)
   const totalsOk = form.receipt_total !== null && totalsMatch(total, form.receipt_total, currency)
@@ -219,6 +230,8 @@ export function ReviewScreen() {
 
   return (
     <Screen title={existing ? 'Edit receipt' : 'Review'} back={existing && { to: from, label: from.startsWith('/history') ? 'History' : 'Home', go: leave }}>
+      {/* What the entry box couldn't read comes first: below the items it would be out of sight while Save works. */}
+      <Warnings label="Not read" messages={form.warnings} className="mb-4" />
       <Attachment receipt={existing} attached={attached} />
       <label className={`${smallButton} mb-4 cursor-pointer`}>
         <Paperclip size={16} aria-hidden="true" /> Attach photo or PDF
@@ -274,13 +287,7 @@ export function ReviewScreen() {
         </p>
       )}
 
-      {warnings.length > 0 && (
-        <section aria-label="Warnings" className="mt-3 space-y-1 rounded-xl border border-line bg-surface p-3 text-sm text-text">
-          {warnings.map((w) => (
-            <p key={w} className="flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" /><span className="min-w-0"><AmountText>{w}</AmountText></span></p>
-          ))}
-        </section>
-      )}
+      <Warnings label="Warnings" messages={warnings} className="mt-3" />
       {errors.length > 0 && (touched || !!existing || !!startState?.draft) && (
         <section aria-label="Before you can save" className="mt-3 space-y-1 rounded-xl border border-line bg-surface p-3 text-sm text-text">
           {errors.map((e) => (

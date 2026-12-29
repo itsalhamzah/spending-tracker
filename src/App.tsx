@@ -1,10 +1,12 @@
-import { lazy, Suspense } from 'react'
+import { lazy } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { db } from './db/db'
 import { useBackgroundWork } from './hooks/useBackgroundWork'
 import { useSettings } from './hooks/useSettings'
 import { BudgetsScreen } from './screens/BudgetsScreen'
 import { AddButton } from './screens/components/AddButton'
 import { TabBar } from './screens/components/TabBar'
+import { ScreenFiles } from './screens/components/ScreenFiles'
 import { ScrollKeeper } from './screens/components/ScrollKeeper'
 import { ToastHost } from './screens/components/Toast'
 import { DebtPersonScreen } from './screens/DebtPersonScreen'
@@ -16,9 +18,13 @@ import { PaymentsScreen } from './screens/PaymentsScreen'
 import { ReviewScreen } from './screens/ReviewScreen'
 import { SavingsScreen } from './screens/SavingsScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
+import { screenFrom } from './update'
 
 // Charts are the heaviest part of the app; load them when Insights is opened (the service worker still precaches them).
-const InsightsScreen = lazy(() => import('./screens/InsightsScreen').then((m) => ({ default: m.InsightsScreen })))
+const InsightsScreen = lazy(screenFrom(() => import('./screens/InsightsScreen').then((m) => ({ default: m.InsightsScreen }))))
+
+// Opening the database takes a moment, and that passes while the first screen is being drawn.
+db.open().catch(() => {}) // the first read says what is wrong
 
 export function AppRoutes() {
   return (
@@ -29,7 +35,7 @@ export function AppRoutes() {
         <Route path="/add" element={<HomeScreen />} />
         <Route path="/money" element={<MoneyScreen />} />
         <Route path="/history" element={<HistoryScreen />} />
-        <Route path="/insights" element={<Suspense fallback={null}><InsightsScreen /></Suspense>} />
+        <Route path="/insights" element={<ScreenFiles><InsightsScreen /></ScreenFiles>} />
         <Route path="/budgets" element={<BudgetsScreen />} />
         <Route path="/savings" element={<SavingsScreen />} />
         <Route path="/debts" element={<DebtsScreen />} />

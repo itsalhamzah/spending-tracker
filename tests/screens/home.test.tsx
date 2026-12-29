@@ -334,3 +334,18 @@ test('Recent shows the last five entries of every kind, by day, and links to His
   await userEvent.click(recent.getByRole('button', { name: /From dad/ }))
   expect(await screen.findByRole('dialog')).toBeInTheDocument()
 })
+
+test('nothing on Home pushes the month down once it is shown: it comes after Recent', async () => {
+  await seed()
+  await saveReceipt(completeDraft(sampleDraft({ date: '2026-12-01' }), { today: '2026-12-01', currency: 'IQD', payment_method: 'cash' }), { source: 'manual', fx_rate: 1 })
+  const order: string[] = []
+  const watcher = new MutationObserver(() => {
+    for (const label of ['Recent', 'This month so far']) if (!order.includes(label) && document.querySelector(`[aria-label="${label}"]`)) order.push(label)
+  })
+  watcher.observe(document.body, { childList: true, subtree: true })
+  renderAt('/')
+  await screen.findByRole('link', { name: 'This month so far' })
+  await screen.findByRole('region', { name: 'Recent' })
+  watcher.disconnect()
+  expect(order).toEqual(['Recent', 'This month so far'])
+})

@@ -5,6 +5,7 @@ import type { RecordOf, RecordTable } from '../db/records'
 import { toIqd } from '../domain/money'
 import type { Budget, Item, Receipt } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
+import { whenIdle } from '../idle'
 import { loadSettings, saveSettings } from '../settings'
 
 // What the Sheet stores: the phone's records without their phone-only fields (spec §7.3).
@@ -266,14 +267,47 @@ function itemFromRecord(i: ItemRecord, receipt: Receipt, line: number): Item {
   }
 }
 
-/** Same rules as receipts: pending records stay, synced ones the Sheet no longer has go, the rest is put as synced. */
+/** Whether two rows hold exactly the same fields and values. */
+function same(a: object | undefined, b: object): boolean {
+  if (!a) return false
+  const fields = Object.entries(b)
+  const other = a as Record<string, unknown>
+  return Object.keys(a).length === fields.length && fields.every(([k, v]) => k in other && Object.is(other[k], v))
+}
+
+type Row = { sync_status: string }
+type KeyOf<T> = (r: T) => string
+const idOf = (r: { id: string }) => r.id
+const categoryOf = (b: { category: string }) => b.category
+
+/** The phone's rows a pull leaves alone, because they wait to be sent, and the synced ones it drops, because the Sheet no longer has them. */
+function sortLocal<T extends Row>(local: T[], onServer: string[], keyOf: KeyOf<T>): { pending: Set<string>; gone: string[] } {
+  const server = new Set(onServer)
+  return {
+    pending: new Set(local.filter((r) => r.sync_status === 'pending').map(keyOf)),
+    gone: local.filter((r) => r.sync_status === 'synced' && !server.has(keyOf(r))).map(keyOf),
+  }
+}
+
+/**
+ * Makes a table hold the `wanted` rows and drops the `gone` ones, writing only rows that really differ: a pull usually brings
+ * nothing new, and every write makes the open screens read and draw everything again. Whole rows are compared, never just
+ * updated_at, because a cell edited by hand in the Sheet leaves that as it was. A key that comes twice counts once, the last time.
+ */
+async function writeChanges<T extends object>(name: string, local: T[], gone: string[], wanted: T[], keyOf: KeyOf<T>): Promise<void> {
+  const table = db.table<T, string>(name)
+  const have = new Map(local.map((r) => [keyOf(r), r]))
+  const want = new Map(wanted.map((r) => [keyOf(r), r]))
+  const changed = [...want].filter(([key, r]) => !same(have.get(key), r)).map(([, r]) => r)
+  if (gone.length) await table.bulkDelete(gone)
+  if (changed.length) await table.bulkPut(changed)
+}
+
+/** Same rules as receipts: pending records stay, synced ones the Sheet no longer has go, the rest is as the Sheet has it. */
 async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[] | undefined): Promise<void> {
   if (!server) return
-  const t = recordTable(table)
-  const local = await t.toArray()
-  const pendingIds = new Set(local.filter((r) => r.sync_status === 'pending').map((r) => r.id))
-  const serverIds = new Set(server.map((r) => r.id))
-  await t.bulkDelete(local.filter((r) => r.sync_status === 'synced' && !serverIds.has(r.id)).map((r) => r.id))
+  const local = await recordTable(table).toArray()
+  const { pending, gone } = sortLocal(local, server.map(idOf), idOf)
   // Money in, moves and debts: amount_iqd is recalculated from the amount the Sheet holds (the owner may have edited it).
   // A dollar debt paid in dinars keeps the dinars that moved, because recordDebt saves the exact rate they imply.
   const fresh = (r: SheetRecord<RecordTable>) => {
@@ -281,7 +315,8 @@ async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[
     const m = r as unknown as SheetRecord<'income'>
     return { ...r, amount_iqd: toIqd(m.amount, m.currency, m.fx_rate) }
   }
-  await t.bulkPut(server.filter((r) => !pendingIds.has(r.id)).map((r) => ({ ...fresh(r), sync_status: 'synced' as const, deleted: false }) as AnyRecord))
+  const wanted = server.filter((r) => !pending.has(r.id)).map((r) => ({ ...fresh(r), sync_status: 'synced' as const, deleted: false }) as AnyRecord)
+  await writeChanges(table, local, gone, wanted, idOf)
 }
 
 /**
@@ -299,33 +334,31 @@ export async function pullAll(): Promise<{ skipped: number }> {
   }
 
   await db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts], async () => {
-    const local = await db.receipts.toArray()
-    const pendingIds = new Set(local.filter((r) => r.sync_status === 'pending').map((r) => r.id))
-    const serverIds = new Set(data.receipts.map((r) => r.id))
-    const gone = local.filter((r) => r.sync_status === 'synced' && !serverIds.has(r.id)).map((r) => r.id)
-    const incoming = data.receipts.filter((r) => !pendingIds.has(r.id)).map((r) => {
+    const [local, localItems, localBudgets] = await Promise.all([db.receipts.toArray(), db.items.toArray(), db.budgets.toArray()])
+    const { pending, gone } = sortLocal(local, data.receipts.map(idOf), idOf)
+    const incoming = data.receipts.filter((r) => !pending.has(r.id)).map((r) => {
       const receipt = receiptFromRecord(r)
       // The Sheet's items_total may be stale after an Items edit: balances use the total of the pulled items.
       return { ...receipt, items_total: itemsTotal(itemsByReceipt.get(r.id) ?? [], r.currency) }
     })
+    const items = incoming.flatMap((r) => (itemsByReceipt.get(r.id) ?? []).map((i, line) => itemFromRecord(i, r, line)))
+    // Items to drop: their receipt is gone, or the Sheet no longer has them on it.
+    const settled = new Set([...gone, ...incoming.map(idOf)])
+    const kept = new Set(items.map(idOf))
+    const goneItems = localItems.filter((i) => settled.has(i.receipt_id) && !kept.has(i.id)).map(idOf)
+    await writeChanges<Receipt>('receipts', local, gone, incoming, idOf)
+    await writeChanges<Item>('items', localItems, goneItems, items, idOf)
 
-    await db.items.where('receipt_id').anyOf([...gone, ...incoming.map((r) => r.id)]).delete()
-    await db.receipts.bulkDelete(gone)
-    await db.receipts.bulkPut(incoming)
-    await db.items.bulkPut(incoming.flatMap((r) => (itemsByReceipt.get(r.id) ?? []).map((i, line) => itemFromRecord(i, r, line))))
-
-    const localBudgets = await db.budgets.toArray()
-    const pendingCategories = new Set(localBudgets.filter((b) => b.sync_status === 'pending').map((b) => b.category))
-    const serverCategories = new Set(data.budgets.map((b) => b.category))
-    await db.budgets.bulkDelete(localBudgets.filter((b) => b.sync_status === 'synced' && !serverCategories.has(b.category)).map((b) => b.category))
-    await db.budgets.bulkPut(data.budgets.filter((b) => !pendingCategories.has(b.category)).map((b) => ({
-      category: b.category, monthly_limit_iqd: b.monthly_limit_iqd, updated_at: b.updated_at, sync_status: 'synced' as const,
-    })))
+    const budgets = sortLocal(localBudgets, data.budgets.map(categoryOf), categoryOf)
+    const limits = data.budgets.filter((b) => !budgets.pending.has(b.category)).map((b): Budget => ({
+      category: b.category, monthly_limit_iqd: b.monthly_limit_iqd, updated_at: b.updated_at, sync_status: 'synced',
+    }))
+    await writeChanges<Budget>('budgets', localBudgets, budgets.gone, limits, categoryOf)
 
     for (const { table } of RECORD_TABLES) await pullRecords(table, data[table])
   })
 
-  saveSettings({ skippedRows: data.skipped })
+  if (loadSettings().skippedRows !== data.skipped) saveSettings({ skippedRows: data.skipped })
   if (data.debts) setScriptOutdated(false)
   return { skipped: data.skipped }
 }
@@ -348,7 +381,7 @@ export function syncNow(): Promise<SyncResult> {
   return syncRun
 }
 
-/** Syncs when the app starts, when the phone is back online and when the app returns to the foreground. */
+/** Syncs once the app has started and its first screen stands, when the phone is back online and when the app returns to the foreground. */
 export function installSyncTriggers(): () => void {
   const run = () => {
     syncNow().catch(() => {
@@ -358,10 +391,12 @@ export function installSyncTriggers(): () => void {
   const onVisibility = () => {
     if (document.visibilityState === 'visible') run()
   }
-  run()
+  // Straight away it would hold up the first screen, which reads the same database.
+  const cancelFirst = whenIdle(run)
   window.addEventListener('online', run)
   document.addEventListener('visibilitychange', onVisibility)
   return () => {
+    cancelFirst()
     window.removeEventListener('online', run)
     document.removeEventListener('visibilitychange', onVisibility)
   }

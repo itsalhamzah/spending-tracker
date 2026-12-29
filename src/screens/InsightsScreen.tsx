@@ -1,18 +1,18 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../db/db'
 import { listRecords } from '../db/records'
-import { itemsBetween, knownItemNames } from '../db/repo'
+import { itemsBetween, knownItemNames, paymentsBetween } from '../db/repo'
 import { addMonths, monthLabel, shortDate, weekdayDate } from '../domain/dates'
 import { formatAmount, formatPlain } from '../domain/money'
 import type { Income, Item } from '../domain/types'
 import { useSettings } from '../hooks/useSettings'
 import { CATEGORY_COLORS, CHART, compactNumber } from '../insights/colors'
 import { categoryChange, comparedWith, priceMoves } from '../insights/habits'
-import { type PricePoint, priceHistory } from '../insights/prices'
+import { type PricePoint, priceHistory, purchasesOf } from '../insights/prices'
 import { monthlySummary } from '../insights/summary'
 import { AmountText, BigAmount } from './components/Amount'
 import { CategoryDisc } from './components/discs'
@@ -35,13 +35,15 @@ export function InsightsScreen() {
   const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked < thisMonth ? asked : thisMonth
   const setMonth = (m: string) => setParams(m === thisMonth ? {} : { month: m }, { replace: true })
   const data = useLiveQuery(async () => {
-    const [items, income, payments, everything] = await Promise.all([
-      // This month and the one before, so each category can show its change.
-      itemsBetween(`${addMonths(month, -1)}-01`, `${month}-31`), listRecords('income'),
-      db.receipts.filter((r) => !r.deleted && !!r.recurring_id).primaryKeys(), db.items.toArray(),
-    ])
-    return { month, items, income, payments: new Set(payments as string[]), moves: priceMoves(everything, month), any: everything.length > 0 }
+    // This month and the one before, so each category can show its change.
+    const from = `${addMonths(month, -1)}-01`
+    const to = `${month}-31`
+    const [items, income, payments] = await Promise.all([itemsBetween(from, to), listRecords('income'), paymentsBetween(from, to)])
+    return { month, items, income, payments }
   }, [month])
+  // Everything ever bought, for the prices: read once, not for each month, and the month above doesn't wait for it.
+  const everything = useLiveQuery(() => db.items.toArray(), [])
+  const moves = useMemo(() => priceMoves(everything ?? [], month), [everything, month])
 
   return (
     <Screen title="Insights" action={<Link to="/budgets" className={smallButton}>Budgets</Link>}>
@@ -55,11 +57,11 @@ export function InsightsScreen() {
         </button>
       </div>
       {data?.month === month && <MonthView month={month} today={today} items={data.items} income={data.income} payments={data.payments} />}
-      {data && data.month === month && data.moves.length > 0 && (
+      {data?.month === month && moves.length > 0 && (
         <>
           <SectionTitle>Prices that moved</SectionTitle>
           <ul aria-label="Prices that moved" className={`${cardClass} divide-y divide-line overflow-hidden text-sm`}>
-            {data.moves.map((m) => (
+            {moves.map((m) => (
               <li key={`${m.item}|${m.unit}`} className="flex min-h-11 items-center gap-3 px-3 py-2">
                 <span className="min-w-0 flex-1 truncate text-base font-medium">{m.item}</span>
                 <span className="amount tabular-nums text-muted">{`${formatPlain(m.before, 'IQD')} → ${formatPlain(m.now, 'IQD')}${m.unit === 'pc' ? '' : `/${m.unit}`}`}</span>
@@ -72,13 +74,13 @@ export function InsightsScreen() {
           <p className="mt-2 px-1 text-xs text-muted">Latest price this month against the last price before it.</p>
         </>
       )}
-      {data && !data.any && (
+      {data && everything?.length === 0 && (
         <>
           <p className="mt-2 text-muted">What you add on Home is summed up here by category and by day, and you can look up what an item used to cost.</p>
           <Link to="/" className={`${secondaryButton} mt-4`}>Home</Link>
         </>
       )}
-      {data?.any && <PriceHistorySection today={today} />}
+      {data && !!everything?.length && <PriceHistorySection today={today} items={everything} />}
     </Screen>
   )
 }
@@ -175,13 +177,12 @@ function MonthView({ month, today, items, income, payments }: { month: string; t
   )
 }
 
-function PriceHistorySection({ today }: { today: string }) {
+function PriceHistorySection({ today, items }: { today: string; items: Item[] }) {
   const { hideAmounts } = useSettings()
   const [query, setQuery] = useState('')
   const name = query.trim()
   const names = useLiveQuery(() => knownItemNames(), [], [])
-  const matches = useLiveQuery(() => (name ? db.items.where('item').equalsIgnoreCase(name).toArray() : []), [name], [])
-  const history = priceHistory(matches, name, today)
+  const history = useMemo(() => priceHistory(name ? purchasesOf(name, items) : [], name, today), [name, items, today])
   const per = history.unit ? `/${history.unit}` : ''
   const at = (store: string) => (store ? ` at ${store}` : '')
 

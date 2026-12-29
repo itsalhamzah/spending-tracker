@@ -20,6 +20,15 @@ export interface PriceHistory {
 const CHEAPEST_WINDOW_DAYS = 183 // "the last 6 months"
 
 /**
+ * The purchases of one item among all `items`, which come in the order of their ids. Capitals don't matter in the name,
+ * only in the order: that is by name and then by id, and decides between two prices paid on one day.
+ */
+export function purchasesOf(name: string, items: Item[]): Item[] {
+  const wanted = name.toLowerCase()
+  return items.filter((i) => i.item.toLowerCase() === wanted).sort((a, b) => (a.item < b.item ? -1 : a.item > b.item ? 1 : 0))
+}
+
+/**
  * What one item has cost over time, in IQD per kg, l, pc or pack. Names match ignoring case and outer spaces.
  * Discount lines and zero quantities are left out. If purchases used different units, only the most common is kept.
  */

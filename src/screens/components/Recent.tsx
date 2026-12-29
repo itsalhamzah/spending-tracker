@@ -1,12 +1,13 @@
 import type { Table } from 'dexie'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { db } from '../../db/db'
 import { dayLabel } from '../../domain/dates'
 import { useToday } from '../../hooks/useToday'
 import { DebtRow } from './DebtRows'
 import { type Entry, IncomeRow, MoveRow, ReceiptRow, type Stats } from './HistoryRows'
+import { useReceiptLink } from './receipt-link'
 import { RecordSheet, type Target } from './RecordSheet'
 import { showToast } from './toast-store'
 import { cardClass, SectionTitle } from './ui'
@@ -47,14 +48,18 @@ async function lastEntries() {
   return { entries, stats, allPlaces, places: new Map(allPlaces.map((p) => [p.id, p.name])) }
 }
 
-/** The last few entries, by day, so what was just added can be seen and corrected. */
-export function Recent() {
+/**
+ * The last few entries, by day, so what was just added can be seen and corrected. What stands below them comes as
+ * `children`, once they have been read: there earlier, it would be pushed down.
+ */
+export function Recent({ children }: { children: ReactNode }) {
   const today = useToday()
   const data = useLiveQuery(lastEntries, [])
   const [open, setOpen] = useState<Target | null>(null)
-  if (!data?.entries.length) return null
+  const link = useReceiptLink()
+  if (!data) return null
   const days = [...new Set(data.entries.map((e) => e.date))]
-  return (
+  const list = (
     <section aria-label="Recent">
       <div className="flex items-baseline justify-between">
         <SectionTitle>Recent</SectionTitle>
@@ -67,7 +72,7 @@ export function Recent() {
             <ul className="divide-y divide-line">
               {data.entries.filter((e) => e.date === day).map((e) => (
                 <li key={e.id}>
-                  {e.kind === 'receipt' && <ReceiptRow receipt={e.receipt} stats={data.stats.get(e.id) ?? NO_ITEMS} />}
+                  {e.kind === 'receipt' && <ReceiptRow receipt={e.receipt} stats={data.stats.get(e.id) ?? NO_ITEMS} link={link} />}
                   {e.kind === 'income' && <IncomeRow income={e.income} onOpen={() => setOpen({ kind: 'income', income: e.income })} />}
                   {e.kind === 'debt' && <DebtRow debt={e.debt} places={data.allPlaces} onOpen={() => setOpen({ kind: 'debt', debt: e.debt })} />}
                   {e.kind === 'move' && (
@@ -83,4 +88,5 @@ export function Recent() {
       {open && <RecordSheet target={open} onClose={() => setOpen(null)} onMessage={showToast} />}
     </section>
   )
+  return <>{days.length > 0 && list}{children}</>
 }

@@ -10,8 +10,10 @@ export function BudgetBanner() {
   const today = useToday()
   const month = today.slice(0, 7)
   const budgets = useLiveQuery(
-    async () => monthBudgets(await itemsBetween(`${month}-01`, `${month}-31`), await listBudgets(), month, today)
-      .filter((b) => b.level === 'warn' || b.level === 'over'),
+    async () => {
+      const [items, limits] = await Promise.all([itemsBetween(`${month}-01`, `${month}-31`), listBudgets()])
+      return monthBudgets(items, limits, month, today).filter((b) => b.level === 'warn' || b.level === 'over')
+    },
     [month, today], [])
   if (!budgets.length) return null
   const over = budgets.some((b) => b.level === 'over')

@@ -1,7 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
-import { db } from '../../db/db'
-import { itemsBetween } from '../../db/repo'
+import { itemsBetween, paymentsBetween } from '../../db/repo'
 import { addMonths } from '../../domain/dates'
 import { formatAmount } from '../../domain/money'
 import { monthPace } from '../../insights/habits'
@@ -28,11 +27,9 @@ export function MonthPace() {
   const today = useToday()
   const month = today.slice(0, 7)
   const pace = useLiveQuery(async () => {
-    const [items, payments] = await Promise.all([
-      itemsBetween(`${addMonths(month, -1)}-01`, today),
-      db.receipts.filter((r) => !r.deleted && !!r.recurring_id).primaryKeys(),
-    ])
-    return monthPace(items, today, new Set(payments as string[]))
+    const since = `${addMonths(month, -1)}-01`
+    const [items, payments] = await Promise.all([itemsBetween(since, today), paymentsBetween(since, today)])
+    return monthPace(items, today, payments)
   }, [today, month])
   if (!pace || (pace.spent === 0 && pace.lastSameDay === 0)) return null
 

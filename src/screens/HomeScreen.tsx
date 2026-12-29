@@ -57,8 +57,7 @@ export function HomeScreen() {
       <QuickEntry autoFocus={location.pathname === '/add'} />
       <BudgetBanner />
       <DueSoon />
-      <Recent />
-      <MonthPace />
+      <Recent><MonthPace /></Recent>
     </Screen>
   )
 }

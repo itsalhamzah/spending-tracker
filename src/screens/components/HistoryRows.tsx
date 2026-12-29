@@ -1,11 +1,11 @@
 import { ArrowDownLeft, ArrowDownToLine, ArrowUpFromLine, Repeat, Scale } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
 import { formatAmount, formatPlain } from '../../domain/money'
 import type { Currency, Income, Move, Receipt } from '../../domain/types'
 import { CATEGORY_COLORS } from '../../insights/colors'
 import { CategoryDisc, Disc } from './discs'
 import { incomeTitle, mainCategory, moveDetails, moveTitle, receiptTitle, type Stats } from './history-entry'
+import type { ReceiptLink } from './receipt-link'
 import { Parts, RowBody, rowClass } from './Row'
 
 export type { Entry, Stats } from './history-entry'
@@ -45,8 +45,7 @@ function Body({ line: { disc, title, sub, sign = '', amount, currency, amount_iq
   )
 }
 
-export function ReceiptRow({ receipt: r, stats }: { receipt: Receipt; stats: Stats }) {
-  const { pathname, search } = useLocation()
+export function ReceiptRow({ receipt: r, stats, link }: { receipt: Receipt; stats: Stats; link: ReceiptLink }) {
   const payment = !!r.recurring_id
   const category = mainCategory(stats.byCategory)
   const title = receiptTitle(r, stats)
@@ -58,8 +57,7 @@ export function ReceiptRow({ receipt: r, stats }: { receipt: Receipt; stats: Sta
     title, sub: [payment ? 'Paid' : '', category, items].filter(Boolean),
     amount: r.items_total, currency: r.currency, amount_iqd: stats.iqd, pending: r.sync_status === 'pending',
   }
-  // `from` is where Back, Cancel and Save on the receipt return to.
-  return <Link to={`/review?receipt=${r.id}`} state={{ from: pathname + search }} aria-label={spoken(line)} className={rowClass}><Body line={line} /></Link>
+  return <a href={link.hrefTo(r.id)} onClick={(e) => link.open(e, r.id)} aria-label={spoken(line)} className={rowClass}><Body line={line} /></a>
 }
 
 export function IncomeRow({ income: i, onOpen }: { income: Income; onOpen: () => void }) {

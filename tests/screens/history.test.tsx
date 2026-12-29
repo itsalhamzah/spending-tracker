@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
@@ -8,6 +8,7 @@ import { saveRecord } from '../../src/db/records'
 import type { DraftItem, ParsedDraft } from '../../src/domain/types'
 import { completeDraft } from '../../src/domain/validate'
 import { pushPending } from '../../src/sync/sync'
+import { addDays } from '../../src/domain/dates'
 import { amounts, renderAt } from './helpers'
 
 vi.mock('../../src/sync/sync', async (importOriginal) => ({
@@ -285,4 +286,61 @@ test('a day shows what was spent, and a store with one item names the item', asy
   expect(within(screen.getByRole('link', { name: /^Mazi/ })).getByText('Pepsi')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: /^Taxi/ })).toBeInTheDocument()
   expect(within(screen.getByRole('link', { name: /^Tomato, Bread \+1/ })).getByText('3 items')).toBeInTheDocument()
+})
+
+test('a long history is all there a moment later, in order, with whole months in the headings', async () => {
+  const days = Array.from({ length: 150 }, (_, back) => addDays('2026-11-30', -back))
+  const { id: _, ...one } = await inc({ amount: 1000, amount_iqd: 1000 })
+  await db.income.clear()
+  await db.income.bulkPut(days.map((date) => ({ ...one, id: date, date, note: date })))
+  renderAt('/history')
+  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(150))
+  expect(screen.getAllByRole('listitem').map((li) => li.querySelector('button')!.getAttribute('aria-label')!.split(',')[0])).toEqual(days)
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Nov 2026', 'Oct 2026', 'Sep 2026', 'Aug 2026', 'Jul 2026'])
+  expect(screen.getAllByLabelText('This month in all').map((t) => t.textContent))
+    .toEqual(['30,000 IQD received', '31,000 IQD received', '30,000 IQD received', '31,000 IQD received', '28,000 IQD received'])
+  // What is found far down the list is there as well, and everything again after it.
+  const field = screen.getByLabelText('Search history')
+  await userEvent.type(field, '2026-07')
+  expect(screen.getAllByRole('listitem')).toHaveLength(28)
+  await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(150))
+})
+
+test('the search box keeps what is typed while the list is still being worked out', async () => {
+  await save({ store: 'Mazi' })
+  await save({ store: 'Zara' })
+  renderAt('/history')
+  const field = await screen.findByLabelText('Search history')
+  act(() => {
+    // React draws the list only when this act ends, as on a phone that is still busy with the letter before.
+    fireEvent.change(field, { target: { value: 'm' } })
+    expect(field).toHaveValue('m')
+    fireEvent.change(field, { target: { value: 'maz' } })
+    expect(field).toHaveValue('maz')
+  })
+  expect(field).toHaveValue('maz')
+  expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+  expect(field).toHaveValue('')
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  // A search that finds nothing can be cleared with the filters, and the box is empty then too.
+  await userEvent.type(field, 'zzz')
+  await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(screen.getByLabelText('Search history')).toHaveValue('')
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+})
+
+test('a filter chosen while a search is still being worked out keeps the search', async () => {
+  await save({ store: 'Mazi' })
+  await save({ store: 'Mazi', date: '2026-11-29' }, [{ category: 'Food' }])
+  await save({ store: 'Zara' }, [{ category: 'Food' }])
+  renderAt('/history')
+  const field = await screen.findByLabelText('Search history')
+  act(() => {
+    fireEvent.change(field, { target: { value: 'maz' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Food' }))
+  })
+  expect(field).toHaveValue('maz')
+  expect(screen.getByLabelText('Filtered total')).toHaveTextContent('1 entry · 1,000 IQD spent')
 })

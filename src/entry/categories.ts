@@ -12,11 +12,13 @@ const WORDS: [Category, string[]][] = [
     'noodle', 'pasta', 'fries', 'tissue', 'wipe', 'toilet paper', 'soap', 'shampoo', 'detergent']],
 ]
 
+// Built once: every key typed asks about each place he has bought from. A word counts only whole, so "tea" isn't in "steak".
+const PATTERNS = WORDS.map(([category, words]) => [category, new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{N}])`, 'u')] as const)
+
 /** His own earlier choice for this name wins; otherwise the first word list that matches; otherwise Other. */
 export function guessCategory(name: string, history: Map<string, Category>): Category {
   const key = name.trim().toLowerCase()
   const known = history.get(key)
   if (known) return known
-  for (const [category, words] of WORDS) if (words.some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${w}(?![\\p{L}\\p{N}])`, 'u').test(key))) return category
-  return 'Other'
+  return PATTERNS.find(([, words]) => words.test(key))?.[0] ?? 'Other'
 }

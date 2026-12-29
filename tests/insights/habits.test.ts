@@ -47,6 +47,16 @@ test('priceChange compares with the last price paid for the same unit', () => {
   expect(priceChange({ unit_price: 1500, unit: 'pc', currency: 'IQD' }, last)).toBeNull()
 })
 
+test('lastPrices takes the newest price above 0, whatever the order of the rows', () => {
+  const rows = [
+    item({ item: 'Tea', unit_price: 300, date: '2026-12-02', updated_at: '2026-12-02T09:00:00.000Z' }),
+    item({ item: 'tea ', unit_price: 500, date: '2026-12-02', updated_at: '2026-12-02T18:00:00.000Z' }),
+    item({ item: 'Tea', unit_price: 100, date: '2026-11-01', updated_at: '2026-12-05T10:00:00.000Z' }), // an old receipt edited later
+    item({ item: 'Tea', unit_price: 0, date: '2026-12-03' }),
+  ]
+  for (const order of [rows, [...rows].reverse()]) expect(lastPrices(order).get('tea')?.unit_price).toBe(500)
+})
+
 test('priceMoves lists prices that moved 10% or more since before the month', () => {
   const items = [
     item({ item: 'Tomato', unit: 'kg', unit_price: 1000, date: '2026-11-10' }),
@@ -60,6 +70,15 @@ test('priceMoves lists prices that moved 10% or more since before the month', ()
     { item: 'Tomato', unit: 'kg', before: 1000, now: 1500, pct: 50 },
     { item: 'Eggs', unit: 'pack', before: 6000, now: 5000, pct: -17 },
   ])
+})
+
+test('priceMoves puts the newest first among equal changes, and keeps to the limit', () => {
+  const items = ['A', 'B', 'C'].flatMap((name, n) => [
+    item({ item: name, unit_price: 1000, date: '2026-11-10' }),
+    item({ item: name, unit_price: 9000, date: '2026-12-01' }), // not its latest price
+    item({ item: name, unit_price: 1200, date: `2026-12-0${n + 2}` }),
+  ])
+  expect(priceMoves(items, '2026-12', 2).map((m) => [m.item, m.pct])).toEqual([['C', 20], ['B', 20]])
 })
 
 test('monthPace compares with the same day last month and skips payments', () => {

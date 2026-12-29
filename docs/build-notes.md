@@ -273,3 +273,27 @@ Debts
 - What he owes is held back from Safe to spend when the money came into everyday or is due within 30 days — cost if wrong: Safe to spend is lower than he expects; the calculation lists it.
 - Paybacks clear debts with a due date first, the earliest first.
 - Not included: reminders by email or calendar for debts, interest, instalments, and splitting a bill.
+
+## Speed and the iPhone app (29 December 2026)
+
+Branch `claude/dreamy-heisenberg-qvasc0`. Nothing in `apps-script/` changed, so no `clasp push` or redeploy is needed.
+
+A real iPhone app
+- It stays a home-screen web app: that is free, never expires and needs no upkeep. An app signed with a free Apple ID stops after 7 days, and TestFlight and the App Store need the paid program. A wrapper would run the same code in the same engine, so no faster start is expected.
+- `start_url`, `scope` and the manifest are untouched, so the icon already on the phone keeps its data.
+
+Launch and updates
+- `index.html` holds a copy of the Home title and the tab bar. If `TabBar`, `AddButton` or `Screen` changes, it must follow: `tests/index-html.test.tsx` fails until it does.
+- The offline copy of `index.html` has a fingerprint, so an update that gets an older page from GitHub's cache is refused and tried again. Without it the app could not open again until the next deploy.
+- If the code of Insights can't be read, the app starts again in its new version, but only when Insights is being shown, so nothing being typed is lost.
+
+Speed
+- A pull writes only the rows that differ. Whole rows are compared, because a cell edited by hand in the Sheet keeps its `updated_at`.
+- The first sync and the reading of everything ever bought wait half a second, so Home comes first. Add and Edit wait for that reading, so no category is saved that was guessed without it.
+- History draws 20 days at once and the rest right after. Its rows are plain links, because thousands of router links slowed every letter typed in the search.
+- Tried and dropped, no gain: loading every screen separately, and reading Insights ahead of time.
+
+Known issues, older than this and not fixed
+- A purchase saved and sent while an older pull is still on its way can vanish from the phone until the next sync; the Sheet has it.
+- Review: if a sync removed the receipt that is open, tapping Delete leaves Save and Delete disabled.
+- A usual-purchase chip whose name the entry box reads differently ("Lunch At Work") saves a slightly different item.

@@ -33,14 +33,26 @@ const DEFAULTS: Settings = {
   scriptOutdated: false,
 }
 
+// The last text read from storage and what it meant: while the text is the same, every component shares one object.
+let last: { raw: string | null; settings: Settings } = { raw: null, settings: DEFAULTS }
+
 /** Settings live in localStorage on this device only. Missing or unreadable storage gives the defaults. */
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY)
-    const stored: unknown = raw ? JSON.parse(raw) : null
-    return stored && typeof stored === 'object' ? { ...DEFAULTS, ...(stored as Partial<Settings>) } : { ...DEFAULTS }
+    if (raw !== last.raw) last = { raw, settings: read(raw) }
+    return last.settings
   } catch {
-    return { ...DEFAULTS }
+    return DEFAULTS
+  }
+}
+
+function read(raw: string | null): Settings {
+  try {
+    const stored: unknown = raw ? JSON.parse(raw) : null
+    return stored && typeof stored === 'object' ? { ...DEFAULTS, ...(stored as Partial<Settings>) } : DEFAULTS
+  } catch {
+    return DEFAULTS
   }
 }
 

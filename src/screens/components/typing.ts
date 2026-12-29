@@ -1,3 +1,4 @@
+import { type MouseEvent, type SyntheticEvent, useRef } from 'react'
 import type { Currency } from '../../domain/types'
 
 /** An amount half typed, with its thousands marked: "50000" → "50,000", "12.5" stays "12.5" in dollars. */
@@ -18,4 +19,23 @@ export function cursorAfter(formatted: string, digitsAfter: number): number {
   let i = formatted.length
   for (let left = digitsAfter; i > 0 && left > 0; i--) if (formatted[i - 1] !== ',') left--
   return i
+}
+
+/**
+ * For a number that is usually replaced: focusing it selects it all, so typing starts a new one. A tap can put the cursor
+ * in the text just after the focus: the first tap then selects again when it ends. The next tap places the cursor as usual.
+ */
+export function useSelectOnFocus() {
+  const firstTap = useRef(false)
+  const selectAll = (e: SyntheticEvent<HTMLInputElement>) => e.currentTarget.setSelectionRange(0, e.currentTarget.value.length)
+  return {
+    onMouseDown: (e: MouseEvent<HTMLInputElement>) => { firstTap.current = document.activeElement !== e.currentTarget },
+    onFocus: selectAll,
+    onClick: (e: MouseEvent<HTMLInputElement>) => {
+      const { selectionStart, selectionEnd } = e.currentTarget
+      // Only if needed: selecting twice makes Chrome on a phone need a third tap to place the cursor.
+      if (firstTap.current && selectionStart === selectionEnd) selectAll(e)
+      firstTap.current = false
+    },
+  }
 }

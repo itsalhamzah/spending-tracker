@@ -48,6 +48,54 @@ test('000 adds the thousands, for dinars only, once there is a number', async ()
   expect(screen.queryByRole('button', { name: 'Add three zeros' })).toBeNull()
 })
 
+test('000 leaves the cursor at the end, so the next digit goes there', async () => {
+  render(<Box />)
+  await userEvent.type(box(), '25')
+  await userEvent.click(screen.getByRole('button', { name: 'Add three zeros' }))
+  await userEvent.keyboard('0')
+  expect(box()).toHaveValue('250,000')
+})
+
+test('a tap on an amount selects it all, so typing replaces it', async () => {
+  render(<Box start="4,000" />)
+  await userEvent.pointer({ target: box(), offset: 0, keys: '[MouseLeft]' })
+  await userEvent.keyboard('4500')
+  expect(box()).toHaveValue('4,500')
+})
+
+test('letters over a selected amount leave it there, still selected', async () => {
+  render(<Box start="4,000" />)
+  await userEvent.click(box())
+  await userEvent.keyboard('x')
+  expect(box()).toHaveValue('4,000')
+  await userEvent.keyboard('4500')
+  expect(box()).toHaveValue('4,500')
+})
+
+test('a second tap places the cursor, to change one digit', async () => {
+  render(<Box start="4,000" />)
+  await userEvent.click(box())
+  await userEvent.pointer({ target: box(), offset: 1, keys: '[MouseLeft]' })
+  expect([box().selectionStart, box().selectionEnd]).toEqual([1, 1])
+  await userEvent.keyboard('5')
+  expect(box()).toHaveValue('45,000')
+})
+
+test('Backspace after a comma takes the digit before it', async () => {
+  render(<Box start="4,500" />)
+  await userEvent.type(box(), '{Backspace}7', { initialSelectionStart: 2, initialSelectionEnd: 2 })
+  expect(box()).toHaveValue('7,500')
+})
+
+test('Tab selects the amount too, and a tap after it places the cursor', async () => {
+  render(<Box start="4,000" />)
+  await userEvent.tab()
+  expect([box().selectionStart, box().selectionEnd]).toEqual([0, 5])
+  await userEvent.pointer({ target: box(), offset: 5, keys: '[MouseLeft]' })
+  await userEvent.keyboard('0')
+  expect(box()).toHaveValue('40,000')
+})
+
 test('a sheet closes with its X, Escape or a tap outside, not a tap inside', async () => {
   const close = vi.fn()
   render(<Sheet title="Lent to Ali" onClose={close}><p>inside</p></Sheet>)

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { priceHistory } from '../../src/insights/prices'
+import { priceHistory, purchasesOf } from '../../src/insights/prices'
 import { item } from './fixtures'
 
 test('priceHistory normalizes units and finds the cheapest store', () => {
@@ -40,6 +40,13 @@ test('priceHistory: ties go to the most recent purchase, ml is priced per litre,
   const h = priceHistory(items, 'Oil', '2026-11-30')
   expect(h.unit).toBe('l'); expect(h.count).toBe(2)
   expect(h.cheapest).toEqual({ store: 'New', price: 3000 })
+})
+
+test('purchasesOf finds a name in any capitals, and orders by name before id', () => {
+  const items = ['tea', 'Tea', 'Tea ', 'Teapot', 'TEA', 'tea', 'CAFÉ'].map((name, i) => item({ item: name, id: `${i}` }))
+  expect(purchasesOf('tEa', items).map((i) => i.id)).toEqual(['4', '1', '0', '5'])
+  expect(purchasesOf('café', items).map((i) => i.id)).toEqual(['6'])
+  expect(purchasesOf('Coffee', items)).toEqual([])
 })
 
 test('priceHistory with nothing to show', () => {

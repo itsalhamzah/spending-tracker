@@ -25,6 +25,8 @@ const subscribe = (l: () => void) => {
 }
 const key = (item: string) => item.trim().toLowerCase()
 
+/** What is in the box now, for code that waited for something and may have been drawn with older text. */
+export const entryDraft = () => current
 export const useEntryDraft = () => useSyncExternalStore(subscribe, () => current, () => EMPTY)
 
 export const typeEntry = (text: string) => set(text.trim() ? { ...current, text, small: null } : { ...EMPTY, text })

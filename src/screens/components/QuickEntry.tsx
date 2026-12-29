@@ -5,7 +5,7 @@ import { db } from '../../db/db'
 import { categoryHistory, deleteReceipt, itemsBetween, paymentsBetween, saveReceipt } from '../../db/repo'
 import { addDays, dayLabel } from '../../domain/dates'
 import { formatAmount } from '../../domain/money'
-import { type Currency, type DraftItem, PAYMENT_METHOD_LABELS } from '../../domain/types'
+import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS } from '../../domain/types'
 import { completeDraft, draftErrors, inThousands, tooSmall } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { asLoan, parseDebtText } from '../../entry/parseDebt'
@@ -15,9 +15,10 @@ import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { type LastPrice, lastPrices, priceChange, USUAL_DAYS, type UsualItem, usualItems } from '../../insights/habits'
 import { RATE_MESSAGE } from '../../money/moves'
+import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
 import { DebtEntry } from './DebtEntry'
-import { clearEntry, pickCategory, pickedCategory, readSmallAs, typeEntry, useEntryDraft } from './entry-draft'
+import { clearEntry, type EntryDraft, entryDraft, pickCategory, pickedCategory, readSmallAs, typeEntry, useEntryDraft } from './entry-draft'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
 import { RowAmount } from './RowAmount'
@@ -55,7 +56,26 @@ async function memory() {
   const stores = [...new Set(receipts.filter((r) => !r.deleted && !r.recurring_id).map((r) => r.store.trim()).filter(Boolean))]
   return { history, last: lastPrices(items), stores }
 }
-const NO_MEMORY: Awaited<ReturnType<typeof memory>> = { history: new Map(), last: new Map(), stores: [] }
+type Memory = Awaited<ReturnType<typeof memory>>
+const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [] }
+/** When it can't be read, purchases can still be added, with the category their words suggest. */
+const recall = () => memory().catch(() => NO_MEMORY)
+
+/** What the text says as spending, and whether it can be added like that. */
+function readEntry(draft: EntryDraft, { history, stores }: Memory, settings: Settings, today: string) {
+  const entry = parseEntryText(draft.text, {
+    today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores,
+  })
+  const asTyped = completeDraft(entry.draft, { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
+  const small = asTyped.items.filter((i) => tooSmall(i.line_total, asTyped.currency))
+  const asking = small.length > 0 && draft.small === null
+  const completed = draft.small === 'thousands' ? inThousands(asTyped) : asTyped
+  const currency: Currency = completed.currency ?? settings.defaultCurrency
+  const errors = draftErrors(completed, { usdRateSet: settings.usdToIqd !== null && settings.usdToIqd > 0 })
+  const hasItems = completed.items.length > 0
+  const canAdd = !asking && entry.problems.length === 0 && hasItems && errors.length === 0
+  return { entry, small, asking, completed, currency, errors, hasItems, canAdd }
+}
 
 interface EntryProps {
   /** After something was added, or when the box sends him to another screen. */
@@ -89,8 +109,13 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const usual = useLiveQuery(() => usualPurchases(today), [today], [])
   // Reading everything waits until the balance and the rest of the screen are there, or until it is needed.
   const needed = useIdle() || typed
-  const { history, last, stores } = useLiveQuery(() => (needed ? memory() : NO_MEMORY), [needed], NO_MEMORY)
+  const known = useLiveQuery(() => (needed ? recall() : undefined), [needed])
   const box = useRef<HTMLTextAreaElement>(null)
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => { here.current = false }
+  }, [])
 
   useEffect(() => {
     if (!autoFocus || !box.current) return
@@ -109,18 +134,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
   const debt = typed ? parseDebtText(draft.text, { today }) : null
   const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
-  const usdRateSet = settings.usdToIqd !== null && settings.usdToIqd > 0
-  const entry = parseEntryText(draft.text, {
-    today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores,
-  })
-  const asTyped = completeDraft(entry.draft, { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
-  const small = asTyped.items.filter((i) => tooSmall(i.line_total, asTyped.currency))
-  const asking = small.length > 0 && draft.small === null
-  const completed = draft.small === 'thousands' ? inThousands(asTyped) : asTyped
-  const currency: Currency = completed.currency ?? settings.defaultCurrency
-  const errors = draftErrors(completed, { usdRateSet })
-  const hasItems = completed.items.length > 0
-  const canAdd = !asking && entry.problems.length === 0 && hasItems && errors.length === 0
+  const { entry, small, asking, completed, currency, errors, hasItems, canAdd } = readEntry(draft, known ?? NO_MEMORY, settings, today)
   // The place, day and payment read from the text, so a wrong guess shows before Add.
   const readToo = [
     entry.draft.store && `at ${entry.draft.store}`,
@@ -128,7 +142,17 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     entry.draft.payment_method && PAYMENT_METHOD_LABELS[entry.draft.payment_method],
   ].filter(Boolean).join(' · ')
 
+  /** The text as it is now, read with all he bought before. A tap waits for that, so no category is saved that was guessed without it. */
+  async function readKnowing() {
+    const all = known ?? (await recall())
+    const now = entryDraft()
+    return { text: now.text, ...readEntry(now, all, settings, today) }
+  }
+
   const add = () => run(async () => {
+    const { text, completed, currency, canAdd } = await readKnowing()
+    // He went on typing while it waited, or knowing his places reads it differently.
+    if (text !== draft.text || !canAdd) throw new Error('Not added yet. Check the text and tap Add again.')
     const rate = settings.usdToIqd
     if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
     const receipt = await saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' })
@@ -141,7 +165,9 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   })
 
   /** Hands what was read over to Review, naming the parts it couldn't read. With nothing read, the text stays here. */
-  function edit() {
+  async function edit() {
+    const { text, entry, completed, hasItems } = await readKnowing()
+    if (!here.current || !text.trim()) return // while it waited he left, or another tap was quicker
     if (hasItems) {
       navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text' } })
       clearEntry()
@@ -170,7 +196,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
       )}
       {!debt && hasItems && (
         <ul aria-label="Preview">
-          {completed.items.map((it, i) => <PreviewRow key={i} item={it} currency={currency} last={last} />)}
+          {completed.items.map((it, i) => <PreviewRow key={i} item={it} category={known || pickedCategory(draft, it.item) ? it.category : null} currency={currency} last={known?.last.get(it.item.trim().toLowerCase())} />)}
         </ul>
       )}
       {!debt && hasItems && readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
@@ -189,7 +215,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
       {typed ? !debt && (
         <div className="flex gap-2 pt-1">
           {/* Not over a receipt that is being edited: opening another there would drop it. */}
-          {!reviewing && <button type="button" aria-label="Edit before saving" className={`${secondaryButton} flex-1`} onClick={edit}>Edit</button>}
+          {!reviewing && <button type="button" aria-label="Edit before saving" className={`${secondaryButton} flex-1`} onClick={() => void edit()}>Edit</button>}
           <button type="button" className={`${primaryButton} flex-[2]`} disabled={!canAdd || busy} onClick={() => void add()}>Add</button>
         </div>
       ) : (
@@ -206,11 +232,11 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
 const quietButton = 'flex min-h-11 items-center rounded-xl px-2 text-sm font-medium text-muted active:bg-line'
 
 /** What was read for one item: its name, how much of it, the price, and its category to correct in place. */
-function PreviewRow({ item: it, currency, last }: { item: DraftItem; currency: Currency; last: Map<string, LastPrice> }) {
+function PreviewRow({ item: it, category, currency, last }: { item: DraftItem; category: Category | null; currency: Currency; last?: LastPrice }) {
   const amount = !(it.quantity === 1 && it.unit === 'pc')
   // A price that is probably missing its zeros has nothing to compare yet.
   const pct = it.unit_price === null || tooSmall(it.line_total, currency) ? null
-    : priceChange({ unit_price: it.unit_price, unit: it.unit, currency }, last.get(it.item.trim().toLowerCase()))
+    : priceChange({ unit_price: it.unit_price, unit: it.unit, currency }, last)
   return (
     <li className="flex min-h-12 items-center gap-2.5">
       <span className="min-w-0 flex-1">
@@ -224,7 +250,7 @@ function PreviewRow({ item: it, currency, last }: { item: DraftItem; currency: C
       </span>
       <RowAmount value={it.line_total!} currency={currency} className="font-medium" />
       {' '}
-      <CategoryPicker item={it.item} category={it.category} onPick={(c) => pickCategory(it.item, c)} />
+      <CategoryPicker item={it.item} category={category} onPick={(c) => pickCategory(it.item, c)} />
     </li>
   )
 }

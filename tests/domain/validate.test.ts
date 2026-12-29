@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { DraftItem, ParsedDraft } from '../../src/domain/types'
-import { completeDraft, draftErrors, draftWarnings, inThousands, tooSmall } from '../../src/domain/validate'
+import { completeDraft, draftErrors, draftWarnings, inThousands, isOddPrice, payable, tooSmall } from '../../src/domain/validate'
 
 function draft(items: Partial<DraftItem>[], overrides: Partial<ParsedDraft> = {}): ParsedDraft {
   return {
@@ -94,4 +94,11 @@ test('prices below the smallest note become thousands; real ones and dollars sta
   expect(tooSmall(250, 'IQD')).toBe(false)
   expect(tooSmall(5, 'USD')).toBe(false)
   expect(tooSmall(0, 'IQD')).toBe(false)
+})
+
+test('odd prices: only dinars that no notes add up to', () => {
+  expect([5003, 1240, 251].map((n) => isOddPrice(n, 'IQD'))).toEqual([true, true, true])
+  expect([250, 5000, 12750, 100, -1025, null].map((n) => isOddPrice(n, 'IQD'))).toEqual([false, false, false, false, false, false])
+  expect(isOddPrice(300, 'USD')).toBe(false)
+  expect([5003, 1205, 2505, 23480].map(payable)).toEqual([5000, 1250, 2500, 23500])
 })

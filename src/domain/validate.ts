@@ -44,6 +44,25 @@ export function totalsMatch(itemsTotalValue: number, receiptTotal: number, curre
 export const tooSmall = (amount: number | null, currency: Currency | null): boolean =>
   currency !== 'USD' && amount !== null && amount > 0 && amount < SMALLEST_IQD_NOTE
 
+/** A dinar price that no notes add up to: 5,003 is more likely a slip than a price. */
+export const isOddPrice = (amount: number | null, currency: Currency | null): boolean =>
+  currency !== 'USD' && amount !== null && amount > SMALLEST_IQD_NOTE && amount % SMALLEST_IQD_NOTE !== 0
+
+/** The nearest price that notes can pay. */
+export const payable = (amount: number): number => Math.round(amount / SMALLEST_IQD_NOTE) * SMALLEST_IQD_NOTE
+
+/** The same draft with the odd prices he answered for: each is kept as it is, or becomes the price he chose. */
+export function withPrices(d: ParsedDraft, chosen: ReadonlyMap<number, number>): ParsedDraft {
+  if (chosen.size === 0 || d.currency === 'USD') return d
+  return {
+    ...d,
+    items: d.items.map((i) => {
+      const line_total = i.line_total === null ? undefined : chosen.get(i.line_total)
+      return line_total === undefined || line_total === i.line_total ? i : { ...i, line_total, unit_price: i.quantity ? round2(line_total / i.quantity) : i.unit_price }
+    }),
+  }
+}
+
 /** The same draft with every price below the smallest note read as thousands. */
 export function inThousands(d: ParsedDraft): ParsedDraft {
   const times = (n: number | null) => (n === null ? null : n * 1000)

@@ -37,7 +37,10 @@ const open = async () => {
   return screen.findByRole('group', { name: 'Usual purchases' })
 }
 const box = () => screen.getByLabelText('What did you buy?')
-const tap = (item: string) => userEvent.click(screen.getByRole('button', { name: `+ ${item}` }))
+/** Its button, or the suggestion it has become because its name is being typed. */
+const button = (item: string) => screen.queryByRole('button', { name: `+ ${item}` })
+  ?? within(screen.getByRole('group', { name: 'Suggestions' })).getAllByRole('button').find((b) => b.textContent!.replace(/^\d+ kg /, '').startsWith(`${item} 5,000`))!
+const tap = (item: string) => userEvent.click(button(item))
 const add = async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Add' }))
   await waitFor(() => expect(box()).toHaveValue(''))
@@ -117,13 +120,15 @@ test('a half-typed name is replaced by the usual purchase it is the start of', a
   await usual('Fish And Chips')
   await open()
   const milk = 'Milk 5000', tomato = '2 kg Tomato 5000'
+  await userEvent.type(box(), 'mil')
+  await screen.findByRole('group', { name: 'Suggestions' }) // all he bought before has been read
   for (const [typed, item, text] of [
     ['mil', 'Milk', milk], ['Milk ', 'Milk', milk], ['m', 'Milk', milk],
-    ['bread 500, mil', 'Milk', `bread 500, ${milk}`], ['bread 500,mil', 'Tomato', 'bread 500, 2 kg Tomato 5000, mil'], ['bread 500\nmil', 'Milk', `bread 500, ${milk}`],
-    ['bread 500 and mil', 'Milk', `bread 500 and ${milk}`], ['bread 500 mil', 'Milk', `bread 500 ${milk}`], ['I bought mil', 'Milk', `I bought ${milk}`],
+    ['bread 500, mil', 'Milk', `bread 500, ${milk}`], ['bread 500,mil', 'Tomato', 'bread 500, 2 kg Tomato 5000, mil'], ['bread 500\nmil', 'Milk', `bread 500\n${milk}`],
+    ['bread 500 and mil', 'Milk', `bread 500 and ${milk}`], ['bread 500 mil', 'Milk', `bread 500, ${milk}`], ['I bought mil', 'Milk', `I bought ${milk}`],
     ['to', 'Tomato', tomato], ['bread 500,tom', 'Tomato', `bread 500, ${tomato}`], ['2 kg', 'Tomato', tomato], ['bread 500, 2 kg tom', 'Tomato', `bread 500, ${tomato}`],
     ['lunch at w', 'Lunch At Work', 'Lunch At Work 5000'], ['milk 2', 'Milk 2L', 'Milk 2L 5000'], ['fish and ch', 'Fish And Chips', 'Fish And Chips 5000'],
-  ]) expect(await tapAfter(typed, item), typed).toBe(text)
+  ]) expect((await tapAfter(typed, item)).trimEnd(), typed).toBe(text)
 })
 
 test('another half-typed purchase stays last, to be typed on', async () => {
@@ -134,7 +139,7 @@ test('another half-typed purchase stays last, to be typed on', async () => {
   for (const [typed, text] of [
     ['mil', `${taxi}, mil`], ['mil ', `${taxi}, mil `], ['bread 500, mil', `bread 500, ${taxi}, mil`], ['bread 500\nmil', `bread 500, ${taxi}, mil`],
     ['bread 500, 2 kg tom', `bread 500, ${taxi}, 2 kg tom`], ['3 coffees', `${taxi}, 3 coffees`],
-    ['I spent 5000 on', `${taxi}, I spent 5000 on`], ['fresh ta', `${taxi}, fresh ta`], ['I lent Ali', `${taxi}, I lent Ali`],
+    ['I spent 5000 on', `${taxi}, I spent 5000 on`], ['I lent Ali', `${taxi}, I lent Ali`],
   ]) expect(await tapAfter(typed, 'Taxi'), typed).toBe(text)
 
   await tapAfter('mil', 'Lunch At Work')

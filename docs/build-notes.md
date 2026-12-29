@@ -329,3 +329,19 @@ Microphone test (`public/mic-test.html`)
 - A page of its own that shows what speech recognition can do on the phone. It sends nothing. It isn't linked from the app or kept offline. Remove it, and its two lines in `vite.config.ts`, once the choice is made.
 - First results from the user's iPhone (Safari 27.3 in a tab, online): Apple's recogniser in the page heard 2 of 8 tries, both right; in the other 6 the microphone opened and no words came. That fits the iOS 27 bug whose fix reached WebKit on 14 December 2026. The keyboard's microphone wrote the sentence right the one time it was tried. The raw microphone heard sound in 2 of 3 tries.
 - So there is no microphone button for now. Run the page again after the next iOS update. Not tried yet: from the home screen, without internet, and the memory test.
+
+## Faster typing and odd prices (29 December 2026)
+
+Branch `claude/brave-ramanujan-l0f6f2`. Nothing in `apps-script/` changed, so no `clasp push` or redeploy is needed.
+
+Suggestions (`src/entry/suggest.ts`)
+- They come before the usual purchases, in the same row, from two letters on. They are taken from everything bought before, most often first, at the latest price. Regular payments, discounts and deleted receipts are left out.
+- A tap replaces the words being typed and leaves a space, so the next name can follow at once. A line break he typed stays.
+- With a quantity in front ("2 kg tom") the price is worked out for that many. If the unit differs, no notes add up to it, or it is more than 50 pieces, only the name is put in. After "I spent 5000 on" it is only the name too.
+- After "at" or "from" only places are offered. Nothing is offered in a sentence about a debt.
+- "500,tom" gets a space after the comma, because "500,3 kg" would be read as another price.
+
+Odd prices (`isOddPrice` in `src/domain/validate.ts`)
+- A cash price that isn't a multiple of 250 is asked about before Add: keep it, or take the nearest one. Several are asked about together, and can only be kept.
+- Not asked: by card, in dollars, when the total was worked out ("7 pens at 110 each"), or when the price is the same as the last time — cost if wrong: one more tap.
+- The answer counts until the box is empty, so typing on doesn't ask again. Review and debts don't ask.

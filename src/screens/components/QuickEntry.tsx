@@ -6,9 +6,10 @@ import { categoryHistory, deleteReceipt, itemsBetween, paymentsBetween, saveRece
 import { addDays, dayLabel } from '../../domain/dates'
 import { formatAmount } from '../../domain/money'
 import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS } from '../../domain/types'
-import { completeDraft, draftErrors, inThousands, tooSmall } from '../../domain/validate'
+import { completeDraft, draftErrors, inThousands, isOddPrice, tooSmall, withPrices } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { asLoan, parseDebtText } from '../../entry/parseDebt'
+import { type Bought, boughtBefore, suggest, type Suggestion } from '../../entry/suggest'
 import { readKeepingNames } from '../../entry/usualNames'
 import { useIdle } from '../../hooks/useIdle'
 import { useSettings } from '../../hooks/useSettings'
@@ -18,9 +19,10 @@ import { RATE_MESSAGE } from '../../money/moves'
 import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
 import { DebtEntry } from './DebtEntry'
-import { clearEntry, type EntryDraft, entryDraft, pickCategory, pickedCategory, readSmallAs, savingEntry, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { clearEntry, type EntryDraft, entryDraft, meantPrices, pickCategory, pickedCategory, readSmallAs, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
+import { OddPrice } from './OddPrice'
 import { RowAmount } from './RowAmount'
 import { savedWithUndo } from './saved-toast'
 import { SmallPrice } from './SmallPrice'
@@ -49,32 +51,37 @@ async function usualPurchases(today: string): Promise<UsualItem[]> {
   return usualItems(items, today, 6, payments)
 }
 
-/** What reading the text needs from everything ever bought: the category and the last price of each item, and the places. */
+/** What reading the text needs from everything ever bought: the category and the last price of each item, the places, and what to suggest. */
 async function memory() {
   const [history, items, receipts] = await Promise.all([categoryHistory(), db.items.toArray(), db.receipts.toArray()])
   // A regular payment's "store" is its own name ("Internet"), not a place.
   const stores = [...new Set(receipts.filter((r) => !r.deleted && !r.recurring_id).map((r) => r.store.trim()).filter(Boolean))]
-  return { history, last: lastPrices(items), stores }
+  return { history, last: lastPrices(items), stores, bought: boughtBefore(items, receipts) }
 }
 type Memory = Awaited<ReturnType<typeof memory>>
-const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [] }
+const NOTHING_BOUGHT: Bought = { items: [], places: [] }
+const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], bought: NOTHING_BOUGHT }
 /** When it can't be read, purchases can still be added, with the category their words suggest. */
 const recall = () => memory().catch(() => NO_MEMORY)
 
 /** What the text says as spending, and whether it can be added like that. */
-function readEntry(draft: EntryDraft, { history, stores }: Memory, settings: Settings, today: string) {
+function readEntry(draft: EntryDraft, { history, last, stores }: Memory, settings: Settings, today: string) {
   const entry = readKeepingNames(draft.text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores,
   }, draft.tapped)
   const asTyped = completeDraft(entry.draft, { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
   const small = asTyped.items.filter((i) => tooSmall(i.line_total, asTyped.currency))
   const asking = small.length > 0 && draft.small === null
-  const completed = draft.small === 'thousands' ? inThousands(asTyped) : asTyped
+  const sized = draft.small === 'thousands' ? inThousands(asTyped) : asTyped
+  // Only cash has to be paid in notes. A price that was worked out, or is the same as the last time, isn't a slip.
+  const odd = asking || sized.payment_method !== 'cash' ? [] : sized.items.filter((i, n) => isOddPrice(i.line_total, sized.currency)
+    && entry.draft.items[n].line_total !== null && !draft.prices.has(i.line_total!) && last.get(i.item.trim().toLowerCase())?.unit_price !== i.unit_price)
+  const completed = withPrices(sized, draft.prices)
   const currency: Currency = completed.currency ?? settings.defaultCurrency
   const errors = draftErrors(completed, { usdRateSet: settings.usdToIqd !== null && settings.usdToIqd > 0 })
   const hasItems = completed.items.length > 0
-  const canAdd = !asking && entry.problems.length === 0 && hasItems && errors.length === 0
-  return { entry, small, asking, completed, currency, errors, hasItems, canAdd }
+  const canAdd = !asking && odd.length === 0 && entry.problems.length === 0 && hasItems && errors.length === 0
+  return { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd }
 }
 
 interface EntryProps {
@@ -132,10 +139,12 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
 
   const rested = useRested(draft.text)
   const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today)
-  const { entry, small, asking, completed, currency, errors, hasItems, canAdd } = read(draft)
+  const { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd } = read(draft)
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
   const debt = typed && entry.isDebt ? parseDebtText(draft.text, { today }) : null
   const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
+  const suggested = typed && !debt ? suggest(draft.text, known?.bought ?? NOTHING_BOUGHT) : []
+  const others = usual.filter((u) => !suggested.some((s) => s.tapped?.item === u.item))
   // The place, day and payment read from the text, so a wrong guess shows before Add.
   const readToo = [
     entry.draft.store && `at ${entry.draft.store}`,
@@ -181,18 +190,37 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     box.current?.focus()
   }
 
+  function take({ text, tapped }: Suggestion) {
+    takeSuggestion(text, tapped)
+    box.current?.focus()
+  }
+
   return (
     <div className="space-y-2">
       <textarea ref={box} rows={1} aria-label="What did you buy?" enterKeyHint="done" placeholder="Taxi 5,000, or a whole sentence" value={draft.text} onChange={(e) => typeEntry(e.target.value)}
         className="block w-full resize-none overflow-hidden rounded-xl border border-field bg-bg px-3.5 py-3 text-base text-text outline-none placeholder:text-muted focus:border-accent focus-visible:outline-none" />
       {debt && <div className="pt-1"><DebtEntry draft={debt} rested={rested} onSaved={() => onDone?.()} /></div>}
-      {!debt && usual.length > 0 && (
-        <div role="group" aria-label="Usual purchases" className={`-my-0.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] ${plain ? '-mx-4 px-4' : '-mx-3 px-3'}`}>
-          {usual.map((u) => (
-            <button key={u.text} type="button" title={u.text} className="group flex min-h-11 shrink-0 items-center" onClick={() => addUsual(u)}>
-              <span className="rounded-full bg-line px-3 py-1.5 text-sm group-active:opacity-70">{`+ ${u.item}`}</span>
-            </button>
-          ))}
+      {!debt && suggested.length + usual.length > 0 && (
+        // A new row for other suggestions, so that it starts at the first of them again.
+        <div key={suggested[0]?.name} className={`-my-0.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none] ${plain ? '-mx-4 px-4' : '-mx-3 px-3'}`}>
+          {suggested.length > 0 && (
+            <div role="group" aria-label="Suggestions" className="flex shrink-0 gap-1.5">
+              {suggested.map((s) => (
+                <button key={s.text} type="button" className={chipButton} onClick={() => take(s)}>
+                  <span className={`${chip} ring-1 ring-inset ring-field`}>{s.amount && `${s.amount} `}{s.name}{s.price !== null && <>{' '}<RowAmount value={s.price} currency={s.currency} className="text-muted" /></>}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {others.length > 0 && (
+            <div role="group" aria-label="Usual purchases" className="flex shrink-0 gap-1.5">
+              {others.map((u) => (
+                <button key={u.text} type="button" title={u.text} className={chipButton} onClick={() => addUsual(u)}>
+                  <span className={chip}>{`+ ${u.item}`}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {!debt && hasItems && (
@@ -213,6 +241,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
       )}
       {!debt && typed && errors.includes(RATE_MESSAGE) && <p role="alert" className="py-1 text-sm text-warn">{RATE_MESSAGE}</p>}
       {!debt && asking && rested && <SmallPrice items={small} onAnswer={readSmallAs} />}
+      {!debt && odd.length > 0 && rested && known && <OddPrice prices={odd.map((i) => i.line_total!)} onAnswer={meantPrices} />}
       {typed ? !debt && (
         <div className="flex gap-2 pt-1">
           {/* Not over a receipt that is being edited: opening another there would drop it. */}
@@ -230,6 +259,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   )
 }
 
+const chipButton = 'group flex min-h-11 shrink-0 items-center'
+const chip = 'whitespace-nowrap rounded-full bg-line px-3 py-1.5 text-sm group-active:opacity-70'
 const quietButton = 'flex min-h-11 items-center rounded-xl px-2 text-sm font-medium text-muted active:bg-line'
 
 /** What was read for one item: its name, how much of it, the price, and its category to correct in place. */

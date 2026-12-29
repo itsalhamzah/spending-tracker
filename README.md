@@ -2,7 +2,7 @@
 
 A personal money app for an iPhone home screen. Type what you spent (`2 kg tomato 3000, taxi 5000 at Mazi`), record money you receive, move money to savings, and keep a list of recurring payments. Nothing needs an API key. The app works offline and syncs to your own Google Sheet when it can.
 
-- **App:** <https://itsalhamzah.github.io/spending-tracker/> (open in Safari, then Share → Add to Home Screen)
+- **App:** <https://itsalhamzah.github.io/spending-tracker/> ([put it on your iPhone](#on-your-iphone))
 - **Design and build plan:** [`docs/spending-tracker-plan.md`](docs/spending-tracker-plan.md), [`docs/superpowers/specs/2026-12-01-money-system-design.md`](docs/superpowers/specs/2026-12-01-money-system-design.md)
 - **Build notes:** [`docs/build-notes.md`](docs/build-notes.md)
 
@@ -16,6 +16,18 @@ A personal money app for an iPhone home screen. Type what you spent (`2 kg tomat
 - **History and Insights.** Spending, money in, payments, moves and debts in one list, with search by name or amount; monthly totals by category, price history and optional category budgets.
 - **Privacy.** The eye on Home blurs every amount in the app.
 - **Reminders.** A "Money" Google Calendar gets one event per active payment, with alerts 3 days before and on the day at 09:00 Baghdad time. A daily check at 08:00 Baghdad time emails you when something is due within 3 days or is overdue. Days with nothing due send nothing.
+
+## On your iPhone
+
+The app is free, needs no App Store and never expires. Added to the home screen it opens full screen from its own icon, works offline and updates itself.
+
+1. Open the link above in **Safari**.
+2. Tap **Share** (on iOS 26 and later it can be behind the **⋯** beside the address bar), then **Add to Home Screen**. You may have to scroll down to it.
+3. Leave **Open as Web App** on, and tap **Add**.
+4. Open the new icon, go to **Settings**, paste the Apps Script URL and the token, tap **Test connection**, enter the USD → IQD rate, then tap **Sync now**.
+
+- **Updates** arrive by themselves. The app opens at once with the version it has, fetches a new one in the background, and shows it the next time you open it after closing it (swiping it away in the app switcher).
+- **Don't delete the icon** to fix or refresh something. A new icon starts empty: anything still waiting to sync, the URL, the token and the rate stay with the old one. If you do want a new icon, first check that **Settings → Sync** says "Nothing waiting", copy the URL and the rate, and get the token from the Apps Script project (**Project Settings → Script Properties → `APP_TOKEN`**; the app hides it). Then add the new icon beside the old one, set it up, compare the balance, and only then delete the old one.
 
 ## How it fits together
 
@@ -104,4 +116,5 @@ npm run build
 
 - Tests use Vitest, Testing Library and fake-indexeddb. They also cover the Apps Script logic in `apps-script/`, which each file exports for Node only.
 - Every push to `main` runs the tests, builds, and deploys to GitHub Pages (`.github/workflows/deploy.yml`).
-- App icons are generated from `scripts/make-icons.mjs` with `npm run icons`.
+- App icons, and the pictures an iPhone shows while the app is opening, are generated from `scripts/make-icons.mjs` with `npm run icons`.
+- `index.html` holds a copy of the tab bar and the Home title, so they are on screen before the code has loaded. If you change `TabBar`, `AddButton` or `Screen`, change it there too: a test fails until they match.

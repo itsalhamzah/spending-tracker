@@ -7,6 +7,7 @@ import { dayLabel } from '../../domain/dates'
 import { useToday } from '../../hooks/useToday'
 import { DebtRow } from './DebtRows'
 import { type Entry, IncomeRow, MoveRow, ReceiptRow, type Stats } from './HistoryRows'
+import { useReceiptLink } from './receipt-link'
 import { RecordSheet, type Target } from './RecordSheet'
 import { showToast } from './toast-store'
 import { cardClass, SectionTitle } from './ui'
@@ -52,6 +53,7 @@ export function Recent() {
   const today = useToday()
   const data = useLiveQuery(lastEntries, [])
   const [open, setOpen] = useState<Target | null>(null)
+  const link = useReceiptLink()
   if (!data?.entries.length) return null
   const days = [...new Set(data.entries.map((e) => e.date))]
   return (
@@ -67,7 +69,7 @@ export function Recent() {
             <ul className="divide-y divide-line">
               {data.entries.filter((e) => e.date === day).map((e) => (
                 <li key={e.id}>
-                  {e.kind === 'receipt' && <ReceiptRow receipt={e.receipt} stats={data.stats.get(e.id) ?? NO_ITEMS} />}
+                  {e.kind === 'receipt' && <ReceiptRow receipt={e.receipt} stats={data.stats.get(e.id) ?? NO_ITEMS} link={link} />}
                   {e.kind === 'income' && <IncomeRow income={e.income} onOpen={() => setOpen({ kind: 'income', income: e.income })} />}
                   {e.kind === 'debt' && <DebtRow debt={e.debt} places={data.allPlaces} onOpen={() => setOpen({ kind: 'debt', debt: e.debt })} />}
                   {e.kind === 'move' && (

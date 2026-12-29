@@ -212,7 +212,8 @@ export function tokenize(text: string, today: string): Tokens {
     const nearNumber = prev()?.k === 'num' || (after && !isStop(after) && numberAt(ws, i + 1) !== null)
 
     // Stops
-    if (w === ':' && !isStop(after) && (numberAt(ws, i + 1) || after.w === '$')) { i++; continue } // "Taxi: 5000"
+    const price = w === ':' && isCurrency(after) ? numberAt(ws, i + 2) : null // "Taxi: IQD 5,000", not "Mazi: IQD 5,000 for bread"
+    if (w === ':' && !isStop(after) && (numberAt(ws, i + 1) || after.w === '$' || (price && ws[price.next]?.lw !== 'for'))) { i++; continue } // "Taxi: 5000"
     if (DASH.test(w) && nearNumber && prev()?.k !== 'num') { i++; continue } // "taxi - 5000"
     if (isStop(ws[i]) || DASH.test(w)) {
       toks.push({ ...span(i, i + 1), k: 'break', mark: w === '\n' ? 'line' : w === ':' ? 'colon' : w === ',' || w === '،' || DASH.test(w) ? 'comma' : 'sentence' })

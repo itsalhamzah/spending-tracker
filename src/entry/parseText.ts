@@ -1,8 +1,9 @@
-import { parseAmount, parseQuantity, round2 } from '../domain/money'
+import { parseAmount, parseQuantity, round2, westernDigits } from '../domain/money'
 import type { Category, Currency, DraftItem, ParsedDraft, Unit } from '../domain/types'
+import { cardPurchase, isBankMessage, plainTotals, type SummaryLine, summaryLines, withoutLines } from './pasted'
 import { withoutPauses } from './speech'
 import { type NumTok, type Tok, tokenize, type VerbTok } from './tokenize'
-import { FILLERS, niceName, NUMBERED, PLACES, RIDES, VERB_NOUNS, type VerbKind } from './words'
+import { FILLERS, FROM_SOMEONE, GIVER, MONEY_FROM, niceName, NO_ITEM, NOT_SHOPS, NOT_SPENT, NUMBERED, PLACES, PLANS, RIDES, VERB_NOUNS, type VerbKind } from './words'
 
 export interface TextEntry { draft: ParsedDraft; problems: string[] } // problems: the segments it couldn't read, as typed
 
@@ -55,22 +56,77 @@ export interface ReadOptions {
 }
 
 export function parseEntryText(text: string, opts: ReadOptions): TextEntry {
-  const first = readOnce(text, opts)
-  if (first.problems.length === 0) return first
+  return isBankMessage(text) ? readMessage(text, opts) : readReceipt(text, opts) ?? readTyped(plainTotals(text), opts, text)
+}
+
+const noDraft = (over: Partial<ParsedDraft>): ParsedDraft => ({ store: null, date: null, currency: 'IQD', payment_method: null, receipt_total: null, items: [], warnings: [], ...over })
+const lineOf = (item: string, total: number, opts: ReadOptions): DraftItem => ({ ...priced(oneOf(item), total), original_text: null, category: opts.categoryFor(item) })
+
+/** A bank's message is one purchase, named after the shop, or it isn't read at all. */
+function readMessage(text: string, opts: ReadOptions): TextEntry {
+  const bought = cardPurchase(text, opts.today)
+  if (!bought) return { draft: noDraft({}), problems: [text.trim()] }
+  const { shop, amount, currency, date, payment } = bought
+  return { draft: noDraft({ store: shop, date, currency, payment_method: payment, items: [lineOf(shop, amount, opts)] }), problems: [] }
+}
+
+/**
+ * A receipt ends with lines that are no items ("TOTAL IQD 10,250", "Cash 15,000", "Change 4,750"): they say what the items must
+ * come to. When they don't, the total is reported and kept, so Review shows the difference. Null when there are no such lines.
+ */
+function readReceipt(text: string, opts: ReadOptions): TextEntry | null {
+  const worth = (l: SummaryLine, currency: Currency) => parseAmount(l.num, l.cur ?? currency) ?? 0
+  const all = summaryLines(text)
+  const empty = all.filter((l) => l.kind === 'other' || worth(l, 'USD') === 0) // "Items: 3", "Tax 0"
+  const lines = all.filter((l) => !empty.includes(l))
+  const last = lines.findLast((l) => l.kind === 'total' || l.kind === 'net')
+  if (!last && !lines.some((l) => l.kind === 'paid')) return null
+
+  const { draft, problems } = readTyped(withoutLines(text, all), opts)
+  const currency = draft.currency ?? 'IQD'
+  const sum = (kind: SummaryLine['kind']) => lines.filter((l) => l.kind === kind).reduce((s, l) => s + worth(l, currency), 0)
+  const paid = sum('paid') - sum('change')
+  const due = !last ? paid : last.cur && last.cur !== currency ? null : worth(last, currency)
+  const withTotal = (e: TextEntry): TextEntry => ({ ...e, draft: { ...e.draft, receipt_total: last && e.draft.items.length > 0 ? due : null } })
+
+  const typed = readTyped(plainTotals(withoutLines(text, empty)), opts, text)
+  if (last?.kind === 'net' && !lines.some((l) => l.kind === 'total')) {
+    // "taxi 4000, net 35000" is the internet, unless it is what several things above it come to.
+    const isTotal = draft.items.length > 1 && totalOf(draft.items) === due && !/\d/.test(withoutLines(text, all).slice(last.end))
+    if (!isTotal) return typed
+  } else if (typed.problems.length === 0) return withTotal(typed)
+  if (draft.items.length === 0) return last ? readTyped(plainTotals(withoutLines(text, all.filter((l) => l !== last))), opts, text) : typed
+
+  const extras = lines.filter((l) => l.kind === 'tax' || l.kind === 'off')
+  const ways = [[], extras, extras.filter((l) => l.kind === 'tax'), extras.filter((l) => l.kind === 'off')]
+    .map((some) => some.map((l) => lineOf(niceName(l.label.split(/\s+/)), l.kind === 'off' ? -worth(l, currency) : worth(l, currency), opts)))
+  const added = ways.find((some) => totalOf([...draft.items, ...some]) === due)
+  if (!added) return last ? withTotal({ draft, problems: [...problems, text.slice(last.start, last.end).trim()] }) : typed
+  // "Total 10,000, tax 500": is it in the total or not? What he paid may tell.
+  const unclear = extras.filter((l) => last && l.start > last.start && paid !== due)
+  return withTotal({ draft: { ...draft, items: [...draft.items, ...added] }, problems: [...problems, ...unclear.map((l) => text.slice(l.start, l.end).trim())] })
+}
+
+const EACH_SHOP = ' (add each shop separately)'
+
+/** `typed` is what he typed, when some words in `text` were made plainer: problems are shown as he wrote them. */
+function readTyped(text: string, opts: ReadOptions, typed = text): TextEntry {
+  const first = readOnce(text, opts, typed)
+  if (first.problems.length === 0 || first.problems.some((p) => p.endsWith(EACH_SHOP))) return first
   // Dictation puts commas at pauses ("Bread 500 milk, 1000 taxi, 5000"): it counts only when everything is read without them.
   const joined = withoutPauses(text)
-  const again = joined === text ? first : readOnce(joined, opts)
+  const again = joined === text ? first : readOnce(joined, opts, joined)
   return again.problems.length === 0 && again.draft.items.length > 0 ? again : first
 }
 
-function readOnce(text: string, opts: ReadOptions): TextEntry {
+function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
   const { toks, payment, date, dollarSign, twoDays } = tokenize(text, opts.today)
   const marked = toks.some((t) => isNum(t) && t.cur === 'USD')
   const currency: Currency = marked || dollarSign ? 'USD' : 'IQD'
-  const draft: ParsedDraft = { store: null, date, currency, payment_method: payment, receipt_total: null, items: [], warnings: [] }
+  if (currency === 'IQD') shortThousands(toks)
+  const draft = noDraft({ date, currency, payment_method: payment })
   const problems: { start: number; text: string }[] = []
-  const amount = (t: NumTok) => (t.value == null ? (currency === 'IQD' && /^\d+\.\d{1,2}$/.test(t.raw) ? null : parseAmount(t.raw, currency)) // "lunch 2.5" isn't 25
-    : currency === 'USD' ? round2(t.value) : Number.isInteger(t.value) ? t.value : null)
+  const amount = (t: NumTok) => (t.value == null ? parseAmount(t.raw, currency) : currency === 'USD' ? round2(t.value) : Number.isInteger(t.value) ? t.value : null)
   const numbers: Numbers = {
     amount,
     quantity: (t) => t.value ?? parseQuantity(t.raw),
@@ -80,7 +136,7 @@ function readOnce(text: string, opts: ReadOptions): TextEntry {
   const places = [...PLACES, ...(opts.places ?? []).filter((p) => p.length > 2 && !known(p))].map((p) => p.toLowerCase().split(/\s+/))
 
   let pieces: Piece[] = []
-  const mentioned: { name: string; start: number }[] = []
+  const mentioned: Mention[] = []
   let sentence = 0, line = 0
   for (const { segs, mark } of clauses(toks)) {
     for (let i = 0; i < segs.length; i++) {
@@ -97,11 +153,19 @@ function readOnce(text: string, opts: ReadOptions): TextEntry {
       }
       // "Mazi: bread 500, milk 1000"
       if (mark === 'colon' && segs.length === 1 && onlyWords(seg)) {
-        if (!known(placeName(seg))) { draft.store = placeName(seg); mentioned.push({ name: placeName(seg), start: seg[0].start }) }
+        const name = placeName(seg), where = { start: seg[0].start, end: seg[seg.length - 1].end, sentence, line }
+        if (PLANS.test(name)) pieces.push({ ...where, k: 'unread' })
+        else if (!known(name) || isWord(seg[0], 'the') || knownPlaceAt(seg, 0, places) === seg.length) {
+          draft.store = name
+          mentioned.push({ name, start: where.start, from: where.start })
+          pieces.push({ ...where, k: 'place', name })
+        }
         continue
       }
       const taken = takeStore(seg, places, numbers)
-      const found = readSegment(taken.rest, taken.store, places, numbers)
+      const onlyPlace = taken.store && taken.rest.length === 0 && (knownPlaceAt(seg, 1, places) === seg.length - 1 || seg.slice(1).every((t) => /^\p{Lu}/u.test(t.w) || inSet(t, PLACE_NOUNS) || isWord(t, 'the')))
+      const found: LoosePiece[] = onlyPlace ? [{ k: 'place', name: taken.store!, start: seg[0].start, end: seg[0].end }] // "At KFC, I spent 5000"
+        : readSegment(taken.rest, taken, places, numbers)
       if (taken.store) draft.store = taken.store
       mentioned.push(...taken.mentioned)
       // A segment that says one thing is shown whole, with its place.
@@ -118,19 +182,30 @@ function readOnce(text: string, opts: ReadOptions): TextEntry {
     pieces = pieces.map((p) => {
       if (!isPlace(p) || p.k !== 'thing') return p
       draft.store = p.name
+      mentioned.push({ name: p.name, start: p.start, from: p.start })
       return { k: 'place', name: p.name, start: p.start, end: p.end, sentence: p.sentence, line: p.line }
     })
   }
 
   const reported: { start: number; end: number }[] = []
   const used = new Set<NumTok>()
-  const report = (p: { start: number; end: number }, note = '') => { reported.push(p); problems.push({ start: p.start, text: text.slice(p.start, p.end).trim() + note }) }
-  const items: { start: number; read: Read }[] = []
-  for (const p of combine(pieces, numbers)) {
+  const report = (p: { start: number; end: number }, note = '') => { reported.push(p); problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + note }) }
+  const items: ItemPiece[] = []
+  const isPurchase = ({ start, end, read: { item, unit } }: ItemPiece) => {
+    const said = text.slice(start, end)
+    const paid = toks.some((t) => t.k === 'verb' && /^(paid|payed|pay|spent|spend|gave|give)$/.test(t.word) && start <= t.start && t.end <= end)
+    return !NO_ITEM.test(item) && !(GIVER.test(item) && FROM_SOMEONE.test(said)) && (paid || unit !== 'pc' || !(NOT_SPENT.test(item) || MONEY_FROM.test(said)))
+  }
+  const combined = combine(pieces, numbers)
+  const lines = combined.filter((p) => p.k === 'item').map((p) => p.read)
+  const isPlaceName = (item: string) => places.some((p) => niceName(p).toLowerCase() === item.toLowerCase())
+  for (const p of combined) {
     if (p.k === 'place' || (p.k === 'thing' && p.aside)) continue
-    if (p.k !== 'item') { report(p); continue }
+    if (p.k !== 'item' || !isPurchase(p)) { report(p); continue }
     // One entry has one currency, and an amount with none said is in dinars.
     if (marked && p.price.cur !== 'USD') report(p, ' (add dollars and dinars separately)')
+    // "KFC 9000, burger 6000, pepsi 3000": what he spent there, or something more?
+    else if (lines.length > 2 && isPlaceName(p.read.item) && totalOf(lines) === 2 * totalOf([p.read])) report(p, ' (is this the total of the others?)')
     else { items.push(p); used.add(p.price) }
   }
   // Every price said must be the price of something here, their total, or reported: none may vanish into a shop's name.
@@ -142,12 +217,47 @@ function readOnce(text: string, opts: ReadOptions): TextEntry {
     report(t, ' (what was this for?)')
   }
   // "lunch 8000 at KFC and milk 2000 at Carrefour": one entry has one shop.
-  const plain = (name: string) => name.toLowerCase().replace(/^(the|a|an) /, '')
-  const other = mentioned.find((m, i) => mentioned.slice(0, i).some((b) => plain(b.name) !== plain(m.name) && prices.some((t) => b.start < t.start && t.start < m.start)))
-  if (other) problems.push({ start: other.start, text: `${other.name} (add each shop separately)` })
+  const isShop = (m: Mention) => !NOT_SHOPS.test(m.name) && !RIDES.has(m.name.toLowerCase())
+  const shops = mentioned.filter(isShop).sort((a, b) => a.start - b.start)
+  const other = shops.find((m, i) => shops.slice(0, i).some((b) => {
+    if (sameShop(b.name, m.name)) return false
+    if (prices.some((t) => b.start < t.start && t.start < m.start)) return true
+    // "burger 5000 from KFC and Starbucks coffee 3000", but not "lunch 8000 at KFC at the mall, taxi 4000"
+    const apart = toks.some((t) => /^(and|break|verb)$/.test(t.k) && b.start < t.start && t.start < m.start)
+    return apart && prices.some((t) => b.from <= t.start && t.start < b.start) && prices.some((t) => t.start > m.start)
+  }))
+  if (other) problems.push({ start: other.start, text: other.name + EACH_SHOP })
+  // The last one said, by its fullest name: "at Family Mall ... at the mall".
+  const last = shops.at(-1)
+  if (last) draft.store = shops.filter((m) => sameShop(m.name, last.name)).reduce((a, b) => (shopWords(b.name).length > shopWords(a.name).length ? b : a)).name
   if (twoDays) problems.push({ start: text.length, text: 'two days (add each day separately)' })
   draft.items = items.sort((a, b) => a.start - b.start).map(({ read }) => ({ ...read, original_text: null, category: opts.categoryFor(read.item) }))
   return { draft, problems: problems.sort((a, b) => a.start - b.start).map((p) => p.text) }
+}
+
+/** A shop he named. `from`: where its part of the text begins, as "burger 5000" is part of "burger 5000 at KFC". */
+interface Mention { name: string; start: number; from: number }
+const shopWords = (name: string) => name.toLowerCase().split(' ').filter((w) => !/^(the|a|an)$/.test(w))
+/** "Mazi" and "Mazi Market", or "Family Mall" and "the mall". */
+function sameShop(a: string, b: string): boolean {
+  const [few, many] = [shopWords(a), shopWords(b)].sort((x, y) => x.length - y.length)
+  return few.every((w) => many.includes(w))
+}
+
+/**
+ * "milk 1.5" is 1,500: a decimal with a name before it, or "for", "on" or "at" after it, is a price in thousands. With a unit
+ * ("1.5 kg") or first in its part ("1.5 tomato 3000") it says how much there is of something.
+ */
+function shortThousands(toks: Tok[]) {
+  toks.forEach((t, i) => {
+    if (!isNum(t) || t.value != null || !/^\D*\d+[.,٫٬]\d{1,2}$/.test(westernDigits(t.raw))) return
+    const next = toks[i + 1]
+    const name = toks.slice(toks.slice(0, i).findLastIndex((b) => b.k !== 'word' && b.k !== 'unit') + 1, i)
+    const beforeName = next?.k === 'word' && !isWord(next, 'for', 'on', 'at', 'from', 'in', 'to', 'with')
+    const spent = toks[i - 1]?.k === 'verb' && (toks[i - 1] as VerbTok).verb === 'spend'
+    if (next?.k === 'unit' || next?.k === 'x' || (beforeName && !spent && (name.length === 0 || isWord(name[0], 'at', 'from')))) return
+    t.value = parseAmount(t.raw, 'IQD')
+  })
 }
 
 const endsWithAnd = (toks: Tok[], seg: Tok[]) => toks[toks.indexOf(seg[seg.length - 1]) + 1]?.k === 'and'
@@ -179,9 +289,11 @@ function knownPlaceAt(toks: Tok[], i: number, places: string[][]): number {
 // Words that end a place's name even in small letters ("Mazi market").
 const PLACE_NOUNS = new Set(['market', 'supermarket', 'mall', 'restaurant', 'cafe', 'shop', 'store', 'center', 'centre', 'bakery', 'pharmacy', 'hospital', 'clinic', 'bazaar', 'hotel', 'gym', 'salon', 'station', 'street', 'house', 'university', 'school'])
 
+interface Taken { store: string | null; rest: Tok[]; mentioned: Mention[] }
+
 /** Finds "at KFC", "from Mazi", "went to the gym" in a segment, and returns the place and the segment without it. */
-function takeStore(seg: Tok[], places: string[][], numbers: Numbers): { store: string | null; rest: Tok[]; mentioned: { name: string; start: number }[] } {
-  const mentioned: { name: string; start: number }[] = []
+function takeStore(seg: Tok[], places: string[][], numbers: Numbers): Taken {
+  const mentioned: Mention[] = []
   const verb = verbOf(seg)
   const first = verb ? 1 : 0
   let store: string | null = null
@@ -219,7 +331,7 @@ function takeStore(seg: Tok[], places: string[][], numbers: Numbers): { store: s
       const t = rest[to]
       if (to > from && opensStore(to)) break
       if (t.k === 'bad' || t.k === 'link') break
-      if (t.k === 'and' && (hasNum(rest.slice(to + 1)) || to === rest.length - 1)) break
+      if (t.k === 'and' && (hasNum(rest.slice(to + 1)) || to === rest.length - 1 || knownPlaceAt(rest, to + 1, places) > 0)) break
       if (isWord(t, 'called')) { from = to + 1; continue }
       if (finished && isKnown && to === from + isKnown && hasNum(rest.slice(to))) break // "coffee 2500 at Starbucks taxi 5000"
       if (finished || to === from) continue
@@ -235,26 +347,47 @@ function takeStore(seg: Tok[], places: string[][], numbers: Numbers): { store: s
     }
     while (isWord(rest[from], 'a', 'an') && from < to - 1) from++
     const name = placeName(rest.slice(from, to))
-    if (name) { store = name; mentioned.push({ name, start: rest[from].start }) }
+    if (name) {
+      store = name
+      // "a taxi from the airport" isn't bought there, but a car wash is
+      if (!(isWord(rest[i], 'from') && before.some((t) => inSet(t, RIDES) && !isWord(t, 'car')))) mentioned.push({ name, start: rest[from].start, from: seg[0].start })
+    }
     rest = [...before, ...after]
     i = keep - 1
   }
 
   // "lunch 8000 KFC", "paid KFC 5,000 for chicken": a known place beside something else.
-  for (let i = first; !store && i < rest.length; i++) {
+  const isPrice = (t: Tok | undefined) => isNum(t) && !numbers.isCount(t) && seg[seg.indexOf(t) + 1]?.k !== 'unit'
+  const said = store
+  for (let i = first; i < rest.length; i++) {
     const n = knownPlaceAt(rest, i, places)
+    if (n === 0) continue
+    const name = placeName(rest.slice(i, i + n)), start = rest[i].start
     const others = [...rest.slice(first, i), ...rest.slice(i + n)]
-    if (n > 0 && others.some((t) => t.k === 'word' && !FILLERS.has(t.w.toLowerCase()) && !isWord(t, 'on', 'with'))) {
-      store = placeName(rest.slice(i, i + n))
-      mentioned.push({ name: store, start: rest[i].start })
+    const and = rest.findIndex((t, at) => at > i && t.k === 'and')
+    const several = rest.filter(isPrice).length > 1
+    // "KFC 9000 taxi 4000", "taxi 4000 KFC 9000": what he spent there, and something else.
+    const opens = i === 0 || isPrice(rest[i - 1]) || rest[i - 1].k === 'and'
+    if (several && opens && isPrice(rest[i + n]) && isPrice(rest[(and < 0 ? rest.length : and) - 1])) {
+      if (!said) mentioned.push({ name, start, from: seg[0].start }) // "KFC 9000 and taxi 4000 from Talabat" is one shop
+      store ??= name
+      i += n
+      continue
+    }
+    // A second one: "KFC burger 5000 Starbucks coffee 3000", "fuel 5000 from Carrefour and Starbucks".
+    const second = (rest[i - 1]?.k === 'and' && i + n === rest.length) || (several && rest.some((t) => isPrice(t) && t.start < start && mentioned.some((m) => m.start < t.start)))
+    if (store ? second : others.some((t) => t.k === 'word' && !FILLERS.has(t.w.toLowerCase()) && !isWord(t, 'on', 'with'))) {
+      store = name
+      mentioned.push({ name, start, from: seg[0].start })
       rest = [...rest.slice(0, i), ...rest.slice(i + n)]
+      i--
     }
   }
   return { store, rest, mentioned }
 }
 
 /** Reads one verb and what follows it. "and" separates items, unless the part before it has no number and a later one does ("fish and chips 7000"). */
-function readSegment(seg: Tok[], store: string | null, places: string[][], numbers: Numbers): LoosePiece[] {
+function readSegment(seg: Tok[], { store, mentioned }: Taken, places: string[][], numbers: Numbers): LoosePiece[] {
   if (seg.length === 0) return []
   const verb = verbOf(seg)
   const kind: VerbKind | null = verb?.verb ?? null
@@ -312,7 +445,7 @@ function readSegment(seg: Tok[], store: string | null, places: string[][], numbe
       out.push(total == null ? { ...where, k: 'unread' } : { ...where, k: 'item', read: priced(oneOf(VERB_NOUNS[verb.word]), total), price: part.price, led: false, forAll: false })
     } else {
       const placed = store !== null && isNum(seg[0]) // "5000 at KFC"; in "at Mazi bread 500" the name isn't clear
-      out.push({ ...where, ...part, said: verb !== null || store !== null, spent: verb !== null || (!verb && placed), place: store })
+      out.push({ ...where, ...part, said: verb !== null || store !== null, spent: verb !== null || placed, place: mentioned.find((m) => m.start > part.price.start)?.name ?? store })
     }
   })
   return out
@@ -393,6 +526,7 @@ function perUnit(core: Tok[], numbers: Numbers): Tok[] {
 }
 
 const oneOf = (name: string): Thing => ({ name, quantity: 1, unit: 'pc', counted: false })
+const totalOf = (lines: Read[]) => round2(lines.reduce((s, l) => s + (l.line_total ?? (l.quantity ?? 1) * (l.unit_price ?? 0)), 0))
 const priced = (t: Thing, total: number): Read => ({ item: t.name, quantity: t.quantity, unit: t.unit, unit_price: null, line_total: total })
 
 /** The name in these words, or null. A number counts as part of it inside ("iPhone 15 case") or after a word that takes one ("iPhone 15"). */
@@ -410,7 +544,7 @@ function readThing(t: Tok[], numbers: Numbers, bareCount: boolean): Thing | null
     return name && quantity != null ? { name, quantity, unit: u?.k === 'unit' ? u.unit : 'pc', counted: q !== null } : null
   }
   if (n === 0) return null
-  if (isNum(t[0])) return t[1]?.k === 'unit' ? make(t.slice(2), t[0], t[1]) : make(t.slice(1), t[0], null)
+  if (isNum(t[0])) return t[1]?.k === 'unit' ? make(t.slice(2), t[0], t[1]) : numbers.isCount(t[0]) ? make(t.slice(1), t[0], null) : null
   if (t[n - 1].k === 'unit' && isNum(t[n - 2])) return make(t.slice(0, n - 2), t[n - 2], t[n - 1])
   if (t[0].k === 'unit') return make(t.slice(1), null, t[0])
   if (t[n - 1].k === 'unit') return make(t.slice(0, n - 1), null, t[n - 1])
@@ -435,7 +569,7 @@ function readItem(t: Tok[], { amount, quantity, isCount }: Numbers): Priced | nu
     const before = t[n - 3]
     if (before.k === 'unit' && isNum(t[n - 4])) return unitPriced(t.slice(0, n - 4), t[n - 4], t[n - 2], before.unit)
     const unit = t[1].k === 'unit' ? t[1].unit : null
-    return unitPriced(t.slice(unit ? 2 : 1, n - 2), t[0], t[n - 2], unit ?? 'pc')
+    return !unit && isNum(t[0]) && !isCount(t[0]) ? null : unitPriced(t.slice(unit ? 2 : 1, n - 2), t[0], t[n - 2], unit ?? 'pc')
   }
 
   const total = (nameToks: Tok[], q: Tok | null, unit: Unit, p: Tok): Priced | null => {
@@ -445,7 +579,8 @@ function readItem(t: Tok[], { amount, quantity, isCount }: Numbers): Priced | nu
   }
   // <qty> <unit>? <name> <amount>
   if (n >= 3 && isNum(t[0]) && isNum(t[n - 1])) {
-    return t[1].k === 'unit' ? total(t.slice(2, n - 1), t[0], t[1].unit, t[n - 1]) : total(t.slice(1, n - 1), t[0], 'pc', t[n - 1])
+    if (t[1].k === 'unit') return total(t.slice(2, n - 1), t[0], t[1].unit, t[n - 1])
+    return isCount(t[0]) ? total(t.slice(1, n - 1), t[0], 'pc', t[n - 1]) : null // "9000 taxi 4000" isn't 9,000 taxis
   }
   const unit = n >= 3 && isNum(t[n - 1]) ? t[n - 2] : null
   if (unit?.k === 'unit') {
@@ -570,8 +705,7 @@ function loneAmount(p: AmountPiece, index: number, all: Piece[], numbers: Number
   const items = all.filter((q): q is ItemPiece => q.k === 'item')
   const after = items.filter((q) => q.start > p.start && q.sentence === p.sentence)
   const lines = place ? after : items
-  const sum = lines.reduce((s, q) => s + (q.read.line_total ?? (q.read.quantity ?? 1) * (q.read.unit_price ?? 0)), 0)
-  if (lines.length > 1 && round2(sum) === total) return []
+  if (lines.length > 1 && totalOf(lines.map((q) => q.read)) === total) return []
   // "10000 at Mazi, bread 500": is the bread part of it? Better to ask than to count it twice.
   if (!place || (p.said && !p.spent) || numbers.isCount(p.price) || after.some((q) => !q.led)) return [p]
   return [{ ...p, k: 'item', read: priced(oneOf(place.replace(/^the /i, '')), total), led: false, forAll: false }]

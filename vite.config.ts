@@ -23,6 +23,18 @@ function stylesInPage(): Plugin {
   }
 }
 
+/** Leaves out the .woff copies of the font: every browser that can run the app reads the smaller .woff2 ones. */
+function woff2Only(): Plugin {
+  return {
+    name: 'woff2-only',
+    enforce: 'pre',
+    transform: {
+      filter: { id: /@fontsource\/.+\.css$/ },
+      handler: (css) => css.replace(/, url\([^)]+\.woff\) format\('woff'\)/g, ''),
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   base: '/spending-tracker/',
@@ -33,6 +45,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    woff2Only(),
     stylesInPage(),
     VitePWA({
       registerType: 'autoUpdate',

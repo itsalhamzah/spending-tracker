@@ -41,6 +41,17 @@ export default defineConfig({
   build: {
     // One stylesheet, already in the page, so a screen loaded later never asks for it again.
     cssCodeSplit: false,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // Libraries change far less often than the app: in files of their own, an update doesn't fetch them again.
+          groups: [
+            { name: 'libraries', test: /node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|dexie|dexie-react-hooks)[\\/]/ },
+            { name: 'charts', test: /node_modules[\\/](recharts|d3-|victory-vendor|@reduxjs|redux|react-redux|reselect|immer|es-toolkit|decimal\.js|eventemitter3|use-sync-external-store)/ },
+          ],
+        },
+      },
+    },
   },
   plugins: [
     react(),
@@ -51,6 +62,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       // Registered by a line inside the page: a separate script would hold up the first paint.
       injectRegister: 'inline',
+      // The phone fetches the icons itself, once, when the app is added to the home screen, so they stay out of the
+      // files kept for offline use.
+      includeManifestIcons: false,
       manifest: {
         name: 'Spending Tracker',
         short_name: 'Spending',
@@ -75,8 +89,10 @@ export default defineConfig({
         // sets these two itself only while injectRegister is left out.
         skipWaiting: true,
         clientsClaim: true,
-        // Precache the bundled Outfit font and icons too, so the app works offline.
-        globPatterns: ['**/*.{js,css,html,woff2,png,svg}'],
+        // One file for the service worker: since iOS 27, Safari drops one that has lost a file it was made of.
+        inlineWorkboxRuntime: true,
+        // Precache the bundled Outfit font too, so the app works offline.
+        globPatterns: ['**/*.{js,css,html,woff2}'],
       },
     }),
   ],

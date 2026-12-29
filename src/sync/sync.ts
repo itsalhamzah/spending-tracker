@@ -5,6 +5,7 @@ import type { RecordOf, RecordTable } from '../db/records'
 import { toIqd } from '../domain/money'
 import type { Budget, Item, Receipt } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
+import { whenIdle } from '../idle'
 import { loadSettings, saveSettings } from '../settings'
 
 // What the Sheet stores: the phone's records without their phone-only fields (spec §7.3).
@@ -380,7 +381,7 @@ export function syncNow(): Promise<SyncResult> {
   return syncRun
 }
 
-/** Syncs when the app starts, when the phone is back online and when the app returns to the foreground. */
+/** Syncs once the app has started and its first screen stands, when the phone is back online and when the app returns to the foreground. */
 export function installSyncTriggers(): () => void {
   const run = () => {
     syncNow().catch(() => {
@@ -390,10 +391,12 @@ export function installSyncTriggers(): () => void {
   const onVisibility = () => {
     if (document.visibilityState === 'visible') run()
   }
-  run()
+  // Straight away it would hold up the first screen, which reads the same database.
+  const cancelFirst = whenIdle(run)
   window.addEventListener('online', run)
   document.addEventListener('visibilitychange', onVisibility)
   return () => {
+    cancelFirst()
     window.removeEventListener('online', run)
     document.removeEventListener('visibilitychange', onVisibility)
   }

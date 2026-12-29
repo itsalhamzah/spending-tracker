@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { db } from './db/db'
 import { useBackgroundWork } from './hooks/useBackgroundWork'
 import { useSettings } from './hooks/useSettings'
 import { BudgetsScreen } from './screens/BudgetsScreen'
@@ -19,6 +20,9 @@ import { SettingsScreen } from './screens/SettingsScreen'
 
 // Charts are the heaviest part of the app; load them when Insights is opened (the service worker still precaches them).
 const InsightsScreen = lazy(() => import('./screens/InsightsScreen').then((m) => ({ default: m.InsightsScreen })))
+
+// Opening the database takes a moment, and that passes while the first screen is being drawn.
+db.open().catch(() => {}) // the first read says what is wrong
 
 export function AppRoutes() {
   return (

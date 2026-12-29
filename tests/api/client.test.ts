@@ -65,3 +65,18 @@ test('settings have defaults, merge patches and survive bad storage', () => {
   localStorage.setItem('spending.settings', '{not json')
   expect(loadSettings().defaultCurrency).toBe('IQD')
 })
+
+test('settings stay the same object until something in them changes, also when storage changes behind them', () => {
+  localStorage.clear()
+  saveSettings({ usdToIqd: 1310 })
+  const first = loadSettings()
+  expect(loadSettings()).toBe(first)
+  saveSettings({ usdToIqd: 1310 })
+  expect(loadSettings()).toBe(first)
+  expect(saveSettings({ usdToIqd: 1400 }).usdToIqd).toBe(1400)
+  expect(first.usdToIqd).toBe(1310)
+  localStorage.setItem('spending.settings', JSON.stringify({ usdToIqd: 1500 })) // another tab
+  expect(loadSettings().usdToIqd).toBe(1500)
+  localStorage.clear()
+  expect(loadSettings().usdToIqd).toBeNull()
+})

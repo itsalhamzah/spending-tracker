@@ -14,9 +14,11 @@ import { useToday } from '../../hooks/useToday'
 import { CHART, compactNumber } from '../../insights/colors'
 import { whereItWent } from '../../insights/shops'
 import {
-  comparedYear, everyYear, type MoneyRecords, moneyByMonth, monthName, neededFrom, totalMoney, type YearMoney, yearMoney, yearOf, type YearRow, type YearSpending, yearSpending,
+  comparedYear, everyYear, type MoneyRecords, moneyByMonth, monthName, monthsOf, neededFrom, totalMoney, type YearMoney, yearMoney, yearOf, type YearRow, type YearSpending, yearSpending,
 } from '../../insights/year'
+import { incomeByKind, type KindTotal } from '../../money/income-kinds'
 import { AmountText, BigAmount } from './Amount'
+import { CameIn } from './CameIn'
 import { ChartTable, ChartTip } from './ChartParts'
 import { CategoryDisc } from './discs'
 import { signedAmount } from './saved-toast'
@@ -54,6 +56,7 @@ export function YearView() {
     const dates = [first, income[income.length - 1]].flatMap((r) => (r ? [r.date] : []))
     return {
       spending: yearSpending(items, year, today), money: yearMoney(moneyByMonth(items, income, moves), year),
+      kinds: incomeByKind(income, monthsOf(year)),
       where: whereItWent(items, payments, String(year)),
       firstYear: dates.length ? yearOf(dates.sort()[0]) : null,
     }
@@ -70,7 +73,7 @@ export function YearView() {
   const years = useMemo(() => (all ? everyYear(all.months, today) : []), [all, today])
 
   if (!shown) return null
-  const { spending, money, where, firstYear } = shown
+  const { spending, money, kinds, where, firstYear } = shown
   if (firstYear === null)
     return (
       <>
@@ -90,7 +93,7 @@ export function YearView() {
         </button>
       </div>
       <Spent spending={spending} today={today} />
-      <InAndOut money={money} year={spending.year} current={spending.year === thisYear} />
+      <InAndOut money={money} kinds={kinds} year={spending.year} current={spending.year === thisYear} />
       <ByCategory spending={spending} today={today} />
       <ByShop where={where} period={String(spending.year)} />
       <BiggestPurchases where={where} />
@@ -197,7 +200,7 @@ function Spent({ spending, today }: { spending: YearSpending; today: string }) {
   )
 }
 
-function InAndOut({ money, year, current }: { money: YearMoney; year: number; current: boolean }) {
+function InAndOut({ money, kinds, year, current }: { money: YearMoney; kinds: KindTotal[]; year: number; current: boolean }) {
   const { in_iqd, out_iqd, unexplained_iqd, kept_iqd, share, since, unexplainedBefore_iqd } = money
   if (in_iqd === 0 && out_iqd === 0 && unexplained_iqd === 0) return null
   const notes = [
@@ -210,7 +213,7 @@ function InAndOut({ money, year, current }: { money: YearMoney; year: number; cu
     <>
       <SectionTitle>In and out</SectionTitle>
       <dl aria-label="Money in and out" className={`${cardClass} divide-y divide-line px-3`}>
-        <Line name="In"><Plain value={in_iqd} /></Line>
+        <CameIn name="In" total_iqd={in_iqd} kinds={kinds} />
         <Line name="Out"><Plain value={out_iqd} /></Line>
         {unexplained_iqd !== 0 && (
           <Line name="Unexplained" sub={unexplained_iqd < 0 ? 'Gone, but not written down' : 'More than was written down'}>

@@ -5,6 +5,7 @@ import { db } from '../../src/db/db'
 import { deleteRecord, saveRecord } from '../../src/db/records'
 import { saveReceipt } from '../../src/db/repo'
 import { completeDraft } from '../../src/domain/validate'
+import { receivePayday } from '../../src/money/paydays'
 import { loadSettings, saveSettings } from '../../src/settings'
 import { syncNow } from '../../src/sync/sync'
 import { Google } from '../apps-script/google'
@@ -144,4 +145,23 @@ test('the copy outside Google has them too', async () => {
   await newPhone()
   expect(await addMissing(copy)).toBe(4)
   expect(await phone()).toEqual(before)
+})
+
+test('income that a payday gave, its kind taken back and a payday that moved on reach the Sheet and a new phone', async () => {
+  startWith()
+  await syncNow()
+  const work = await job()
+  const { income, payday } = await receivePayday(work, { amount: 950_000, currency: 'IQD', date: TODAY, fxRate: null, note: 'Office', kind: 'Salary' })
+  await syncNow()
+  expect(google.row('Income', income.id)!.slice(-2)).toEqual(['Salary', work.id])
+  const { kind: _k, ...unsaid } = income
+  await saveRecord('income', unsaid)
+  await syncNow()
+  expect(google.row('Income', income.id)!.slice(-2)).toEqual(['', work.id])
+  await syncNow()
+  await newPhone()
+  await syncNow()
+  expect(await db.income.get(income.id)).not.toHaveProperty('kind')
+  expect(await db.income.get(income.id)).toMatchObject({ payday_id: work.id, note: 'Office' })
+  expect(await db.paydays.get(work.id)).toMatchObject({ next_due: payday!.next_due, amount: 950_000 })
 })

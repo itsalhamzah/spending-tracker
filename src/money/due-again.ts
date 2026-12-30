@@ -16,8 +16,9 @@ export interface DueChange {
 // later than this was changed by something else: a skip, an edit, another payment.
 const SAVED_TOGETHER_MS = 400
 
-function writtenWith(receipt: Receipt, payment: Recurring): boolean {
-  const ms = Date.parse(payment.updated_at) - Date.parse(receipt.created_at)
+/** Whether the last change to a payment, or to a payday, was this entry moving its date on. */
+export function writtenWith(entry: { created_at: string }, payment: { updated_at: string }): boolean {
+  const ms = Date.parse(payment.updated_at) - Date.parse(entry.created_at)
   return ms >= 0 && ms < SAVED_TOGETHER_MS
 }
 

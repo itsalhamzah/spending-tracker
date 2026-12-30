@@ -7,11 +7,14 @@ import { formatAmount, formatForInput, parseAmount, toIqd } from '../../domain/m
 import type { Debt, Income, Move } from '../../domain/types'
 import { useToday } from '../../hooks/useToday'
 import { whyItStays } from '../../money/counts'
+import { removeIncome } from '../../money/paydays'
 import { pushPending } from '../../sync/sync'
 import { Amount } from './Amount'
 import { AmountInput } from './AmountInput'
 import { DebtForm } from './DebtForm'
 import { incomeTitle, moveDetails, moveTitle } from './history-entry'
+import { KindChips } from './KindChips'
+import { againWords } from './payday-words'
 import { deletedWithUndo, signedAmount } from './saved-toast'
 import { Sheet } from './Sheet'
 import type { ToastMessage } from './toast-store'
@@ -54,7 +57,9 @@ function useOnce({ onClose, onMessage }: Omit<Props<never>, 'record'>) {
 }
 
 function IncomeSheet({ record: rec, onClose, onMessage }: Props<Income>) {
+  const today = useToday()
   const [text, setText] = useState(formatForInput(rec.amount, rec.currency))
+  const [kind, setKind] = useState(rec.kind ?? '')
   const [note, setNote] = useState(rec.note)
   const [date, setDate] = useState(rec.date)
   const [typed, setTyped] = useState(false)
@@ -62,16 +67,19 @@ function IncomeSheet({ record: rec, onClose, onMessage }: Props<Income>) {
   const amount = parseAmount(text, rec.currency)
 
   const save = () => run(async () => {
-    const { sync_status: _s, deleted: _d, created_at: _c, updated_at: _u, ...fields } = rec
-    const saved = await saveRecord('income', { ...fields, date, amount: amount!, amount_iqd: toIqd(amount!, rec.currency, rec.fx_rate), note: note.trim() })
+    const { sync_status: _s, deleted: _d, created_at: _c, updated_at: _u, kind: _k, ...fields } = rec // its payday_id stays
+    const saved = await saveRecord('income', { ...fields, date, amount: amount!, amount_iqd: toIqd(amount!, rec.currency, rec.fx_rate), note: note.trim(), ...(kind && { kind }) })
     return { text: 'Saved', note: await whyItStays({ before: { table: 'income', row: rec }, after: { table: 'income', row: saved } }) }
   })
   const remove = () => run(async () => {
     // Read again, so Undo brings back what was there now and not when the sheet was opened.
     const before = (await db.income.get(rec.id)) ?? rec
-    await deleteRecord('income', rec.id)
-    const note = await whyItStays({ before: { table: 'income', row: before } })
-    return { ...deletedWithUndo(`${incomeTitle(before)} · +${formatAmount(before.amount, before.currency)}`, () => restoreRecord('income', before)), note }
+    const { again, undo } = await removeIncome(before)
+    const why = await whyItStays({ before: { table: 'income', row: before } })
+    return {
+      ...deletedWithUndo(`${incomeTitle(before)} · +${formatAmount(before.amount, before.currency)}`, undo),
+      note: [why, again && againWords(again, today)].filter(Boolean).join(' ') || undefined,
+    }
   })
 
   return (
@@ -79,7 +87,8 @@ function IncomeSheet({ record: rec, onClose, onMessage }: Props<Income>) {
       <form className="space-y-4" onChange={() => setTyped(true)}
         onSubmit={(e) => { e.preventDefault(); if (amount !== null && amount > 0 && date) void save() }}>
         <AmountInput label="Amount" value={text} currency={rec.currency} onChange={(t) => { setText(t); setTyped(true) }} />
-        <Field label="Note"><input className={inputClass} placeholder="Salary, gift…" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <KindChips value={kind} own={rec.kind} onChange={(k) => { setKind(k); setTyped(true) }} />
+        <Field label="Note"><input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <Field label="Date"><input type="date" className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <div className="flex gap-3">
           <button type="button" className={`${dangerButton} flex-1`} disabled={busy} onClick={() => void remove()}>Delete</button>

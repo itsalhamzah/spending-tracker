@@ -1,4 +1,5 @@
 import type { Category, Debt, Income, Move, Receipt } from '../../domain/types'
+import { MONEY_IN, sameKind } from '../../money/income-kinds'
 
 export interface Stats {
   count: number
@@ -21,7 +22,10 @@ function itemsSummary(names: string[]): string {
 }
 
 export const receiptTitle = (r: Receipt, stats: Stats) => r.store || itemsSummary(stats.names) || 'No store'
-export const incomeTitle = (i: Income) => i.note || 'Money in'
+export const incomeTitle = (i: Income) => i.note || i.kind || MONEY_IN
+/** The quiet line of money in: what it was for, unless the title says that already. */
+export const incomeDetails = (i: Income) =>
+  [i.note || i.kind ? 'Received' : '', i.note && i.kind && !sameKind(i.note, i.kind) ? i.kind : ''].filter(Boolean)
 export const moveTitle = (m: Move, place: string) =>
   m.type === 'update' ? 'Balance update' : m.type === 'to_savings' ? `To ${place}` : `From ${place}`
 /** The quiet line of a move: which way the money went, or whose balance was corrected, and the note if it adds something. */

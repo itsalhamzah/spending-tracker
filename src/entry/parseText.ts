@@ -271,9 +271,13 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
     if (inThousands) return named || isWord(last, 'at', 'for') || isWord(next, 'on', 'for') // also "eggs 30 at 6"
     // With the other prices in full it mostly does say how many ("cable 2 meters 4000"), unless both are things he can mean.
     const start = toks.slice(0, i).findLastIndex((b) => b.k !== 'word') + 1
-    const end = toks.findIndex((b, n) => n > i && b.k !== 'word')
-    const first = niceName(toks.slice(start, i).map((b) => b.w)), second = niceName(toks.slice(i + 1, end < 0 ? undefined : end).map((b) => b.w))
-    if (!named || next?.k !== 'word') return false
+    const end = toks.findIndex((b, n) => n > i && (b.k !== 'word' || (n > i + 1 && isWord(b, 'for', 'at', 'on')))) // "coffee 38 haircut for 33,500"
+    const isFor = isWord(last, 'for')
+    const first = niceName(toks.slice(start, isFor ? i - 1 : i).map((b) => b.w)), second = niceName(toks.slice(i + 1, end < 0 ? undefined : end).map((b) => b.w))
+    if (!(named || isFor) || next?.k !== 'word') return false
+    // "Tomato for 6 rice for 14000", "2x tomato 6 rice 14000", and "paint 25 fuel 36,000" beside another short price
+    const timesSaid = toks.some((b) => b.k === 'unit' && b.start === b.end && own && own.start <= b.start && b.end <= own.end)
+    if ((isFor || timesSaid || items.some((p) => isShort(p.price))) && numbers.isThing(second)) return true
     if (own && (amount(own.price) ?? 0) < 1000) return true // "eggs 6 bread 500": 500 can't be written shorter
     const opening = toks.find((b) => b.start === own?.start)
     // "2 burgers 2 pepsi 14000", "lunch 3 shawarma 9000"

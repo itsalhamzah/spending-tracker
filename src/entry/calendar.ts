@@ -63,7 +63,7 @@ function otherNumber({ ws, from }: Place, next: number): boolean {
 
 /** "25/12", "25-12", "25.12", "25/12/2025" and "2025-12-25" at `i`. */
 function inNumbers(p: Place, i: number): Dated | null {
-  const { ws, on, starts, before, today } = p
+  const { ws, from, on, starts, before, today } = p
   const s = westernDigits(ws[i].w), next = i + 1, after = ws[next]
   const iso = /^(20\d\d)([-/.])(\d{1,2})\2(\d{1,2})$/.exec(s)
   if (iso) return { date: exactly(Number(iso[1]), Number(iso[3]), Number(iso[4]), today), next }
@@ -79,10 +79,13 @@ function inNumbers(p: Place, i: number): Dated | null {
   }
   if (!dayFirst && !swapped) return null
   if (!isStop(after) && (Object.hasOwn(UNIT_WORDS, after.lw) || MEASURES.has(after.lw) || isCurrency(after))) return null
-  if ((before && isCurrency(before)) || (!on && a === 24 && b === 7)) return null
+  const padded = /^0|[-/.]0/.test(s) // nobody writes "04/07" for a part
+  if ((before && isCurrency(before)) || (!on && !padded && mark === '/' && a === 24 && b === 7 && !(starts && isStop(after)))) return null
   const said = { date: lastTime(month, day, today), next }
-  const large = a > 12 || b > 12, name = namesNext(ws, next), priced = isPriceEnd(before)
-  if (before && NOT_WHEN.test(before.lw)) return large && mark !== '.' ? { date: null, next } : null
+  const name = namesNext(ws, next), priced = isPriceEnd(before)
+  // "1/2 chicken", "5/6 eggs" and "5-6 eggs" say how much or how many.
+  const maybe = !padded && a < b && (mark === '/' ? b <= 8 || (b === a + 1 && b <= 10) : b - a <= 3)
+  if (before && NOT_WHEN.test(before.lw)) return mark !== '.' && (!maybe || mark !== '/') ? { date: null, next } : null
 
   if (mark === '.') { // mostly a price or a weight
     if (m[3].length < 2) return null
@@ -90,15 +93,15 @@ function inNumbers(p: Place, i: number): Dated | null {
     if (on) return !name || starts || plain ? said : null
     if (!starts) return isStop(after) && plain && priced ? said : null
     if (after?.w === '.' && after.start === ws[i].end && !isStop(ws[next + 1])) return { ...said, next: next + 1 } // "25.12. taxi"
-    if (isStop(after) || /^(?:for|on|at)$/.test(after.lw) || !otherNumber(p, next)) return null
+    if (isStop(after)) return plain && after && !ws.slice(0, from).some(isStop) ? said : null // "25.12, taxi 5000"
+    if (/^(?:for|on|at)$/.test(after.lw) || !otherNumber(p, next)) return null
     return plain || (name && isWhole(after)) ? said : name ? { date: null, next } : null
   }
-  // "1/2 chicken", "5/6 eggs" and "5-6 eggs" say how much or how many.
-  const maybe = mark === '/' ? a < b && (b <= 8 || (b === a + 1 && b <= 10)) : a <= 12
   if (on) return name && !starts && maybe ? null : said
-  if (starts) return !maybe || (name ? isWhole(after) : mark === '/') ? said : null
+  if (starts) return !maybe || !name || isWhole(after) ? said : mark === '/' || /s$/.test(after.lw) ? null : { date: null, next } // "5-6 eggs", but "5-6 cheese"?
   if (isStop(after)) return !maybe || (mark === '/' && b > 4 && priced) ? said : null
-  return a > 12 && (priced || !name) ? said : null
+  if ((a > 12 || padded) && (priced || !name)) return said
+  return mark !== '/' ? { date: null, next } : null // "tomato 12-9 5000"
 }
 
 /** "25 Dec", "25th of December 2025", "Dec 25", "25dec" at `i`. */
@@ -126,10 +129,11 @@ function withMonth(p: Place, i: number): Dated | null {
   if (before && NOT_WHEN.test(before.lw)) return unclear
   const name = namesNext(ws, next)
   if (!on && !the && !day.suffix && year === null) {
+    if (!starts && dayFirst && dayOf(ws[next]) && !isPriceEnd(before)) return unclear // "eggs 10 pcs 19 jul 18"
     if (!starts && isNameWord(before)) {
       if (dayFirst && isStop(ws[next]) && !otherNumber(p, next)) return null // "taxi 28 dec": the price is still to come
       // "Taxi 7 dec rent 300", "taxi 25 dec 5", "internet dec 25": the day, or the price of what stands before it?
-      if (name || (dayFirst ? dayOf(ws[next]) : !otherNumber(p, next))) return unclear
+      if (name || (!dayFirst && !otherNumber(p, next))) return unclear
     }
     if (starts && dayFirst && dayOf(ws[next])?.n === Number(today.slice(2, 4)) && namesNext(ws, next + 1)) return unclear // "25 dec 26 eggs": the year?
   }
@@ -163,7 +167,7 @@ function dayAlone(p: Place, i: number): Dated | null {
   if (on) return name && !starts && isPriceEnd(before) ? null : said
   if (!name) return said
   // "The 25th taxi 5000", but "the 2nd coffee" is one more coffee.
-  if (starts) return day.n > 12 || (day.n > 5 && (the || isWhole(after))) ? said : the ? unclear : null
+  if (starts) return day.n > 12 || (day.n > 5 && (the || isWhole(after))) ? said : unclear
   return isPriceEnd(before) && day.n > 12 ? said : null
 }
 

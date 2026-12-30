@@ -18,6 +18,7 @@ export function readRefund<T extends TextEntry>(text: string, read: (text: strin
   for (const purchase of [rest, `Money back ${rest}`]) {
     const entry = read(purchase)
     if (entry.draft.items.length === 1 && entry.problems.length === 0) return entry
+    if (entry.problems.some((p) => p.endsWith('(which day?)'))) return null // or the "7th" would be part of a name
   }
   return null
 }

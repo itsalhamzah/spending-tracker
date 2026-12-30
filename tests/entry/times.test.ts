@@ -15,12 +15,12 @@ describe('a count with an x, and the price of them all', () => {
     ['kebab x3 9000', '3 Kebab 9000'], ['3x kebab 9000', '3 Kebab 9000'], ['kebab 3x 9000', '3 Kebab 9000'], ['2x coffee 6000', '2 Coffee 6000'], ['x3 kebab 9000', '3 Kebab 9000'], ['kebab ×3 9000', '3 Kebab 9000'],
     ['3 x kebab 9000', '3 Kebab 9000'], ['kebab x 3 9000', '3 Kebab 9000'], ['kebab x٣ 9000', '3 Kebab 9000'], ['Kebab X3 9000', '3 Kebab 9000'], ['kebab x3 for 9000', '3 Kebab 9000'], ['kebab x3 9', '3 Kebab 9'],
     ['kebab x3 9000 cola x2 2000', '3 Kebab 9000 + 2 Cola 2000'], ['3x kebab 9000 2x cola 2000', '3 Kebab 9000 + 2 Cola 2000'], ['3x kebab 9000, 2x cola 2000', '3 Kebab 9000 + 2 Cola 2000'], ['bread x4 1000', '4 Bread 1000'], ['bread x2 500', '2 Bread 500'],
-    ['eggs x30 6000', '30 Egg 6000'], ['cola x1 1000', 'Cola 1000'], ['taxi x2 10000', '2 Taxi 10000'], ['chicken burger x2 8000', '2 Chicken Burger 8000'], ['kebab x3 $9', '3 Kebab 9'], ['I bought kebab x3 for 9000', '3 Kebab 9000'],
+    ['eggs x30 6000', '30 Egg 6000'], ['cola x1 1000', 'Cola 1000'], ['taxi x2 10000', '2 Taxi 10000'], ['chicken burger x2 8000', '2 Chicken Burger 8000'], ['kebab x3 $9', '3 Kebab 9'], ['I bought kebab x3 for 9000', '3 Kebab 9000'], ['haircut x2 yesterday 10000', '2 Haircut 10000'], ['haircut x2 25 dec 10000', '2 Haircut 10000'],
   ])('%s', (text, want) => { expect(said(text)).toBe(want) })
 })
 
 test.each([
-  ['kebab x3 at 3000 each', '3 Kebab 3000 each'], ['kebab x3 3000 each', '3 Kebab 3000 each'], ['3x kebab at 3000 each', '3 Kebab 3000 each'], ['kebab 3 x 3000', '3 Kebab 3000 each'], ['bread 3 x 250', '3 Bread 250 each'], ['eggs 30 x 250', '30 Egg 250 each'],
+  ['kebab x3 at 3000 each', '3 Kebab 3000 each'], ['kebab x3 3000 each', '3 Kebab 3000 each'], ['3x kebab at 3000 each', '3 Kebab 3000 each'], ['kebab 3 x 3000', '3 Kebab 3000 each'], ['bread 3 x 250', '3 Bread 250 each'], ['eggs 30 x 250', '30 Egg 250 each'], ['water 30 x yesterday 500', '30 Water 500 each'],
 ])('the price for each: %s', (text, want) => { expect(said(text)).toBe(want) })
 
 test.each([
@@ -31,7 +31,7 @@ test.each([
 test.each([
   ['kebab 9000 x3', '? kebab 9000 x3 (in all, or each?)'], ['bread x4 250', '? bread x4 250 (in all, or each?)'], ['kebab 9000 x3 cola 2000', '? kebab 9000 x3 cola 2000 (in all, or each?)'],
 ])('asked: %s', (text, want) => { expect(said(text)).toBe(want) })
-test.each(['coffee 2x3', 'kebab 3x3000', 'kebab x3', 'kebab x3 cola 2000', 'bread x3 milk 2000', 'kebab x3 cola x2 11000', '3x kebab 2x cola 11000', 'iphone x 500000', '9000 kebab x3', 'iphone x'])('refused: %s', (text) => { expect(read(text).problems).not.toEqual([]) })
+test.each(['coffee 2x3', 'kebab 3x3000', 'kebab x3', 'kebab x3 cola 2000', 'bread x3 milk 2000', 'kebab x3 cola x2 11000', '3x kebab 2x cola 11000', '2x tomato 9 water 56750', 'lunch 2 water 4x 57000', 'iphone x 500000', '9000 kebab x3', 'iphone x'])('refused: %s', (text) => { expect(read(text).problems).not.toEqual([]) })
 
 test('in a refund, with a day and with company', () => {
   expect(readRefund('refund kebab x3 9000', read)?.draft.items).toMatchObject([{ item: 'Kebab', quantity: 3, line_total: 9000 }])

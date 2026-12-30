@@ -65,6 +65,7 @@ const LINE = '(what was this for? Put each thing on its own line)'
 test.each([
   ['taxi 7 milk 3000', `7 ${LINE}`], // 7 milks, or 7,000?
   ['eggs 6 bread 500', `6 ${LINE}`],
+  ['tomato for 6 rice for 14000', `6 ${LINE}`], ['coffee 38 haircut for 33500', `38 ${LINE}`], ['wall paint 25 fuel 36500, taxi 5', `25 ${LINE}`],
   ['30 eggs 6 bread 500', `6 ${LINE}`],
   ['dinner 2 burgers 14', `2 ${LINE}`],
   ['taxi 7/milk 3', `taxi 7/milk 3 ${LINE}`],

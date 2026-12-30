@@ -1,4 +1,6 @@
+import { monthOf } from './calendar'
 import { guessCategory } from './categories'
+import { isDay } from './speech'
 import { isNameWord, isStop, numberAt, type Word } from './tokenize'
 import { COMMON, EDIBLE, MEAL, PLACES, niceName } from './words'
 
@@ -48,12 +50,12 @@ function companyEnd(ws: Word[], i: number): number | null {
   let from = i
   while (!isStop(ws[from - 1])) from--
   const before = ws.slice(from, i)
-  if (before.some((w) => SHARED.test(w.lw)) || !(opens || before.some((w) => isGoods(w) || isTogether(w)))) return null
+  if (before.some((w) => SHARED.test(w.lw))) return null
   const together = ws[i].w === 'with' && before.some(isTogether)
   /** Whether the price has been said, so that a name after the people starts something else: "dinner 45000 with Ali taxi 5000". */
-  const priced = before.some((_, n) => { const read = numberAt(ws, from + n); return !!read && (read.next === i || /\d{3}|k$/.test(ws[from + n].w) || (read.value ?? 0) >= 250) })
+  const priced = before.some((w, n) => { const read = numberAt(ws, from + n); return w.lw === 'each' || (!!read && (read.next === i || /\d{3}|k$/.test(ws[from + n].w) || (read.value ?? 0) >= 250)) })
   const known = (w: Word | undefined) => !!w && FIRST_NAMES.has(bare(w))
-  const capital = (w: Word | undefined) => isNameWord(w) && /^\p{Lu}/u.test(w.w) && !isGoods(w) && !BRANDS.test(bare(w)) && !PLACES.some((p) => p.split(' ')[0] === w.lw)
+  const capital = (at: number) => { const w = ws[at] as Word | undefined; return isNameWord(w) && /^\p{Lu}/u.test(w.w) && monthOf(w.lw) === null && !isDay(ws, at) && !isGoods(w) && !BRANDS.test(bare(w)) && !PLACES.some((p) => p.split(' ')[0] === w.lw) }
 
   /** One of them at `j`: "Ali", "my friend Ali", "3 friends", "Ali's family". `sure`: a capital letter alone isn't enough. */
   const someone = (j: number, sure: boolean): number | null => {
@@ -66,16 +68,16 @@ function companyEnd(ws: Word[], i: number): number | null {
     if (kin !== null) {
       end = kin + 1
       if (ws[end]?.lw === 'of' && /^(?:mine|ours)$/.test(ws[end + 1]?.lw)) end += 2
-      if (known(ws[end]) || capital(ws[end])) end++
+      if (known(ws[end]) || capital(end)) end++
     } else if (/^(?:him|her|them)$/.test(ws[j]?.lw)) end = j + 1
-    else if (known(ws[j]) || (!sure && together && capital(ws[j]))) {
+    else if (known(ws[j]) || (!sure && together && capital(j))) {
       end = j + 1
       if (/'s$/.test(ws[j].lw)) {
         if (!KIN.test(ws[end]?.lw ?? '')) return null
         end++
-      } else if (capital(ws[end])) end++ // "Ali Hassan"
+      } else if (capital(end)) end++ // "Ali Hassan"
     } else return null
-    if (isStop(ws[end]) || !isNameWord(ws[end])) return end
+    if (isStop(ws[end]) || !isNameWord(ws[end]) || isDay(ws, end)) return end
     return priced && !COMPOUND.test(ws[end].lw) ? end : null
   }
 

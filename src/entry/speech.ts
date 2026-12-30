@@ -18,7 +18,7 @@ const as = (w: Word, text: string): Word => ({ ...w, w: text, lw: text.toLowerCa
 /** Marks a place that can't be read, so the piece is reported and never saved. */
 const unreadable = (w: Word) => as(w, 'sorry')
 const isScale = (w: Word | undefined) => says(w, 'thousand|thousands|hundred|hundreds|million')
-const isDay = (ws: Word[], i: number) => dayAt(ws, i, '2026-01-01') !== null // which day it is doesn't matter here
+export const isDay = (ws: Word[], i: number) => dayAt(ws, i, '2026-01-01') !== null // which day it is doesn't matter here
 const isUnit = (w: Word | undefined) => own(UNIT_WORDS, w?.lw) !== undefined
 const afterNumber = (ws: Word[], i: number) => {
   const before = ws[i - 1]

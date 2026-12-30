@@ -16,9 +16,9 @@ describe('who came along is no part of the name', () => {
     ['dinner with Ali, Sara and Omar 45000', 'Dinner 45000'], ['dinner 45000 with friends', 'Dinner 45000'], ['dinner with friends 45000', 'Dinner 45000'], ['dinner 45000 with my family', 'Dinner 45000'],
     ['dinner with my family 45000', 'Dinner 45000'], ['dinner 45000 with my friend Ali', 'Dinner 45000'], ['dinner with 3 friends 45000', 'Dinner 45000'], ['dinner 45 with Ali', 'Dinner 45'], ['dinner with ali 45000', 'Dinner 45000'],
     ['with Ali, dinner 45000', 'Dinner 45000'], ['45000 dinner with Ali', 'Dinner 45000'], ['I had dinner with Ali for 45000', 'Dinner 45000'], ['I spent 45000 on dinner with my brother', 'Dinner 45000'],
-    ['dinner 45000 with Ali yesterday', 'Dinner 45000'], ['dinner with Ali at KFC 45000', 'Dinner 45000 at KFC'], ['dinner at KFC with Ali 45000', 'Dinner 45000 at KFC'], ['dinner 45000 at KFC with Ali', 'Dinner 45000 at KFC'],
+    ['dinner 45000 with Ali yesterday', 'Dinner 45000'], ['dinner with friends yest 45000', 'Dinner 45000'], ['dinner with Ali at KFC 45000', 'Dinner 45000 at KFC'], ['dinner at KFC with Ali 45000', 'Dinner 45000 at KFC'], ['dinner 45000 at KFC with Ali', 'Dinner 45000 at KFC'],
     ['dinner 45000 with Ali at KFC', 'Dinner 45000 at KFC'], ['cinema 16000 with the kids', 'Cinema 16000'], ['taxi 5000 with Ali, lunch 9000', 'Taxi 5000 + Lunch 9000'], ['dinner 45000 with Ali taxi 5000', 'Dinner 45000 + Taxi 5000'],
-    ['dinner 45000 with Ali and taxi 5000', 'Dinner 45000 + Taxi 5000'], ['lunch 8 with Ali taxi 5', 'Lunch 8 + Taxi 5'], ['burger 5000 with Ali', 'Burger 5000'],
+    ['dinner 45000 with Ali and taxi 5000', 'Dinner 45000 + Taxi 5000'], ['lunch 8 with Ali taxi 5', 'Lunch 8 + Taxi 5'], ['burger 5000 with Ali', 'Burger 5000'], ['2 pizzas 10000 with Ali and Sara juice 2000', '2 Pizza 10000 + Juice 2000'], ['zorblat 10000 with my family milk 3000', 'Zorblat 10000 + Milk 3000'],
     ['2 coffees with Ali 6000', '2 Coffee 6000'], ['2 coffees 6000 with Ali', '2 Coffee 6000'], ['yest dinner 45000 with Ali', 'Dinner 45000'],
     // someone the app has no name for: a capital letter, and something people do together
     ['dinner 45000 with Zorblan', 'Dinner 45000'], ['dinner with Zorblan 45000', 'Dinner 45000'],
@@ -30,6 +30,9 @@ describe('who came along is no part of the name', () => {
   })
   test('the price for each stays the price for each', () => {
     expect(read('2 coffees 3000 each with Ali')).toMatchObject({ problems: [], draft: { items: [{ item: 'Coffee', quantity: 2, unit_price: 3000 }] } })
+  })
+  test('and the day after it is a day', () => {
+    for (const day of ['November 25th', 'Wednesday', 'on 25/11', '25 Nov']) expect(read(`dinner 45000 with 2 friends ${day}`), day).toMatchObject({ problems: [], draft: { date: day === 'Wednesday' ? '2026-12-23' : '2026-11-25', items: [{ item: 'Dinner', line_total: 45000 }] } })
   })
   test('in a refund too', () => {
     expect(readRefund('refund dinner 45000 with Ali', read)?.draft.items).toMatchObject([{ item: 'Dinner', line_total: 45000 }])

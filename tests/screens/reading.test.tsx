@@ -3,8 +3,8 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
-import { listReceipts } from '../../src/db/repo'
-import { renderAt } from './helpers'
+import { listReceipts, saveReceipt } from '../../src/db/repo'
+import { renderAt, sampleDraft } from './helpers'
 
 vi.mock('../../src/sync/sync', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -37,4 +37,30 @@ test('who came along is shown, and not saved in the name', async () => {
   const [saved] = await db.items.toArray()
   expect(saved).toMatchObject({ item: 'Dinner', line_total: 45000 })
   expect(await listReceipts()).toHaveLength(1)
+})
+
+test('a shop that is one slip away is offered, and only a tap changes it', async () => {
+  for (const id of ['2026-12-01', '2026-12-02']) await saveReceipt(sampleDraft({ date: id, store: 'Mazi' }), { source: 'text', fx_rate: 1 })
+  renderAt('/')
+  await userEvent.type(await box(), 'bread 1000 at Maziy')
+  const offer = await screen.findByRole('button', { name: 'Did you mean Mazi?' })
+  expect(await box()).toHaveValue('bread 1000 at Maziy')
+  expect(screen.getByLabelText('Also read')).toHaveTextContent('at Maziy')
+  await userEvent.click(offer)
+  expect(await box()).toHaveValue('bread 1000 at Mazi')
+  expect(screen.queryByRole('button', { name: /Did you mean/ })).toBeNull()
+  await waitFor(() => expect(add()).toBeEnabled())
+  await userEvent.click(add())
+  await screen.findByText('Saved')
+  expect((await listReceipts()).filter((r) => r.store === 'Mazi')).toHaveLength(3)
+})
+
+test('without a tap it stays as typed', async () => {
+  for (const id of ['2026-12-01', '2026-12-02']) await saveReceipt(sampleDraft({ date: id, store: 'Mazi' }), { source: 'text', fx_rate: 1 })
+  renderAt('/')
+  await userEvent.type(await box(), 'bread 1000 at Maziy')
+  await screen.findByRole('button', { name: 'Did you mean Mazi?' })
+  await userEvent.click(add())
+  await screen.findByText('Saved')
+  expect((await listReceipts()).map((r) => r.store).sort()).toEqual(['Mazi', 'Mazi', 'Maziy'])
 })

@@ -10,6 +10,7 @@ import { turnedRound } from '../../domain/refund'
 import { type Category, type Currency, type DraftItem, type ParsedDraft, PAYMENT_METHOD_LABELS, type SavingsPlace } from '../../domain/types'
 import { completeDraft, draftErrors, inThousands, isOddPrice, withPrices } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
+import { shopsUsed } from '../../entry/nearShop'
 import { asLoan, parseDebtText } from '../../entry/parseDebt'
 import { readRefund } from '../../entry/refund'
 import { shortPrices } from '../../entry/shortPrices'
@@ -24,6 +25,7 @@ import { methodOf, placeFor, takePlace } from '../../money/paid-from'
 import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
 import { DebtEntry } from './DebtEntry'
+import { DidYouMean } from './DidYouMean'
 import { clearEntry, type EntryDraft, entryDraft, meantPrices, payFrom, pickCategory, pickedCategory, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
@@ -61,11 +63,11 @@ async function memory() {
   const [history, items, receipts, places] = await Promise.all([categoryHistory(), db.items.toArray(), db.receipts.toArray(), listRecords('savings')])
   // A regular payment's "store" is its own name ("Internet"), not a place.
   const stores = [...new Set(receipts.filter((r) => !r.deleted && !r.recurring_id).map((r) => r.store.trim()).filter(Boolean))]
-  return { history, last: lastPrices(items), stores, bought: boughtBefore(items, receipts), places: places.filter((p) => !p.archived) }
+  return { history, last: lastPrices(items), stores, shops: shopsUsed(receipts), bought: boughtBefore(items, receipts), places: places.filter((p) => !p.archived) }
 }
 type Memory = Awaited<ReturnType<typeof memory>>
 const NOTHING_BOUGHT: Bought = { items: [], places: [] }
-const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], bought: NOTHING_BOUGHT, places: [] }
+const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], shops: [], bought: NOTHING_BOUGHT, places: [] }
 /** When it can't be read, purchases can still be added, with the category their words suggest. */
 const recall = () => memory().catch(() => NO_MEMORY)
 
@@ -270,6 +272,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
           {readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
         </div>
       )}
+      {!debt && rested && known && <DidYouMean text={draft.text} draft={entry.draft} shops={known.shops} />}
       {!debt && rested && entry.problems.length > 0 && (
         <ul aria-label="Not read" className="space-y-1 py-1 text-sm text-warn">
           {entry.problems.map((p, i) => <li key={i}>{unread(p)}</li>)}

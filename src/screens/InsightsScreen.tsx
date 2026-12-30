@@ -14,8 +14,10 @@ import { CATEGORY_COLORS, CHART, compactNumber } from '../insights/colors'
 import { categoryChange, comparedWith, priceMoves } from '../insights/habits'
 import { type PricePoint, priceHistory, purchasesOf } from '../insights/prices'
 import { monthlySummary } from '../insights/summary'
+import { unexplainedIn } from '../insights/unexplained'
 import { AmountText, BigAmount } from './components/Amount'
 import { CategoryDisc } from './components/discs'
+import { signedAmount } from './components/saved-toast'
 import { Screen } from './components/Screen'
 import { cardClass, Field, inputClass, secondaryButton, SectionTitle, smallButton } from './components/ui'
 import { useToday } from '../hooks/useToday'
@@ -38,8 +40,8 @@ export function InsightsScreen() {
     // This month and the one before, so each category can show its change.
     const from = `${addMonths(month, -1)}-01`
     const to = `${month}-31`
-    const [items, income, payments] = await Promise.all([itemsBetween(from, to), listRecords('income'), paymentsBetween(from, to)])
-    return { month, items, income, payments }
+    const [items, income, payments, moves] = await Promise.all([itemsBetween(from, to), listRecords('income'), paymentsBetween(from, to), listRecords('moves')])
+    return { month, items, income, payments, unexplained: unexplainedIn(month, moves, income) }
   }, [month])
   // Everything ever bought, for the prices: read once, not for each month, and the month above doesn't wait for it.
   const everything = useLiveQuery(() => db.items.toArray(), [])
@@ -56,7 +58,7 @@ export function InsightsScreen() {
           <ChevronRight size={22} aria-hidden="true" />
         </button>
       </div>
-      {data?.month === month && <MonthView month={month} today={today} items={data.items} income={data.income} payments={data.payments} />}
+      {data?.month === month && <MonthView month={month} today={today} items={data.items} income={data.income} payments={data.payments} unexplained={data.unexplained} />}
       {data?.month === month && moves.length > 0 && (
         <>
           <SectionTitle>Prices that moved</SectionTitle>
@@ -87,19 +89,30 @@ export function InsightsScreen() {
 
 const arrowClass = 'flex h-11 w-11 items-center justify-center rounded-full text-muted active:bg-line disabled:opacity-30'
 
-function MonthView({ month, today, items, income, payments }: { month: string; today: string; items: Item[]; income: Income[]; payments: Set<string> }) {
+function MonthView({ month, today, items, income, payments, unexplained }: {
+  month: string; today: string; items: Item[]; income: Income[]; payments: Set<string>; unexplained: number
+}) {
   const { hideAmounts } = useSettings()
   const label = monthLabel(month)
   const summary = monthlySummary(items, month, income)
   const change = categoryChange(items, month, today)
   const against = comparedWith(month, today)
-  const inOut = (
+  const inOut = (summary.in_iqd !== 0 || summary.total_iqd !== 0) && (
     <p className="mt-1.5 text-sm text-muted tabular-nums">
       In <span className="amount">{formatPlain(summary.in_iqd, 'IQD')}</span> · Out <span className="amount">{formatPlain(summary.total_iqd, 'IQD')}</span>
     </p>
   )
+  const gap = unexplained !== 0 && (
+    <Link to={`/history?kind=moves&month=${month}`} className={`${cardClass} mt-3 flex min-h-11 items-center gap-3 px-3 py-2 active:bg-line`}>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">Unexplained</span>
+        <span className="block text-sm text-muted">{unexplained < 0 ? 'Gone, but not written down' : 'More than was written down'}</span>
+      </span>
+      <span className={`amount font-medium tabular-nums ${unexplained < 0 ? 'text-warn' : ''}`}>{signedAmount(unexplained, 'IQD')}</span>
+    </Link>
+  )
   if (!summary.byDay.some((d) => d.total_iqd !== 0))
-    return <><p className="text-muted">Nothing spent in {label}.</p>{summary.in_iqd !== 0 && inOut}</>
+    return <><p className="text-muted">Nothing spent in {label}.</p>{inOut}{gap}</>
 
   // Sorted bars rather than a donut: lengths are easier to compare than angles, and every row has room for its label.
   const ranked = summary.byCategory.filter((c) => c.total_iqd > 0)
@@ -116,6 +129,7 @@ function MonthView({ month, today, items, income, payments }: { month: string; t
       <p className="mb-1 text-sm text-muted">Spent, with payments</p>
       <div aria-label={`Spent in ${label}`}><BigAmount value={summary.total_iqd} /></div>
       {inOut}
+      {gap}
 
       <SectionTitle>By category</SectionTitle>
       <ul aria-label="Spending by category" className={`${cardClass} divide-y divide-line overflow-hidden`}>

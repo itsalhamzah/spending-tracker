@@ -15,6 +15,9 @@ export interface Settings {
   sheetTrouble: SheetTrouble | null
   /** The newest monthly copy of the Sheet in Drive; null before the first one, undefined until a Google script that makes them has said. */
   lastBackup?: { date: string; url: string } | null
+  /** The day he last compared everyday money with what he has, also when it matched; and until when the reminder to do so stays away. */
+  countedOn: string | null
+  countLater: string | null
   /** Blurs every amount, for when someone else can see the screen. */
   hideAmounts: boolean
   scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated
@@ -37,6 +40,8 @@ const DEFAULTS: Settings = {
   sheetId: null,
   skippedRows: 0,
   sheetTrouble: null,
+  countedOn: null,
+  countLater: null,
   hideAmounts: false,
   scriptOutdated: false,
   paymentDetails: null,

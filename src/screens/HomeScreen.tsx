@@ -9,6 +9,7 @@ import { useSettings } from '../hooks/useSettings'
 import { saveSettings } from '../settings'
 import { BalanceHeader } from './components/BalanceHeader'
 import { BudgetBanner } from './components/BudgetBanner'
+import { CountReminder } from './components/CountReminder'
 import { DueSoon } from './components/DueSoon'
 import { StartingMoney } from './components/EverydayMoney'
 import { MonthPace } from './components/MonthPace'
@@ -57,6 +58,7 @@ export function HomeScreen() {
       </div>
       <QuickEntry autoFocus={location.pathname === '/add'} />
       <SheetWarning />
+      {balances?.moneyEntered && <CountReminder everyday={balances.everyday} />}
       <BudgetBanner />
       <DueSoon />
       <Recent><MonthPace /></Recent>

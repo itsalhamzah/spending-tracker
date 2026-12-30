@@ -2,6 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { saveRecord } from '../../db/records'
 import { localDate } from '../../domain/dates'
 import { formatForInput, parseAmount } from '../../domain/money'
+import { saveSettings } from '../../settings'
 import { AmountInput } from './AmountInput'
 import { useGuardedSave } from './guarded-save'
 import { savedRecordWithUndo, signedAmount } from './saved-toast'
@@ -12,10 +13,15 @@ import { cardClass, primaryButton, secondaryButton } from './ui'
 /** Saves what he really has, as the difference from what the app thinks he has. */
 async function saveEveryday(actual: number, everyday: number) {
   const diff = actual - everyday
-  if (diff === 0) return
+  if (diff === 0) {
+    saveSettings({ countedOn: localDate() })
+    showToast('It matches')
+    return
+  }
   const saved = await saveRecord('moves', {
     date: localDate(), type: 'update', savings_id: null, amount: diff, currency: 'IQD', fx_rate: 1, amount_iqd: diff, note: 'Balance update',
   })
+  saveSettings({ countedOn: localDate() })
   showToast(savedRecordWithUndo('moves', saved.id, `Everyday balance · ${signedAmount(diff, 'IQD')}`))
 }
 

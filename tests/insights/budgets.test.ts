@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Budget } from '../../src/domain/types'
-import { budgetAlert, budgetStatus, type MonthBudget, monthBudgets, monthProgress, perDayLeft } from '../../src/insights/budgets'
+import { budgetAlert, budgetStatus, type MonthBudget, monthBudgets, monthProgress, paceMark, perDayLeft } from '../../src/insights/budgets'
 import { item } from './fixtures'
 
 test('budgetStatus thresholds', () => {
@@ -83,4 +83,64 @@ test('perDayLeft rounds down to 250 IQD, and is exact when that would be 0', () 
   expect(perDayLeft({ spent_iqd: 99_999, limit_iqd: 100_000, days_left: 3 })).toBe(1) // never 0 while money is left
   expect(perDayLeft({ spent_iqd: 150_000, limit_iqd: 150_000, days_left: 21 })).toBeNull()
   expect(perDayLeft({ spent_iqd: 0, limit_iqd: 150_000, days_left: 0 })).toBeNull()
+})
+
+/** One category on one day: `paid` by a regular payment and `bought` otherwise, against a limit. */
+function onDay(today: string, limit: number, paid: number, bought: number, category: Budget['category'] = 'Transport') {
+  const month = today.slice(0, 7)
+  const items = [item({ date: `${month}-01`, category, amount_iqd: paid, receipt_id: 'loan' }), item({ date: `${month}-01`, category, amount_iqd: bought })]
+  return monthBudgets(items, [budget(category, limit)], month, today, new Set(['loan']))[0]
+}
+
+test('rent of two thirds of the Bills limit on the 1st is no warning, marked Paid or typed by hand', () => {
+  for (const b of [onDay('2026-11-01', 450_000, 300_000, 0, 'Bills'), onDay('2026-11-01', 450_000, 0, 300_000, 'Bills')]) {
+    expect(b).toMatchObject({ level: 'ok', spent_iqd: 300_000 })
+    expect(budgetAlert(b)).toBeNull()
+    expect(paceMark(b)).toBeNull() // bills have no pace
+  }
+})
+
+test('Bills say something only when the limit is reached', () => {
+  expect(onDay('2026-11-01', 450_000, 0, 385_000, 'Bills').level).toBe('ok') // 85% on day 1, every month
+  expect(onDay('2026-11-20', 450_000, 300_000, 149_999, 'Bills').level).toBe('ok')
+  expect(budgetAlert(onDay('2026-11-20', 450_000, 300_000, 150_000, 'Bills'))).toBe('Bills: over budget (100%)')
+})
+
+test('elsewhere the pace is of the rest: what is left of the limit after the regular payments', () => {
+  // A payment of 300,000 leaves 150,000. A third of the month has passed on day 10.
+  expect(onDay('2026-11-10', 450_000, 300_000, 0).level).toBe('ok')
+  expect(onDay('2026-11-10', 450_000, 300_000, 50_000).level).toBe('ok') // 78% in all, and right on pace
+  expect(onDay('2026-11-10', 450_000, 300_000, 55_000).level).toBe('ahead')
+  const fast = onDay('2026-11-10', 450_000, 300_000, 90_000)
+  expect(budgetAlert(fast)).toBe('Transport: 86% used, ahead of pace')
+})
+
+test('80% is of the rest too, so a payment of 85% is quiet until most of what it leaves has gone', () => {
+  expect(onDay('2026-11-01', 100_000, 85_000, 0).level).toBe('ok')
+  expect(onDay('2026-11-28', 100_000, 85_000, 11_000).level).toBe('ok')
+  expect(budgetAlert(onDay('2026-11-28', 100_000, 85_000, 12_000))).toBe('Transport: 97% of budget used')
+  expect(onDay('2026-11-28', 100_000, 0, 80_000).level).toBe('warn') // without payments, as before
+})
+
+test('the limit counts everything, and money back lowers it', () => {
+  expect(onDay('2026-11-01', 100_000, 100_000, 0).level).toBe('over')
+  expect(onDay('2026-11-01', 100_000, 95_000, 5_000).level).toBe('over')
+  expect(onDay('2026-11-01', 100_000, 110_000, -20_000)).toMatchObject({ level: 'ok', spent_iqd: 90_000 }) // nothing left after the payment, yet not over
+  expect(onDay('2026-11-10', 100_000, 50_000, -5_000)).toMatchObject({ level: 'ok', spent_iqd: 45_000 })
+  // A regular payment that was refunded: only what was spent after that counts, on the bar and in the words.
+  const refunded = onDay('2026-11-10', 100_000, -20_000, 52_000)
+  expect(refunded).toMatchObject({ level: 'ok', spent_iqd: 32_000 })
+  expect(refunded.ratio).toBeLessThan(paceMark(refunded)!)
+})
+
+test('the line for today on the bar agrees with the words: right of it is ahead of pace', () => {
+  expect(paceMark(onDay('2026-11-10', 450_000, 300_000, 0))).toBeCloseTo((300 + 50) / 450)
+  expect(paceMark(onDay('2026-11-10', 450_000, 0, 0))).toBeCloseTo(1 / 3)
+  expect(paceMark(monthBudgets([], [budget('Food', 1000)], '2026-10', '2026-11-10')[0])).toBeNull()
+  for (const day of ['04', '10', '17', '26'])
+    for (const paid of [0, 40_000, 85_000])
+      for (let bought = 0; bought < 100_000 - paid; bought += 2_500) {
+        const b = onDay(`2026-11-${day}`, 100_000, paid, bought)
+        if (bought / (100_000 - paid) < 0.8) expect(b.level !== 'ok').toBe(b.ratio > paceMark(b)! + 1e-9)
+      }
 })

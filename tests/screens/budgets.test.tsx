@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { saveReceipt, setBudget } from '../../src/db/repo'
+import { saveRecord } from '../../src/db/records'
 import type { Category } from '../../src/domain/types'
 import { completeDraft } from '../../src/domain/validate'
+import { payRecurring } from '../../src/money/payments'
 import { pushPending } from '../../src/sync/sync'
 import { renderAt } from './helpers'
 
@@ -113,4 +115,41 @@ test('clearing a limit removes it, and letters cannot be typed', async () => {
   await userEvent.tab()
   await waitFor(async () => expect((await db.budgets.get('Food'))!.monthly_limit_iqd).toBe(0))
   expect(within(screen.getByRole('group', { name: 'Food' })).queryByRole('progressbar')).toBeNull()
+})
+
+const line = (row: HTMLElement) => row.querySelector<HTMLElement>('[style*="left"]')
+/** A regular payment, paid on the 1st of December. */
+async function paidOnThe1st(category: Category, amount: number) {
+  vi.setSystemTime(new Date('2026-12-01T12:00:00+03:00'))
+  const r = await saveRecord('recurring', { name: 'Regular', category, amount, varies: false, currency: 'IQD', every_months: 1, due_day: 1, next_due: '2026-12-01', pay_from: 'everyday', active: true })
+  await payRecurring(r.id, { amount, date: '2026-12-01', fxRate: 1 })
+}
+
+test('rent on the 1st: no warning on Home, and Budgets says what is left instead of an amount a day', async () => {
+  await setBudget('Bills', 450_000)
+  await setBudget('Café', 5_000)
+  await paidOnThe1st('Bills', 300_000)
+  await spend('Café', 5_600, '2026-12-01')
+  const home = renderAt('/')
+  // Only the café is named: with a second one it would say "2 budgets over or close".
+  expect(await screen.findByRole('link', { name: 'Café: over budget (112%)' })).toBeInTheDocument()
+  home.unmount()
+
+  renderAt('/budgets')
+  const row = await screen.findByRole('group', { name: 'Bills' })
+  expect(await within(row).findByText('66% used')).toBeInTheDocument()
+  expect(within(row).getByText('300,000 / 450,000 IQD')).toBeInTheDocument()
+  expect(row).toHaveTextContent('150,000 IQD left this month')
+  expect(line(row)).toBeNull()
+  expect(screen.getByText(/^Monthly limits/)).toHaveTextContent('Bills and regular payments count in full, but not towards the pace.')
+})
+
+test('with a regular payment in another category, the line for today starts after it', async () => {
+  await setBudget('Transport', 400_000)
+  await paidOnThe1st('Transport', 300_000)
+  renderAt('/budgets')
+  const row = await screen.findByRole('group', { name: 'Transport' })
+  expect(await within(row).findByText('75% used')).toBeInTheDocument()
+  expect(parseFloat(line(row)!.style.left.replace('calc(', ''))).toBeCloseTo(75 + 25 / 31)
+  expect(row).toHaveTextContent('About 3,000 IQD a day for the rest of the month') // 100,000 over 31 days
 })

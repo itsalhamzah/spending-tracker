@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, ChevronRight, CircleAlert } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { itemsBetween, listBudgets } from '../../db/repo'
+import { itemsBetween, listBudgets, paymentsBetween } from '../../db/repo'
 import { budgetAlert, monthBudgets } from '../../insights/budgets'
 import { useToday } from '../../hooks/useToday'
 
@@ -11,8 +11,8 @@ export function BudgetBanner() {
   const month = today.slice(0, 7)
   const budgets = useLiveQuery(
     async () => {
-      const [items, limits] = await Promise.all([itemsBetween(`${month}-01`, `${month}-31`), listBudgets()])
-      return monthBudgets(items, limits, month, today).filter((b) => b.level === 'warn' || b.level === 'over')
+      const [items, limits, payments] = await Promise.all([itemsBetween(`${month}-01`, `${month}-31`), listBudgets(), paymentsBetween(`${month}-01`, `${month}-31`)])
+      return monthBudgets(items, limits, month, today, payments).filter((b) => b.level === 'warn' || b.level === 'over')
     },
     [month, today], [])
   if (!budgets.length) return null

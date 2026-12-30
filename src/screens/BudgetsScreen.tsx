@@ -1,11 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AlertTriangle, ChevronDown, CircleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { itemsBetween, listBudgets, setBudget } from '../db/repo'
+import { itemsBetween, listBudgets, paymentsBetween, setBudget } from '../db/repo'
 import { monthLabel } from '../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../domain/money'
 import { CATEGORIES, type Category } from '../domain/types'
-import { type BudgetLevel, type MonthBudget, monthBudgets, monthProgress, perDayLeft } from '../insights/budgets'
+import { type BudgetLevel, hasPace, type MonthBudget, monthBudgets, monthProgress, paceMark, perDayLeft } from '../insights/budgets'
 import { pushPending } from '../sync/sync'
 import { AmountText } from './components/Amount'
 import { AmountInput } from './components/AmountInput'
@@ -21,8 +21,8 @@ export function BudgetsScreen() {
   const today = useToday()
   const month = today.slice(0, 7)
   const data = useLiveQuery(async () => {
-    const budgets = await listBudgets()
-    return { budgets, status: monthBudgets(await itemsBetween(`${month}-01`, `${month}-31`), budgets, month, today) }
+    const [budgets, items, payments] = await Promise.all([listBudgets(), itemsBetween(`${month}-01`, `${month}-31`), paymentsBetween(`${month}-01`, `${month}-31`)])
+    return { budgets, status: monthBudgets(items, budgets, month, today, payments) }
   }, [month, today])
   const progress = monthProgress(month, today)
   // What is being typed, per category, until the field loses focus.
@@ -87,6 +87,7 @@ export function BudgetsScreen() {
         {none
           ? 'No limits yet. Type a monthly limit in IQD beside what you want to watch: one or two work better than many.'
           : `Monthly limits in IQD · ${monthLabel(month)} · day ${progress.day} of ${progress.days}. The line on each bar is today: spending left of it is on pace.`}
+        {data.status.some((b) => b.bills_iqd) && ' Bills and regular payments count in full, but not towards the pace.'}
       </p>
       {!none && cards(CATEGORIES.filter((c) => limited.has(c)))}
       {rest.length > 0 && !none && (
@@ -101,6 +102,7 @@ export function BudgetsScreen() {
 }
 
 function Progress({ status }: { status: MonthBudget }) {
+  const mark = paceMark(status)
   const perDay = perDayLeft(status)
   return (
     <div className="mt-3">
@@ -109,8 +111,8 @@ function Progress({ status }: { status: MonthBudget }) {
           aria-valuenow={Math.round(status.ratio * 100)} className="h-2 overflow-hidden rounded-full bg-line">
           <div className={`h-full rounded-full ${LEVEL_BAR[status.level]}`} style={{ width: `${Math.min(1, Math.max(0, status.ratio)) * 100}%` }} />
         </div>
-        {status.day_share > 0 && status.day_share < 1 && (
-          <span aria-hidden="true" className="absolute -top-1 h-4 w-0.5 rounded bg-text" style={{ left: `calc(${status.day_share * 100}% - 1px)` }} />
+        {mark !== null && (
+          <span aria-hidden="true" className="absolute -top-1 h-4 w-0.5 rounded bg-text" style={{ left: `calc(${mark * 100}% - 1px)` }} />
         )}
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-sm">
@@ -118,7 +120,7 @@ function Progress({ status }: { status: MonthBudget }) {
         <LevelLabel status={status} />
       </div>
       {status.level !== 'over' && perDay !== null && (
-        <p className="mt-0.5 text-sm text-muted"><AmountText>{`About ${formatAmount(perDay, 'IQD')} a day for the rest of the month`}</AmountText></p>
+        <p className="mt-0.5 text-sm text-muted"><AmountText>{hasPace(status.category) ? `About ${formatAmount(perDay, 'IQD')} a day for the rest of the month` : `${formatAmount(status.limit_iqd - status.spent_iqd, 'IQD')} left this month`}</AmountText></p>
       )}
     </div>
   )

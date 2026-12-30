@@ -1,7 +1,10 @@
 import { addDays } from '../domain/dates'
 import { parseAmount, parseQuantity } from '../domain/money'
 import type { Currency, PaymentMethod, Unit } from '../domain/types'
+import { dateAt, daysFrom } from './calendar'
+import { withoutCompany } from './company'
 import { isNoName, repair } from './speech'
+import { ALL_OR_EACH } from './times'
 import {
   BACK_REFERENCES, CARD_KINDS, DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, FILLERS, HELPERS, LINK_PHRASES, LINKS, NEVER_OPENING, NEVER_PHRASES, NEVER_SPENDING, NOISE, NOT_SPENDING, OPENERS, ORDERS,
   PAST_VERBS, PURPOSE, PURPOSE_AFTER_TO, ROUGHLY, SMALL_NUMBERS, SOFT_OPENERS, SOMEONE, SPEAKER, SPOKEN_VERBS, TENS, THING, UNIT_WORDS, WEEKDAYS, type VerbKind,
@@ -27,7 +30,7 @@ export type VerbTok = At & {
 export type Tok = NumTok | VerbTok
   | (At & { k: 'unit'; unit: Unit })
   | (At & { k: 'break'; mark: 'comma' | 'colon' | 'sentence' | 'line' })
-  | (At & { k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad' })
+  | (At & { k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad' | 'ask' }) // `ask`: a day or a count that isn't clear
 
 export type Word = At & { lw: string }
 
@@ -178,33 +181,61 @@ export function numberAt(ws: Word[], i: number): Reading | null {
 
 const PAYMENTS: Record<string, PaymentMethod> = { zaincash: 'zaincash', cash: 'cash', card: 'card', fib: 'fib', qi: 'qi' }
 const DAYS: [string, number][] = [
-  ['earlier today', 0], ['a couple of? days ago', -2], ['the? day before yesterday', -2], ['yesterday morning|afternoon|evening|night?', -1], ['last night', -1], ['a day ago', -1], ['a week ago', -7],
+  ['earlier today', 0], ['a couple of? days ago', -2], ['the? day before yesterday', -2], ['yesterday|yest|yday morning|afternoon|evening|night?', -1], ['last night', -1], ['a day ago', -1], ['a week ago', -7],
   ["today|tonight|today's|tonight's", 0], ["yesterday's", -1], ['this morning|afternoon|evening|noon', 0],
 ]
 const DAY_NAME = 'sunday|monday|tuesday|wednesday|thursday|friday|saturday'
 
-/** A day at `i` ("last night", "two days ago", "on Friday"): how many days back, and where it ends. */
-export function dayAt(ws: Word[], i: number, today: string): { back: number; next: number } | null {
+const SHORT_DAY = 'sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat'
+/** What the word after "sun" or "mon" says that they are no day: "sun cream", "Sun tablets", "Mon Cheri". */
+const NO_DAY = /^(?:cheri|creams?|screens?|glass(?:es)?|block|flowers?|lotion|hats?|shades?|visors?|oil|tan|dress|roof|light|dried|beds?|umbrellas?|spf|protection|tablets?|powder|detergent|dishwasher|liquid|soap|chips|cola)$/
+/** Whether "fri" from `i` to `next` is a day there, and no part of a name ("black fri tv") or a day to come ("by fri"). */
+function isShortDay(ws: Word[], i: number, next: number): boolean {
+  const before = ws[i - 1], after = ws[next]
+  if (!isStop(after) && NO_DAY.test(after.lw)) return false
+  if (next - 2 >= i && /^(?:last|this)$/.test(ws[next - 2].lw)) return true
+  if (ws[i].lw === 'on') return isStop(before) || isStop(after) || /^\d/.test(after.w)
+  return isStop(before) ? !isStop(after) : /^\d/.test(before.w) || isCurrency(before)
+}
+
+/** `back`: how many days ago, below zero, or null when it isn't clear which day is meant. `dated`: said by its date. */
+export interface Day { back: number | null; next: number; dated?: boolean }
+/** A day at `i` ("last night", "two days ago", "on Friday", "25/12"): how many days back, and where it ends. */
+export function dayAt(ws: Word[], i: number, today: string): Day | null {
   for (const [phrase, back] of DAYS) { const next = phraseAt(ws, i, phrase); if (next) return { back, next } }
+  const dated = (date: string | null, next: number): Day => ({ back: date === null ? null : daysFrom(today, date), next, dated: true })
+  const found = dateAt(ws, i, today)
+  if (found) return dated(found.date, found.next)
   const n = own(SMALL_NUMBERS, ws[i].lw) ?? (/^\d{1,2}$/.test(ws[i].w) ? Number(ws[i].w) : null)
   if (n && phraseAt(ws, i + 1, 'days ago')) return { back: -n, next: i + 3 }
-  const last = phraseAt(ws, i, `on? last ${DAY_NAME}`) !== null
-  const next = phraseAt(ws, i, `on? last|this? ${DAY_NAME} morning|afternoon|evening|night?`)
+  const weekday = (date: string) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d).getDay() }
+  /** "Friday 25/12" and "Friday, 18 December", when that day was a Friday. The words start at `i` and the date at `at`. */
+  const alsoDated = (at: number, named: number): Day | null => {
+    const more = ws[at]?.w === ',' ? at + 1 : at
+    const same = isStop(ws[more]) ? null : dateAt(ws, more, today, i)
+    return same?.date && weekday(same.date) === named ? dated(same.date, same.next) : null
+  }
+  const last = phraseAt(ws, i, `on? last ${DAY_NAME}|${SHORT_DAY}`) !== null
+  const next = phraseAt(ws, i, `on? last|this? ${DAY_NAME}|${SHORT_DAY} morning|afternoon|evening|night?`)
   if (!next) return null
-  const named = WEEKDAYS.indexOf(ws.slice(i, next).find((w) => WEEKDAYS.includes(w.lw))!.lw)
-  const [y, m, d] = today.split('-').map(Number)
-  const back = (new Date(y, m - 1, d).getDay() - named + 7) % 7
+  const said = ws.slice(i, next).find((w) => /^(?:sun|mon|tue|wed|thu|fri|sat)/.test(w.lw))!.lw
+  const named = WEEKDAYS.findIndex((d) => d.startsWith(said.slice(0, 3)))
+  const both = alsoDated(next, named)
+  if (both) return both
+  if (!WEEKDAYS.includes(said) && !isShortDay(ws, i, next)) return null
+  const back = (weekday(today) - named + 7) % 7
   return { back: -(back === 0 && last ? 7 : back) + 0, next }
 }
 
-/** `twoDays`: two different days were said, and one entry has one day. */
-export interface Tokens { toks: Tok[]; payment: PaymentMethod | null; date: string | null; dollarSign: boolean; twoDays: boolean }
+/** `twoDays`: two different days were said, and one entry has one day. `dated`: a day was said by its date. `company`: "with Ali", as typed. */
+export interface Tokens { toks: Tok[]; payment: PaymentMethod | null; date: string | null; dollarSign: boolean; twoDays: boolean; dated: boolean; company: string | null }
 
-/** Reads the words, takes out the payment method, the day and the words that say nothing, and marks numbers, units and verbs. */
-export function tokenize(text: string, today: string): Tokens {
-  const ws = repair(split(text))
+/** Reads the words, takes out the payment method, the day, who came along and the words that say nothing, and marks numbers, units and verbs. */
+export function tokenize(text: string, today: string, keepCompany = false): Tokens {
+  const said = repair(split(text))
+  const { ws, company } = keepCompany ? { ws: said, company: [] } : withoutCompany(said)
   const toks: Tok[] = []
-  let twoDays = false
+  let twoDays = false, dated = false
   let payment: PaymentMethod | null = null
   let date: string | null = null
   const span = (i: number, next: number): At => ({ start: ws[i].start, end: ws[next - 1].end, w: next === i + 1 ? ws[i].w : text.slice(ws[i].start, ws[next - 1].end) }) // a repaired word as it was meant
@@ -212,7 +243,7 @@ export function tokenize(text: string, today: string): Tokens {
   const atStart = () => !prev() || prev()!.k === 'break'
   const clause = () => toks.slice(toks.findLastIndex((t) => t.k === 'break') + 1)
   const isPrice = (t: Tok) => t.k === 'num' && (!!t.cur || (t.value ?? parseAmount(t.raw, 'IQD') ?? 0) >= 250)
-  const add = (i: number, next: number, k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad') => { toks.push({ ...span(i, next), k }); return next }
+  const add = (i: number, next: number, k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad' | 'ask') => { toks.push({ ...span(i, next), k }); return next }
 
   for (let i = 0; i < ws.length;) {
     const { lw, w } = ws[i]
@@ -241,6 +272,8 @@ export function tokenize(text: string, today: string): Tokens {
     // When and how it was paid
     const day = dayAt(ws, i, today)
     if (day) {
+      if (day.back === null) { i = add(i, day.next, 'ask'); continue }
+      if (day.dated) dated = true
       const said = addDays(today, day.back)
       if (date && date !== said) twoDays = true
       date = said
@@ -334,6 +367,7 @@ export function tokenize(text: string, today: string): Tokens {
     }
     const link = firstPhrase(ws, i, LINK_PHRASES)
     if (link) { i = add(i, link, 'link'); continue }
+    if (w === ALL_OR_EACH) { i = add(i, i + 1, 'ask'); continue }
     if (lw === 'x' || lw === '×') { i = add(i, i + 1, 'x'); continue }
     if (lw === 'each') { i = add(i, phraseAt(ws, i, 'each one|way|time') ?? i + 1, 'each'); continue }
     const plus = lw === '+' || (lw === 'plus' && !!prev() && isPrice(prev()!))
@@ -360,7 +394,7 @@ export function tokenize(text: string, today: string): Tokens {
   }
   // "apples, 3 kilos, 4,500": the measure belongs to the name before it.
   const joined = toks.filter((t, i) => !(t.k === 'break' && t.mark === 'comma' && toks[i - 1]?.k === 'word' && toks[i + 1]?.k === 'num' && toks[i + 2]?.k === 'unit' && (!toks[i + 3] || toks[i + 3].k === 'break')))
-  return { toks: joined, payment, date, dollarSign: text.includes('$'), twoDays }
+  return { toks: joined, payment, date, dollarSign: text.includes('$'), twoDays, dated, company: company.map((c) => text.slice(c.start, c.end)).join(', ') || null }
 }
 
 /** "Last month rent", "last month electricity bill": which bill it is, not the day it was paid. */

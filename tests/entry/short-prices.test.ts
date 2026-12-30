@@ -65,11 +65,12 @@ const LINE = '(what was this for? Put each thing on its own line)'
 test.each([
   ['taxi 7 milk 3000', `7 ${LINE}`], // 7 milks, or 7,000?
   ['eggs 6 bread 500', `6 ${LINE}`],
+  ['tomato for 6 rice for 14000', `6 ${LINE}`], ['coffee 38 haircut for 33500', `38 ${LINE}`], ['wall paint 25 fuel 36500, taxi 5', `25 ${LINE}`],
   ['30 eggs 6 bread 500', `6 ${LINE}`],
   ['dinner 2 burgers 14', `2 ${LINE}`],
   ['taxi 7/milk 3', `taxi 7/milk 3 ${LINE}`],
-  ['25 dec taxi 5', '25 dec taxi 5 (which day?)'],
-  ['25/12 taxi 5000', `25/12 taxi 5000 ${LINE}`],
+  ['taxi 25 dec 5', 'taxi 25 dec 5 (which day?)'], // 25,000 on the 5th, or 5,000 on the 25th?
+  ['eggs 6/12 5000', `eggs 6/12 5000 ${LINE}`],
   ['taxi 7 at Mazi burger 3000', `7 ${LINE}`],
   ['burger 2 pepsi 8000', `2 ${LINE}`],
   ['KFC 9 taxi 4', `9 ${LINE}`],

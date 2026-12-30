@@ -1,6 +1,7 @@
 import { localDate } from '../domain/dates'
 import { parseAmount, westernDigits } from '../domain/money'
 import type { Currency, PaymentMethod } from '../domain/types'
+import { commaSlip } from './commaSlip'
 
 /*
  * What he pastes rather than says: the last lines of a receipt ("TOTAL IQD 10,250", "Cash 15,000", "Change 4,750") and a bank's
@@ -118,8 +119,9 @@ export function cardPurchase(message: string, today: string): CardPurchase | nul
   const others = amounts.reduce((left, a) => left.replace(a, ''), shops.length ? rest.replace(SHOP, '') : rest)
   if (date === undefined || amounts.length !== 1 || shops.length !== 1 || /\d/.test(others)) return null
   const currency = currencyOf(amounts[0])!
-  const amount = parseAmount(new RegExp(NUM).exec(amounts[0])![0].replace(/(?<=,\d{3})\.000$/, ''), currency) // the fils may have three digits
-  if (amount === null || amount < (currency === 'IQD' ? 250 : 0.01)) return null
+  const num = new RegExp(NUM).exec(amounts[0])![0].replace(/(?<=,\d{3})\.000$/, '') // the fils may have three digits
+  const amount = parseAmount(num, currency)
+  if (amount === null || commaSlip(num, currency) !== null || amount < (currency === 'IQD' ? 250 : 0.01)) return null
   const payment: PaymentMethod | null = /\bqi\b/i.test(text) ? 'qi' : /\bfib\b/i.test(text) ? 'fib' : /\bzain\s?cash\b/i.test(text) ? 'zaincash' : /\b(?:card|visa|mastercard|pos)\b/i.test(text) ? 'card' : null
   return { shop: shops[0], amount, currency, date, payment }
 }

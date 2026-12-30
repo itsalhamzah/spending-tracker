@@ -1,11 +1,14 @@
 import { parseAmount, parseQuantity, round2, westernDigits } from '../domain/money'
 import type { Category, Currency, DraftItem, ParsedDraft, Unit } from '../domain/types'
+import { commaSlip } from './commaSlip'
 import { cardPurchase, isBankMessage, plainTotals, type SummaryLine, summaryLines, withoutLines } from './pasted'
 import { withoutPauses } from './speech'
+import { ALL_OR_EACH } from './times'
 import { type NumTok, type Tok, tokenize, type VerbTok } from './tokenize'
 import { COMMON, COUNTED, DAY_NAME, EDIBLE, FILLERS, FROM_SOMEONE, GIVER, HIDDEN_NUMBER, isNumbered, MEAL, MEASURES, MONEY_FROM, niceName, NO_ITEM, NOT_SHOPS, NOT_SPENT, PLACES, PLANS, RIDES, TECHNICAL, VERB_NOUNS, type VerbKind } from './words'
 
-export interface TextEntry { draft: ParsedDraft; problems: string[] } // problems: the segments it couldn't read, as typed
+/** `problems`: the segments it couldn't read, as typed. `company`: who came along ("with Ali"), which isn't saved. */
+export interface TextEntry { draft: ParsedDraft; problems: string[]; company?: string }
 
 type Read = Omit<DraftItem, 'original_text' | 'category'>
 interface Thing {
@@ -139,13 +142,19 @@ function readTyped(text: string, opts: ReadOptions, typed = text): TextEntry {
 }
 
 function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
-  const { toks, payment, date, dollarSign, twoDays } = tokenize(text, opts.today)
+  const { toks, payment, date, dollarSign, twoDays, dated, company } = tokenize(text, opts.today)
   const marked = toks.some((t) => isNum(t) && t.cur === 'USD')
   const currency: Currency = marked || dollarSign ? 'USD' : 'IQD'
+  // In "2,50 kg" the comma can only be a decimal one.
+  const slips = new Map(toks.flatMap((t, i): [NumTok, string][] => {
+    if (!isNum(t) || t.value != null || (toks[i + 1]?.k === 'unit' && (parseQuantity(t.raw) ?? SMALLEST_IQD_NOTE) < SMALLEST_IQD_NOTE)) return []
+    const slip = commaSlip(t.raw, t.cur ?? currency)
+    return slip === null ? [] : [[t, slip]]
+  }))
   if (currency === 'IQD') shortThousands(toks)
   const draft = noDraft({ date, currency, payment_method: payment })
   const problems: { start: number; text: string }[] = []
-  const amount = (t: NumTok) => (t.value == null ? parseAmount(t.raw, currency) : currency === 'USD' ? round2(t.value) : Number.isInteger(t.value) ? t.value : null)
+  const amount = (t: NumTok) => (slips.has(t) ? null : t.value == null ? parseAmount(t.raw, currency) : currency === 'USD' ? round2(t.value) : Number.isInteger(t.value) ? t.value : null)
   const numbers: Numbers = {
     amount,
     quantity: (t) => t.value ?? parseQuantity(t.raw),
@@ -211,7 +220,14 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
   const before = (t: Tok): Tok | undefined => toks[toks.indexOf(t) - 1]
   const reported: { start: number; end: number }[] = []
   const used = new Set<NumTok>()
-  const report = (p: { start: number; end: number }, note = '') => { reported.push(p); problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + note }) }
+  const report = (p: { start: number; end: number }, note = '') => {
+    reported.push(p)
+    const within = (t: Tok) => p.start <= t.start && t.end <= p.end
+    const unclear = toks.find((t) => t.k === 'ask' && within(t))
+    const why = !unclear ? note : unclear.w === ALL_OR_EACH ? ' (in all, or each?)' : ' (which day?)'
+    if (![...slips.keys()].some(within)) problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + why })
+  }
+  for (const [t, note] of slips) problems.push({ start: t.start, text: /[\d٠-٩۰-۹][\d٠-٩۰-۹.,٬٫]*/.exec(typed.slice(t.start, t.end))?.[0] + note })
   const items: ItemPiece[] = []
   const isPurchase = ({ start, end, read: { item, unit } }: ItemPiece) => {
     const said = text.slice(start, end)
@@ -255,9 +271,13 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
     if (inThousands) return named || isWord(last, 'at', 'for') || isWord(next, 'on', 'for') // also "eggs 30 at 6"
     // With the other prices in full it mostly does say how many ("cable 2 meters 4000"), unless both are things he can mean.
     const start = toks.slice(0, i).findLastIndex((b) => b.k !== 'word') + 1
-    const end = toks.findIndex((b, n) => n > i && b.k !== 'word')
-    const first = niceName(toks.slice(start, i).map((b) => b.w)), second = niceName(toks.slice(i + 1, end < 0 ? undefined : end).map((b) => b.w))
-    if (!named || next?.k !== 'word') return false
+    const end = toks.findIndex((b, n) => n > i && (b.k !== 'word' || (n > i + 1 && isWord(b, 'for', 'at', 'on')))) // "coffee 38 haircut for 33,500"
+    const isFor = isWord(last, 'for')
+    const first = niceName(toks.slice(start, isFor ? i - 1 : i).map((b) => b.w)), second = niceName(toks.slice(i + 1, end < 0 ? undefined : end).map((b) => b.w))
+    if (!(named || isFor) || next?.k !== 'word') return false
+    // "Tomato for 6 rice for 14000", "2x tomato 6 rice 14000", and "paint 25 fuel 36,000" beside another short price
+    const timesSaid = toks.some((b) => b.k === 'unit' && b.start === b.end && own && own.start <= b.start && b.end <= own.end)
+    if ((isFor || timesSaid || items.some((p) => isShort(p.price))) && numbers.isThing(second)) return true
     if (own && (amount(own.price) ?? 0) < 1000) return true // "eggs 6 bread 500": 500 can't be written shorter
     const opening = toks.find((b) => b.start === own?.start)
     // "2 burgers 2 pepsi 14000", "lunch 3 shawarma 9000"
@@ -287,9 +307,10 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
   // The last one said, by its fullest name: "at Family Mall ... at the mall".
   const last = shops.at(-1)
   if (last) draft.store = shops.filter((m) => sameShop(m.name, last.name)).reduce((a, b) => (shopWords(b.name).length > shopWords(a.name).length ? b : a)).name
+  if (dated && toks.every((t) => t.k === 'break')) problems.push({ start: 0, text: typed.trim() }) // "December 25" and nothing else
   if (twoDays) problems.push({ start: text.length, text: 'two days (add each day separately)' })
   draft.items = items.sort((a, b) => a.start - b.start).map(({ read }) => ({ ...read, original_text: null, category: opts.categoryFor(read.item) }))
-  return { draft, problems: problems.sort((a, b) => a.start - b.start).map((p) => p.text) }
+  return { draft, problems: problems.sort((a, b) => a.start - b.start).map((p) => p.text), ...(company && { company }) }
 }
 
 /** A shop he named. `from`: where its part of the text begins, as "burger 5000" is part of "burger 5000 at KFC". */
@@ -387,7 +408,7 @@ function takeStore(seg: Tok[], places: string[][], numbers: Numbers): Taken {
     for (; to < rest.length; to++) {
       const t = rest[to]
       if (to > from && opensStore(to)) break
-      if (t.k === 'bad' || t.k === 'link') break
+      if (t.k === 'bad' || t.k === 'link' || t.k === 'ask') break
       if (t.k === 'and' && (hasNum(rest.slice(to + 1)) || to === rest.length - 1 || knownPlaceAt(rest, to + 1, places) > 0)) break
       if (isWord(t, 'called')) { from = to + 1; continue }
       if (finished && isKnown && to === from + isKnown && hasNum(rest.slice(to))) break // "coffee 2500 at Starbucks taxi 5000"
@@ -450,7 +471,7 @@ function readSegment(seg: Tok[], { store, mentioned }: Taken, places: string[][]
   const kind: VerbKind | null = verb?.verb ?? null
   let body = verb ? seg.slice(1) : seg
   const range = (t: Tok[]) => ({ start: t[0].start, end: t[t.length - 1].end })
-  if (seg.some((t) => t.k === 'bad')) return [{ ...range(seg), k: 'unread' }]
+  if (seg.some((t) => t.k === 'bad' || t.k === 'ask')) return [{ ...range(seg), k: 'unread' }]
   const place: LoosePiece[] = store && (kind === 'go' || kind === 'do' || (verb && body.length === 0)) ? [{ ...range(seg), k: 'place', name: store }] : []
   if (kind === 'do') return hasNum(body) ? [{ ...range(seg), k: 'unread' }] : place // "I woke up", "I met Ali"
   if (body.length === 0) return place

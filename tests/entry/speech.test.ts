@@ -213,7 +213,7 @@ describe('dinner and dinar', () => {
     ['bread 500 dinner for 8000', 'Bread 500 + Dinner 8000'],
     ['taxi 5000 dinner at KFC', 'no'],
     ['taxi 5000 dinner yesterday 12000', 'Taxi 5000 + Dinner 12000 12-27'],
-    ['taxi 5000 dinner with Ali 12000', 'Taxi 5000 + Dinner With Ali 12000'],
+    ['taxi 5000 dinner with Ali 12000', 'Taxi 5000 + Dinner 12000'],
     ['taxi 5000 dinner KFC 12000', 'Taxi 5000 + Dinner 12000 at KFC'],
     ['1250 soap 1500 dinner', 'Soap 1250 + Dinner 1500'],
     ['2 dinners 12000', '2 Dinner 12000'],

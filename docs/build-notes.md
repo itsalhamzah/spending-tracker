@@ -443,6 +443,14 @@ The entry box
 - `keyboard-room.ts` measures the keyboard with `visualViewport`, only while the entry box has the focus. It ignores zoom, less than 120 px covered and less than 140 px in sight; then the layout stays as it was. After a blur it waits 300 ms before anything moves, or a tap in the sheet would miss. It was tried only with a pretend keyboard in Chromium, not on an iPhone.
 - Buy again uses its text only when `readEntry` gives back the same receipt. Everything else, and a box that has text already, goes to Review.
 
+The reader
+- A misplaced comma (`commaSlip.ts`), an unclear day (`calendar.ts`) or an unclear count (`times.ts`) is refused with both readings, never guessed. "Milk 1,5" is still 1,500. `tests/entry/made-up-lists.test.ts` reads 6,000 made-up lists, and none may come out wrong.
+- The day comes before the month, and a day still to come is the last one. "25 dec taxi 5" and "25/12 taxi 5000" were refused before and are read now. "1/2 taxi 5000" is 1 February, because nobody buys half a taxi, but "1/2 chicken 7000" is a part — cost if wrong: the day, which shows on its button.
+- "Fri" and the other short names count where they stand as a day: at the start of a part, after "on" or "last", or after the price. "Sun cream" and "Mon Cheri" keep their names (`NO_DAY`) — cost if wrong: another product with "Sun" in its name loses that word and gets a Sunday.
+- "With Ali" (`company.ts`) isn't saved, so that the price history of Dinner stays whole; the line under the preview says so. "Burger with fries" keeps its name.
+- "Did you mean Mazi?" (`nearShop.ts`) compares only with shops bought from before, from four letters on, and changes nothing without a tap.
+- Still read wrong: "lunch 10 burger 12,500" on one line is one thing called "Lunch 10 Burger", as before. "Went to dinner and paid 45000" takes Dinner for the shop.
+
 Own categories (`src/categories/`)
 - A category is stored under the name it was made with. A rename changes only the shown name, in the new tab "Categories" — cost if wrong: the Sheet shows the old word in Items.
 - The script before this stores a row with an unknown category and then leaves it out of its answers, and a pull would take the purchase off the phone. So the phone keeps such rows back until an answer has a `categories` list, and sends them right after it.

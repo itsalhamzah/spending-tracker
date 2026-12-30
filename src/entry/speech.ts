@@ -1,6 +1,8 @@
 import { parseAmount, parseQuantity } from '../domain/money'
+import { monthOf } from './calendar'
 import { guessCategory } from './categories'
 import { dayAt, firstPhrase, isCurrency, isNameWord, isStop, numberAt, phraseAt, split, type Word } from './tokenize'
+import { counts } from './times'
 import { DOLLAR_WORDS, FILLERS, NEVER_OPENING, NOISE, NOT_SPENDING, PAST_VERBS, PLACES, ROUGHLY, SMALL_NUMBERS, SPEAKER, TENS, UNIT_WORDS } from './words'
 
 /*
@@ -16,7 +18,7 @@ const as = (w: Word, text: string): Word => ({ ...w, w: text, lw: text.toLowerCa
 /** Marks a place that can't be read, so the piece is reported and never saved. */
 const unreadable = (w: Word) => as(w, 'sorry')
 const isScale = (w: Word | undefined) => says(w, 'thousand|thousands|hundred|hundreds|million')
-const isDay = (ws: Word[], i: number) => dayAt(ws, i, '2026-01-01') !== null // which day it is doesn't matter here
+export const isDay = (ws: Word[], i: number) => dayAt(ws, i, '2026-01-01') !== null // which day it is doesn't matter here
 const isUnit = (w: Word | undefined) => own(UNIT_WORDS, w?.lw) !== undefined
 const afterNumber = (ws: Word[], i: number) => {
   const before = ws[i - 1]
@@ -155,12 +157,12 @@ function dinars(ws: Word[]): Word[] {
 
 /** "Taxi five thousand three coffees" written as "taxi 5003 coffees": every dinar price ends in 000, 250, 500 or 750, so it is 5000 and 3 coffees. */
 function mergedNumbers(ws: Word[]): Word[] {
-  const digits = (w: Word) => (/^\d[\d,]*$/.test(w.w) ? Number(w.w.replaceAll(',', '')) : 0)
+  const digits = (w: Word) => (/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(w.w) ? Number(w.w.replaceAll(',', '')) : 0)
   return ws.flatMap((w, i) => {
     const n = digits(w), count = n % SMALLEST_NOTE, next = ws[i + 1]
     const follows = (isUnit(next) && !says(next, 'g|gram|grams|ml')) || isNameWord(next) // "cheese 525 grams"
     const priced = ws.slice(i + 2).some((x) => digits(x) >= SMALLEST_NOTE)
-    const named = isNameWord(ws[says(ws[i - 1], 'for') ? i - 2 : i - 1]) // "a shirt for 25,002 pairs of socks for 4000"
+    const named = isNameWord(ws[says(ws[i - 1], 'for') ? i - 2 : i - 1]) && !monthOf(ws[i - 1].lw) // "a shirt for 25,002 pairs of socks for 4000", not "25 Dec 2025 taxi 5000"
     return n > SMALLEST_NOTE && count > 0 && count < 50 && named && follows && priced ? [as(w, String(n - count)), as(w, String(count))] : [w]
   })
 }
@@ -357,7 +359,7 @@ function corrections(ws: Word[]): Word[] {
 }
 
 export function repair(ws: Word[]): Word[] {
-  return [fractions, punctuation, misheardNames, homophones, dinars, mergedNumbers, clockTimes, corrections].reduce((words, step) => step(words), ws)
+  return [fractions, punctuation, misheardNames, homophones, dinars, mergedNumbers, clockTimes, corrections, counts].reduce((words, step) => step(words), ws)
 }
 
 /**

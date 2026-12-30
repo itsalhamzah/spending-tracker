@@ -115,7 +115,8 @@ test.each([
 test('a decimal in dollars stays as it is, and one that can be read two ways is reported', () => {
   expect(read('milk $1.5')).toMatchObject({ problems: [], draft: { currency: 'USD', items: [{ line_total: 1.5 }] } })
   expect(read('eggs 30 0.25 each').draft.items).toMatchObject([{ quantity: 30, unit_price: 250 }])
-  for (const text of ['1.5 milk', 'taxi 1,0000', 'lunch 500.00']) expect(read(text)).toMatchObject({ problems: [text], draft: { items: [] } })
+  for (const text of ['1.5 milk', 'lunch 500.00']) expect(read(text)).toMatchObject({ problems: [text], draft: { items: [] } })
+  expect(read('taxi 1,0000')).toMatchObject({ problems: ['1,0000 (1,000 or 10,000?)'], draft: { items: [] } })
 })
 
 test('the same in debts', () => {

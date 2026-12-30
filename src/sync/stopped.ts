@@ -98,6 +98,13 @@ async function hasConnection(): Promise<boolean> {
   }
 }
 
+/** What to say about a try he made himself. A browser says "no connection" also when only the script is out of reach. */
+export async function wordsFor(error: unknown): Promise<string> {
+  const { reason, said } = reasonOf(error)
+  if (reason !== 'address' || said === UNEXPECTED || !(await hasConnection())) return said
+  return 'There is a connection, but your Google script can\'t be reached. Check the Apps Script URL.'
+}
+
 /** Keeps since when and why syncing fails. `pulled`: the download worked, so only the sending failed. */
 export async function noteFailure(attempt: Attempt, error: unknown, pulled = false): Promise<Outcome> {
   const code = error instanceof ApiError ? error.code : null

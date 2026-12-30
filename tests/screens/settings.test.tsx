@@ -25,6 +25,7 @@ beforeEach(async () => {
 })
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 async function connect() {
@@ -106,10 +107,30 @@ test('Sync now shows the outcome, the last sync time and what is waiting', async
 })
 
 test('a failed sync says why', async () => {
+  vi.stubGlobal('fetch', async () => { throw new TypeError('Load failed') })
   vi.mocked(syncNow).mockRejectedValueOnce(new ApiError('NETWORK', 'No connection. It will be tried again.'))
   renderAt('/settings')
   await userEvent.click(await screen.findByRole('button', { name: 'Sync now' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('No connection. It will be tried again.')
+})
+
+test('with a connection it isn\'t blamed: the script is out of reach', async () => {
+  const none = new ApiError('NETWORK', 'No connection. It will be tried again.')
+  const asked = vi.fn(async (_url: string, _init: RequestInit) => ({}))
+  vi.stubGlobal('fetch', asked)
+  vi.mocked(syncNow).mockRejectedValueOnce(none)
+  vi.mocked(callApi).mockRejectedValueOnce(none)
+  saveSettings({ apiUrl: 'https://example.invalid/exec', token: 'secret' })
+  renderAt('/settings')
+  for (const name of ['Sync now', 'Test connection']) {
+    await userEvent.click(await screen.findByRole('button', { name }))
+    expect(await screen.findByText(/^There is a connection, but your Google script can't be reached/)).toBeInTheDocument()
+    vi.mocked(syncNow).mockResolvedValueOnce({ pushed: 0, failed: 0, skipped: 0 })
+    await userEvent.click(screen.getByRole('button', { name: 'Sync now' }))
+    await screen.findByText('Up to date.')
+  }
+  // Only whether something answers: the token stays here.
+  expect(JSON.stringify(asked.mock.calls)).not.toContain('secret')
 })
 
 test('Restore from Sheet asks first, then pulls', async () => {

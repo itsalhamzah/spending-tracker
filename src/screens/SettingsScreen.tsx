@@ -1,7 +1,7 @@
 import { CircleCheck, Download, ExternalLink, RefreshCw, Tags } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ApiError, callApi } from '../api/client'
+import { callApi } from '../api/client'
 import { dayLabel, localDate } from '../domain/dates'
 import { parseAmount } from '../domain/money'
 import { CURRENCIES, type Currency, PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from '../domain/types'
@@ -10,6 +10,7 @@ import { useScriptWaits } from '../hooks/useScriptWaits'
 import { useSettings } from '../hooks/useSettings'
 import { MIN_SENSIBLE_RATE } from '../money/exchange'
 import { loadSettings, saveSettings } from '../settings'
+import { wordsFor } from '../sync/stopped'
 import { pullAll, syncNow } from '../sync/sync'
 import { BackupSection } from './components/BackupSection'
 import { RateAgeLine } from './components/RateAge'
@@ -22,7 +23,6 @@ type Message = { kind: 'ok' | 'error'; text: string } | null
 
 const RATE_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const pad = (n: number) => String(n).padStart(2, '0')
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 function lastSyncText(iso: string | null): string {
   if (!iso) return 'Never'
@@ -60,7 +60,7 @@ export function SettingsScreen() {
       saveSettings({ sheetId: info.sheetId, sheetUrl: info.sheetUrl })
       setConnection({ kind: 'ok', text: 'Connected' })
     } catch (e) {
-      setConnection({ kind: 'error', text: errorText(e) })
+      setConnection({ kind: 'error', text: await wordsFor(e) })
     } finally {
       setBusy(null)
     }
@@ -94,7 +94,7 @@ export function SettingsScreen() {
         ? { kind: 'error', text: `${r.failed} ${r.failed === 1 ? "entry couldn't" : "entries couldn't"} be sent yet. They will be tried again.` }
         : { kind: 'ok', text: r.pushed > 0 ? `Synced ${r.pushed} ${r.pushed === 1 ? 'entry' : 'entries'}.` : 'Up to date.' })
     } catch (e) {
-      setDataMessage({ kind: 'error', text: errorText(e) })
+      setDataMessage({ kind: 'error', text: await wordsFor(e) })
     } finally {
       setBusy(null)
     }
@@ -109,7 +109,7 @@ export function SettingsScreen() {
       // Many missing entries aren't removed before he says so: the line above asks.
       if (!loadSettings().sheetTrouble?.held) setDataMessage({ kind: 'ok', text: 'Restored from the Sheet.' })
     } catch (e) {
-      setDataMessage({ kind: 'error', text: e instanceof ApiError || e instanceof Error ? e.message : String(e) })
+      setDataMessage({ kind: 'error', text: await wordsFor(e) })
     } finally {
       setBusy(null)
     }

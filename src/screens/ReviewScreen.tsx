@@ -21,8 +21,10 @@ import { removeReceipt, undoRemove } from '../money/payments'
 import { loadSettings, type Settings } from '../settings'
 import { pushPending } from '../sync/sync'
 import { Amount, AmountText } from './components/Amount'
+import { BuyAgain } from './components/BuyAgain'
 import { deletedPayment } from './components/deleted-payment'
 import { DueAgainSheet } from './components/DueAgainSheet'
+import { type ReviewedEntry, savingReviewed, useReviewedEntry } from './components/entry-review'
 import { type FormItem, ItemRow } from './components/ItemRow'
 import { deletedWithUndo } from './components/saved-toast'
 import { PaidFromField } from './components/PaidFrom'
@@ -75,7 +77,7 @@ function formFromDraft(d: ParsedDraft, paid_from: string, today: string, setting
   return {
     store: d.store ?? '', date: d.date ?? today, currency, payment_method: d.payment_method ?? settings.defaultPayment, paid_from,
     receipt_total: asTyped(d.receipt_total, refund), warnings: d.warnings, refund,
-    items: d.items.map((i) => ({
+    items: d.items.length === 0 ? [emptyItem(currency)] : d.items.map((i) => ({
       key: newKey(), item: i.item, original_text: i.original_text, unit: i.unit, category: i.category,
       ...lineNumbers({ quantity: i.quantity ?? 1, unit_price: asTyped(i.unit_price, refund), line_total: asTyped(i.line_total, refund) }, currency),
     })),
@@ -115,10 +117,11 @@ export function ReviewScreen() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
-  const startState = location.state as { draft?: ParsedDraft; source?: ReceiptSource; from?: string; paid_from?: string } | null
+  const startState = location.state as { draft?: ParsedDraft; source?: ReceiptSource; from?: string; paid_from?: string; entry?: ReviewedEntry } | null
   const receiptId = params.get('receipt')
   const settings = useMemo(() => loadSettings(), [])
   const [source, setSource] = useState<Source | 'missing' | null>(null)
+  const stillHere = useReviewedEntry(startState?.entry)
   const [form, setForm] = useState<Form | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -144,7 +147,7 @@ export function ReviewScreen() {
         if (found) nextForm = formFromReceipt(found.receipt, found.items)
       } else {
         next = {}
-        nextForm = startState?.draft && startState.draft.items.length > 0 ? formFromDraft(startState.draft, startState.paid_from ?? 'everyday', today, settings) : emptyForm(settings, today, places)
+        nextForm = startState?.draft ? formFromDraft(startState.draft, startState.paid_from ?? 'everyday', today, settings) : emptyForm(settings, today, places)
       }
       if (!cancelled) {
         setPlaces(places)
@@ -163,7 +166,7 @@ export function ReviewScreen() {
   const from = startState?.from ?? '/history'
   const leave = () => (location.key === 'default' ? navigate(from, { replace: true }) : navigate(-1))
 
-  if (source === 'missing')
+  if (source === 'missing' || !stillHere)
     return (
       <Screen title="Review">
         <p className="text-muted">This entry isn't here any more.</p>
@@ -208,19 +211,19 @@ export function ReviewScreen() {
     setSaving(true)
     setSaveError(null)
     try {
-      await saveReceipt(refund ? turnedRound(completed) : completed, {
+      await savingReviewed(startState?.entry, () => saveReceipt(refund ? turnedRound(completed) : completed, {
         id: existing?.id,
         source: existing?.source ?? startState?.source ?? 'manual',
         fx_rate: currency === 'USD' ? usdRate! : 1,
         paid_from,
         note: existing?.note,
         local_image: attached ?? (existing ? undefined : null),
-      })
+      }))
       pushPending().catch(() => {})
       if (existing) {
         toastOnNextScreen('Saved')
         leave()
-      } else navigate('/', { state: { toast: 'Saved' } })
+      } else navigate('/', { replace: true, state: { toast: 'Saved' } }) // Back doesn't open what was just saved
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
       setSaving(false)
@@ -271,7 +274,8 @@ export function ReviewScreen() {
   const named = (text: string) => text.replace(/^Line (\d+)/, (line, n) => completed.items[Number(n) - 1]?.item.trim() || line)
 
   return (
-    <Screen title={existing ? 'Edit receipt' : 'Review'} back={existing && { to: from, label: from.startsWith('/history') ? 'History' : from.startsWith('/payments') ? 'Payments' : 'Home', go: leave }}>
+    <Screen title={existing ? 'Edit receipt' : 'Review'} back={existing && { to: from, label: from.startsWith('/history') ? 'History' : from.startsWith('/payments') ? 'Payments' : 'Home', go: leave }}
+      action={existing && !touched && !attached && !refund && !existing.recurring_id && <BuyAgain receipt={existing} />}>
       {/* What the entry box couldn't read comes first: below the items it would be out of sight while Save works. */}
       <Warnings label="Not read" messages={form.warnings} className="mb-4" />
       <Attachment receipt={existing} attached={attached} />
@@ -338,7 +342,7 @@ export function ReviewScreen() {
       </label>
 
       <Warnings label="Warnings" messages={warnings} className="mt-3" />
-      {errors.length > 0 && (touched || !!existing || !!startState?.draft) && (
+      {errors.length > 0 && (touched || !!existing || !!startState?.draft?.items.length) && (
         <section aria-label="Before you can save" className="mt-3 space-y-1 rounded-xl border border-line bg-surface p-3 text-sm text-text">
           {errors.map((e) => (
             <p key={e} className="flex gap-2"><CircleX size={16} className="mt-0.5 shrink-0 text-bad" aria-hidden="true" /><span className="min-w-0">{named(e)}</span></p>
@@ -355,7 +359,7 @@ export function ReviewScreen() {
       {asking && <DueAgainSheet change={asking} onAnswer={(dueAgain) => void remove(dueAgain)} onClose={() => setAsking(null)} />}
 
       <div className="action-bar -mx-4 mt-5 flex gap-3 bg-bg px-4 py-3">
-        <button type="button" className={`${secondaryButton} flex-1`} onClick={() => (existing ? leave() : navigate('/'))}>
+        <button type="button" className={`${secondaryButton} flex-1`} onClick={() => (existing ? leave() : navigate('/', { replace: true }))}>
           {existing ? 'Cancel' : 'Discard'}
         </button>
         <button type="button" className={`${primaryButton} flex-[2]`} disabled={errors.length > 0 || saving} onClick={() => void save()}>

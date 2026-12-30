@@ -11,7 +11,7 @@ import { balanceWith, type DebtInput } from '../../money/debts'
 import { AmountInput } from './AmountInput'
 import { debtDetail, showUndoable } from './debt-toast'
 import { Say, SaveButtons } from './debt-ui'
-import { type DebtFixes, fixDebt, savingEntry, useEntryDraft } from './entry-draft'
+import { type DebtFixes, entryDraft, fixDebt, putBack, savingEntry, useEntryDraft } from './entry-draft'
 import { useGuardedSave } from './guarded-save'
 
 const SWAPPED: Record<DebtType, DebtType> = { lent: 'borrowed', borrowed: 'lent', got_back: 'paid_back', paid_back: 'got_back' }
@@ -62,8 +62,9 @@ function Entry({ draft, data, rested, onSaved }: { draft: DebtDraft; data: DebtD
   const description = ready ? describeDebt(data, toSave, crossed ? { amount, currency: draft.currency } : undefined) : null
 
   const save = (answer?: PaybackAnswer) => void run(async () => {
+    const taken = entryDraft()
     const { saved, undo } = await savingEntry(() => saveDebt(toSave, answer))
-    showUndoable({ text: 'Saved', ...debtDetail(saved), undo, undone: 'Removed' })
+    showUndoable({ text: 'Saved', ...debtDetail(saved), undo: async () => { await undo(); putBack(taken) }, undone: 'Removed' })
   })
 
   const readToo = [draft.date && dayLabel(draft.date, today), input.due && `Due ${weekdayDate(input.due)}`].filter(Boolean).join(' · ')

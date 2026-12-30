@@ -118,6 +118,37 @@ body {
   overflow-y: auto;
 }
 
+/*
+ * While the entry box is typed in with the keyboard over the page (screens/components/keyboard-room.ts, which measures it):
+ * its buttons stay right above the keyboard, over the rows only when there isn't room for all of them, and the page can be
+ * scrolled until the last row is above them too.
+ */
+.keyboard-up .entry-buttons {
+  --under: var(--color-surface);
+  position: sticky;
+  bottom: var(--keyboard);
+  padding-bottom: 8px;
+  margin-bottom: -8px;
+  background: var(--under);
+  box-shadow: 0 -4px 6px var(--under);
+}
+.keyboard-up .sheet .entry-buttons {
+  --under: var(--color-raised);
+  bottom: 0;
+}
+.keyboard-up .sheet {
+  margin-bottom: var(--keyboard);
+  max-height: calc(var(--in-sight) - env(safe-area-inset-top) - 8px);
+  padding-bottom: 8px;
+}
+/* Enough to scroll the box up for its first item when Home has nothing below it. */
+.keyboard-up .app-main {
+  padding-bottom: calc(var(--keyboard) + 168px);
+}
+.keyboard-up .toast {
+  bottom: calc(var(--keyboard) + 72px);
+}
+
 /* Laptop: the tab bar becomes a rail down the left side with the + at its top, and the page moves over to make room. */
 @media (min-width: 840px) {
   .tab-bar {

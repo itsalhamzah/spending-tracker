@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import { listRecords } from '../../db/records'
 import { categoryHistory, deleteReceipt, itemsBetween, paymentsBetween, saveReceipt } from '../../db/repo'
-import { addDays, dayLabel } from '../../domain/dates'
+import { addDays } from '../../domain/dates'
 import { formatAmount, formatPlain } from '../../domain/money'
 import { turnedRound } from '../../domain/refund'
 import { type Category, type Currency, type DraftItem, type ParsedDraft, PAYMENT_METHOD_LABELS, type SavingsPlace } from '../../domain/types'
@@ -25,9 +25,12 @@ import { RATE_MESSAGE } from '../../money/moves'
 import { methodOf, placeFor, takePlace } from '../../money/paid-from'
 import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
+import { DayPicker } from './DayPicker'
 import { DebtEntry } from './DebtEntry'
-import { clearEntry, type EntryDraft, entryDraft, meantPrices, payFrom, pickCategory, pickedCategory, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { type EntryDraft, entryDay, entryDraft, meantPrices, payFrom, pickCategory, pickDay, pickedCategory, putBack, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { takeToReview } from './entry-review'
 import { useGuardedSave } from './guarded-save'
+import { fitText, useKeyboardRoom } from './keyboard-room'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
 import { OddPrice } from './OddPrice'
 import { PaidFromLine } from './PaidFrom'
@@ -69,13 +72,15 @@ type Memory = Awaited<ReturnType<typeof memory>>
 const NOTHING_BOUGHT: Bought = { items: [], places: [] }
 const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], bought: NOTHING_BOUGHT, places: [] }
 /** When it can't be read, purchases can still be added, with the category their words suggest. */
-const recall = () => memory().catch(() => NO_MEMORY)
+// oxlint-disable-next-line react/only-export-components -- Buy again reads its text as the box does
+export const recall = () => memory().catch(() => NO_MEMORY)
 
 /** A price typed in thousands: as he typed it, in thousands, and whether it stays as typed. */
 interface SmallPrice { typed: number; thousands: number; kept: boolean }
 
 /** What the text says as spending, and whether it can be added like that. */
-function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string, categories: CategoryList) {
+// oxlint-disable-next-line react/only-export-components
+export function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string, categories: CategoryList) {
   const said = takePlace(draft.text, places)
   const read = (text: string) => readKeepingNames(text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores, bought: (name) => last.has(name.toLowerCase()),
@@ -85,7 +90,7 @@ function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory,
   const entry = refunded ?? asSpent
   const place = paidFromPlace(draft, said.place ?? placeFor(entry.draft.payment_method ?? settings.defaultPayment, places), places)
   const payment_method = (place && methodOf(place)) ?? settings.defaultPayment
-  const complete = (d: ParsedDraft) => completeDraft(d, { today, currency: settings.defaultCurrency, payment_method })
+  const complete = (d: ParsedDraft) => completeDraft({ ...d, date: entryDay(draft, d.date) }, { today, currency: settings.defaultCurrency, payment_method })
   const asTyped = complete(entry.draft)
   const lastOf = (i: DraftItem) => last.get(i.item.trim().toLowerCase())
   const { short, stays } = shortPrices(said.text, entry.draft, asTyped, lastOf)
@@ -108,6 +113,8 @@ function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory,
   const canAdd = odd.length === 0 && entry.problems.length === 0 && hasItems && errors.length === 0
   return { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, refund: refunded !== null }
 }
+
+export type EntryRead = ReturnType<typeof readEntry>
 
 /** The place the money comes from: the one he picked, or else the one he said. Null is everyday money. */
 function paidFromPlace({ paidFrom }: EntryDraft, said: SavingsPlace | null, places: SavingsPlace[]): SavingsPlace | null {
@@ -152,6 +159,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const needed = useIdle() || typed
   const known = useLiveQuery(() => (needed ? recall() : undefined), [needed])
   const box = useRef<HTMLTextAreaElement>(null)
+  useKeyboardRoom(box)
   const here = useRef(true)
   useEffect(() => {
     here.current = true
@@ -165,10 +173,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }, [autoFocus])
   // One line that grows with the text.
   useLayoutEffect(() => {
-    const el = box.current
-    if (!el) return
-    el.style.height = 'auto'
-    if (el.scrollHeight) el.style.height = `${el.scrollHeight + 2}px` // its borders aren't in scrollHeight
+    if (box.current) fitText(box.current)
   }, [draft.text])
 
   const rested = useRested(draft.text)
@@ -180,11 +185,10 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
   const suggested = typed && !debt ? suggest(draft.text, known?.bought ?? NOTHING_BOUGHT) : []
   const others = usual.filter((u) => !suggested.some((s) => s.tapped?.item === u.item))
-  // The place, day and payment read from the text, so a wrong guess shows before Add.
+  // The place and payment read from the text, so a wrong guess shows before Add. The day is on its own button.
   const readToo = [
     refund && 'Refund',
     entry.draft.store && `at ${entry.draft.store}`,
-    entry.draft.date && dayLabel(entry.draft.date, today),
     // Not "Qi Card" beside "From QI Card".
     entry.draft.payment_method && !(place && methodOf(place) === entry.draft.payment_method) && PAYMENT_METHOD_LABELS[entry.draft.payment_method],
   ].filter(Boolean).join(' · ')
@@ -204,22 +208,22 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     if (text !== draft.text || !canAdd || pricesOf(bought) !== shown) throw new Error('Not added yet. Check the text and tap Add again.')
     const rate = settings.usdToIqd
     if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
+    const taken = entryDraft()
     const receipt = await savingEntry(() => saveReceipt(bought, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday' }))
+    if (!entryDraft().text) box.current?.blur() // the keyboard gives way to what was saved, unless he types on
     const count = bought.items.length
     showToast(savedWithUndo(
       `${count === 1 ? bought.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
-      () => deleteReceipt(receipt.id),
+      async () => { await deleteReceipt(receipt.id); putBack(taken) },
+      plain ? 'Removed. The text is back under +' : undefined,
     ))
   })
 
-  /** Hands what was read over to Review, naming the parts it couldn't read. With nothing read, the text stays here. */
+  /** Hands the text over to Review, with what was read and the parts that couldn't be. Left without saving, Review gives it back. */
   async function edit() {
-    const { text, entry, completed, hasItems, place } = await readKnowing()
+    const { text, entry, completed, place } = await readKnowing()
     if (!here.current || !text.trim()) return // while it waited he left, or another tap was quicker
-    if (hasItems) {
-      navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text', paid_from: place?.id ?? 'everyday' } })
-      clearEntry()
-    } else navigate('/review')
+    navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text', paid_from: place?.id ?? 'everyday', entry: takeToReview() } })
     onDone?.()
   }
 
@@ -266,8 +270,9 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
           {completed.items.map((it, i) => <PreviewRow key={i} item={it} small={smallPrices[i]} rested={rested} category={known || pickedCategory(draft, it.item) ? it.category : null} currency={currency} last={known?.last.get(it.item.trim().toLowerCase())} />)}
         </ul>
       )}
-      {!debt && hasItems && (readToo || places.length > 0) && (
+      {!debt && hasItems && (
         <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <DayPicker day={completed.date!} today={today} onPick={(day) => pickDay(day, entry.draft.date, today)} />
           {places.length > 0 && <PaidFromLine places={places} value={place?.id ?? 'everyday'} onChange={payFrom} refund={refund} />}
           {readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
         </div>
@@ -285,7 +290,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
       {!debt && typed && errors.includes(RATE_MESSAGE) && <p role="alert" className="py-1 text-sm text-warn">{RATE_MESSAGE}</p>}
       {!debt && odd.length > 0 && rested && known && <OddPrice prices={odd.map((i) => i.line_total!)} onAnswer={meantPrices} />}
       {typed ? !debt && (
-        <div className="flex gap-2 pt-1">
+        // A tap here leaves the box in use: closing the keyboard first would move the button away from under the finger.
+        <div className="entry-buttons flex gap-2 pt-1" onMouseDown={(e) => e.preventDefault()}>
           {/* Not over a receipt that is being edited: opening another there would drop it. */}
           {!reviewing && <button type="button" aria-label="Edit before saving" className={`${secondaryButton} flex-1`} onClick={() => void edit()}>Edit</button>}
           <button type="button" className={`${primaryButton} flex-[2]`} disabled={!canAdd || busy} onClick={() => void add()}>Add</button>

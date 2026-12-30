@@ -4,6 +4,7 @@ import type { Currency, PaymentMethod, Unit } from '../domain/types'
 import { dateAt, daysFrom } from './calendar'
 import { withoutCompany } from './company'
 import { isNoName, repair } from './speech'
+import { ALL_OR_EACH } from './times'
 import {
   BACK_REFERENCES, CARD_KINDS, DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, FILLERS, HELPERS, LINK_PHRASES, LINKS, NEVER_OPENING, NEVER_PHRASES, NEVER_SPENDING, NOISE, NOT_SPENDING, OPENERS, ORDERS,
   PAST_VERBS, PURPOSE, PURPOSE_AFTER_TO, ROUGHLY, SMALL_NUMBERS, SOFT_OPENERS, SOMEONE, SPEAKER, SPOKEN_VERBS, TENS, THING, UNIT_WORDS, WEEKDAYS, type VerbKind,
@@ -29,7 +30,7 @@ export type VerbTok = At & {
 export type Tok = NumTok | VerbTok
   | (At & { k: 'unit'; unit: Unit })
   | (At & { k: 'break'; mark: 'comma' | 'colon' | 'sentence' | 'line' })
-  | (At & { k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad' | 'day' }) // a `day` isn't clear, or it would be gone
+  | (At & { k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad' | 'ask' }) // `ask`: a day or a count that isn't clear
 
 export type Word = At & { lw: string }
 
@@ -229,7 +230,7 @@ export function tokenize(text: string, today: string, keepCompany = false): Toke
   const atStart = () => !prev() || prev()!.k === 'break'
   const clause = () => toks.slice(toks.findLastIndex((t) => t.k === 'break') + 1)
   const isPrice = (t: Tok) => t.k === 'num' && (!!t.cur || (t.value ?? parseAmount(t.raw, 'IQD') ?? 0) >= 250)
-  const add = (i: number, next: number, k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad' | 'day') => { toks.push({ ...span(i, next), k }); return next }
+  const add = (i: number, next: number, k: 'x' | 'each' | 'word' | 'and' | 'link' | 'bad' | 'ask') => { toks.push({ ...span(i, next), k }); return next }
 
   for (let i = 0; i < ws.length;) {
     const { lw, w } = ws[i]
@@ -258,7 +259,7 @@ export function tokenize(text: string, today: string, keepCompany = false): Toke
     // When and how it was paid
     const day = dayAt(ws, i, today)
     if (day) {
-      if (day.back === null) { i = add(i, day.next, 'day'); continue }
+      if (day.back === null) { i = add(i, day.next, 'ask'); continue }
       if (day.dated) dated = true
       const said = addDays(today, day.back)
       if (date && date !== said) twoDays = true
@@ -353,6 +354,7 @@ export function tokenize(text: string, today: string, keepCompany = false): Toke
     }
     const link = firstPhrase(ws, i, LINK_PHRASES)
     if (link) { i = add(i, link, 'link'); continue }
+    if (w === ALL_OR_EACH) { i = add(i, i + 1, 'ask'); continue }
     if (lw === 'x' || lw === '×') { i = add(i, i + 1, 'x'); continue }
     if (lw === 'each') { i = add(i, phraseAt(ws, i, 'each one|way|time') ?? i + 1, 'each'); continue }
     const plus = lw === '+' || (lw === 'plus' && !!prev() && isPrice(prev()!))

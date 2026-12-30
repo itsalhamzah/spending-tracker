@@ -2,6 +2,7 @@ import { parseAmount, parseQuantity } from '../domain/money'
 import { monthOf } from './calendar'
 import { guessCategory } from './categories'
 import { dayAt, firstPhrase, isCurrency, isNameWord, isStop, numberAt, phraseAt, split, type Word } from './tokenize'
+import { counts } from './times'
 import { DOLLAR_WORDS, FILLERS, NEVER_OPENING, NOISE, NOT_SPENDING, PAST_VERBS, PLACES, ROUGHLY, SMALL_NUMBERS, SPEAKER, TENS, UNIT_WORDS } from './words'
 
 /*
@@ -358,7 +359,7 @@ function corrections(ws: Word[]): Word[] {
 }
 
 export function repair(ws: Word[]): Word[] {
-  return [fractions, punctuation, misheardNames, homophones, dinars, mergedNumbers, clockTimes, corrections].reduce((words, step) => step(words), ws)
+  return [fractions, punctuation, misheardNames, homophones, dinars, mergedNumbers, clockTimes, corrections, counts].reduce((words, step) => step(words), ws)
 }
 
 /**

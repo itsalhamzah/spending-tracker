@@ -3,6 +3,7 @@ import type { Category, Currency, DraftItem, ParsedDraft, Unit } from '../domain
 import { commaSlip } from './commaSlip'
 import { cardPurchase, isBankMessage, plainTotals, type SummaryLine, summaryLines, withoutLines } from './pasted'
 import { withoutPauses } from './speech'
+import { ALL_OR_EACH } from './times'
 import { type NumTok, type Tok, tokenize, type VerbTok } from './tokenize'
 import { COMMON, COUNTED, DAY_NAME, EDIBLE, FILLERS, FROM_SOMEONE, GIVER, HIDDEN_NUMBER, isNumbered, MEAL, MEASURES, MONEY_FROM, niceName, NO_ITEM, NOT_SHOPS, NOT_SPENT, PLACES, PLANS, RIDES, TECHNICAL, VERB_NOUNS, type VerbKind } from './words'
 
@@ -222,7 +223,9 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
   const report = (p: { start: number; end: number }, note = '') => {
     reported.push(p)
     const within = (t: Tok) => p.start <= t.start && t.end <= p.end
-    if (![...slips.keys()].some(within)) problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + (toks.some((t) => t.k === 'day' && within(t)) ? ' (which day?)' : note) })
+    const unclear = toks.find((t) => t.k === 'ask' && within(t))
+    const why = !unclear ? note : unclear.w === ALL_OR_EACH ? ' (in all, or each?)' : ' (which day?)'
+    if (![...slips.keys()].some(within)) problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + why })
   }
   for (const [t, note] of slips) problems.push({ start: t.start, text: /[\d٠-٩۰-۹][\d٠-٩۰-۹.,٬٫]*/.exec(typed.slice(t.start, t.end))?.[0] + note })
   const items: ItemPiece[] = []
@@ -401,7 +404,7 @@ function takeStore(seg: Tok[], places: string[][], numbers: Numbers): Taken {
     for (; to < rest.length; to++) {
       const t = rest[to]
       if (to > from && opensStore(to)) break
-      if (t.k === 'bad' || t.k === 'link' || t.k === 'day') break
+      if (t.k === 'bad' || t.k === 'link' || t.k === 'ask') break
       if (t.k === 'and' && (hasNum(rest.slice(to + 1)) || to === rest.length - 1 || knownPlaceAt(rest, to + 1, places) > 0)) break
       if (isWord(t, 'called')) { from = to + 1; continue }
       if (finished && isKnown && to === from + isKnown && hasNum(rest.slice(to))) break // "coffee 2500 at Starbucks taxi 5000"
@@ -464,7 +467,7 @@ function readSegment(seg: Tok[], { store, mentioned }: Taken, places: string[][]
   const kind: VerbKind | null = verb?.verb ?? null
   let body = verb ? seg.slice(1) : seg
   const range = (t: Tok[]) => ({ start: t[0].start, end: t[t.length - 1].end })
-  if (seg.some((t) => t.k === 'bad' || t.k === 'day')) return [{ ...range(seg), k: 'unread' }]
+  if (seg.some((t) => t.k === 'bad' || t.k === 'ask')) return [{ ...range(seg), k: 'unread' }]
   const place: LoosePiece[] = store && (kind === 'go' || kind === 'do' || (verb && body.length === 0)) ? [{ ...range(seg), k: 'place', name: store }] : []
   if (kind === 'do') return hasNum(body) ? [{ ...range(seg), k: 'unread' }] : place // "I woke up", "I met Ali"
   if (body.length === 0) return place

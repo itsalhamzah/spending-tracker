@@ -15,6 +15,7 @@ export interface SaveMeta {
   local_image?: Blob | null
   paid_from?: string
   recurring_id?: string | null
+  trip?: string // '' for none; left out, the receipt keeps the one it has
 }
 
 /** What a write to a receipt has open: its items, and the counts that had it in them (money/counts.ts). */
@@ -39,6 +40,7 @@ export async function saveReceipt(draft: ParsedDraft, meta: SaveMeta): Promise<R
     const paid_from = meta.paid_from ?? existing?.paid_from ?? 'everyday'
     const fx_rate = currency === 'IQD' ? rateForDinars(await db.savings.get(paid_from), existing?.fx_rate, loadSettings().usdToIqd) : meta.fx_rate
 
+    const trip = meta.trip ?? existing?.trip
     const receipt: Receipt = {
       id,
       date,
@@ -54,6 +56,7 @@ export async function saveReceipt(draft: ParsedDraft, meta: SaveMeta): Promise<R
       note: meta.note ?? existing?.note ?? '',
       paid_from,
       recurring_id: meta.recurring_id !== undefined ? meta.recurring_id : (existing?.recurring_id ?? null),
+      ...(trip && { trip }),
       created_at: existing?.created_at ?? now,
       updated_at: now,
       sync_status: 'pending',

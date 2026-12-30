@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Budget, Debt, Income, Item, Move, OwnCategory, Receipt, Recurring, SavingsPlace } from '../domain/types'
+import type { Budget, Debt, Income, Item, Move, OwnCategory, Payday, Receipt, Recurring, SavingsPlace, Trip } from '../domain/types'
 
 export const db = new Dexie('spending') as Dexie & {
   receipts: EntityTable<Receipt, 'id'>
@@ -11,6 +11,8 @@ export const db = new Dexie('spending') as Dexie & {
   recurring: EntityTable<Recurring, 'id'>
   debts: EntityTable<Debt, 'id'>
   categories: EntityTable<OwnCategory, 'id'>
+  trips: EntityTable<Trip, 'id'>
+  paydays: EntityTable<Payday, 'id'>
 }
 
 // IndexedDB can't index booleans, so the `deleted` index stays empty: filter on it, never query it.
@@ -39,3 +41,6 @@ db.version(2)
 db.version(3).stores({ debts: 'id, date, sync_status' })
 
 db.version(4).stores({ categories: 'id, sync_status' })
+
+// Only receipts of a trip have the field, so its index holds no others.
+db.version(5).stores({ receipts: 'id, date, sync_status, deleted, trip', trips: 'id, sync_status', paydays: 'id, sync_status' })

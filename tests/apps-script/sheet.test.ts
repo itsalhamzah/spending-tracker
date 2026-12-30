@@ -24,7 +24,10 @@ test('headers match the spec', () => {
   expect(S.HEADERS.Items).toEqual(['id','receipt_id','date','store','category','item','original_text','quantity','unit',
     'unit_price','line_total','currency','amount_iqd','payment_method','receipt_image','updated_at'])
   expect(S.HEADERS.Receipts).toEqual(['id','date','store','currency','fx_rate','payment_method','items_total',
-    'receipt_total','source','receipt_image','note','created_at','updated_at','paid_from','recurring_id'])
+    'receipt_total','source','receipt_image','note','created_at','updated_at','paid_from','recurring_id','trip'])
+  expect(S.HEADERS.Income).toEqual(['id','date','amount','currency','fx_rate','amount_iqd','note','created_at','updated_at','kind','payday_id'])
+  expect(S.HEADERS.Trips).toEqual(['id','name','start','end','auto','created_at','updated_at'])
+  expect(S.HEADERS.Paydays).toEqual(['id','name','kind','amount','currency','every_months','due_day','next_due','active','created_at','updated_at'])
   expect(S.HEADERS.Budgets).toEqual(['category','monthly_limit_iqd','updated_at'])
   expect(S.HEADERS.Debts).toEqual(['id','date','person','type','amount','currency','fx_rate','amount_iqd','due','paid_from',
     'let_go','note','created_at','updated_at'])
@@ -61,7 +64,7 @@ test('receipt and budget round-trip through rows', () => {
   const receipt = {
     id: '9a8b7c6d-0000-4000-8000-000000000002', date: '2026-11-30', store: '', currency: 'USD', fx_rate: 1310,
     payment_method: 'card', items_total: 12.5, receipt_total: null, source: 'photo',
-    receipt_image: 'https://drive.google.com/file/d/abc/view', note: '', paid_from: 'everyday', recurring_id: null,
+    receipt_image: 'https://drive.google.com/file/d/abc/view', note: '', paid_from: 'everyday', recurring_id: null, trip: 'Erbil',
     created_at: '2026-11-30T10:00:00.000Z', updated_at: '2026-11-30T10:05:00.000Z',
   }
   const receiptRow = S.rowFromRecord('Receipts', receipt)
@@ -104,7 +107,7 @@ test('Apps Script lists match the app lists', () => {
 })
 
 const ts = '2026-11-30T10:00:00.000Z'
-const income = { id: 'i1', date: '2026-11-30', amount: 100, currency: 'USD', fx_rate: 1310, amount_iqd: 131000, note: 'pay', created_at: ts, updated_at: ts }
+const income = { id: 'i1', date: '2026-11-30', amount: 100, currency: 'USD', fx_rate: 1310, amount_iqd: 131000, note: 'pay', created_at: ts, updated_at: ts, kind: 'Salary', payday_id: 'd1' }
 const place = { id: 's1', name: 'Safe', currency: 'IQD', goal: null, archived: false, created_at: ts, updated_at: ts }
 const move = { id: 'm1', date: '2026-11-30', type: 'to_savings', savings_id: 's1', amount: 5000, currency: 'IQD', fx_rate: 1, amount_iqd: 5000, note: '', created_at: ts, updated_at: ts }
 const recurring = { id: 'r1', name: 'Rent', category: 'Bills', amount: 300000, varies: false, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true, created_at: ts, updated_at: ts, note: 'Housing, block 4' }
@@ -195,7 +198,7 @@ test('next_due is formatted as a date, booleans need no format', () => {
   expect(S.columnFormat('next_due')).toBe('yyyy-mm-dd')
   for (const h of ['varies', 'active', 'archived', 'every_months', 'due_day', 'amount', 'goal']) expect(S.columnFormat(h)).toBeNull()
   for (const h of ['id', 'created_at', 'name', 'pay_from']) expect(S.columnFormat(h)).toBe('@')
-  expect(S.RECORD_TABS).toEqual(['Income', 'Savings', 'Moves', 'Recurring', 'Debts', 'Categories'])
+  expect(S.RECORD_TABS).toEqual(['Income', 'Savings', 'Moves', 'Recurring', 'Debts', 'Categories', 'Trips', 'Paydays'])
 })
 
 test('receiptImagePlan uploads a newly attached image even when the Sheet already has one', () => {
@@ -226,6 +229,19 @@ test('a category is any text, so that one the app has added or a slip of the pen
     expect(S.recordFromRow('Recurring', withCol(recRow, 'category', category, 'Recurring'), fmt)).toMatchObject({ category })
   }
   expect(S.columnFormat('category')).toBe('@')
+})
+
+test('a trip and a payday round-trip, and rows from before them have neither', () => {
+  const trip = { id: 'Erbil', name: 'Erbil in spring', start: '2027-03-20', end: null, auto: true, created_at: ts, updated_at: ts }
+  const payday = { id: 'd1', name: 'Office', kind: 'Salary', amount: 900000, currency: 'IQD', every_months: 1, due_day: 31, next_due: '2027-01-31', active: true, created_at: ts, updated_at: ts }
+  expect(S.recordFromRow('Trips', S.rowFromRecord('Trips', trip), fmt)).toEqual(trip)
+  expect(S.recordFromRow('Trips', ['Erbil', '', '2027-03-20'], fmt)).toMatchObject({ name: '', end: null, auto: false })
+  expect(S.recordFromRow('Trips', ['Erbil', '', ''], fmt)).toBeNull()
+  expect(S.recordFromRow('Paydays', S.rowFromRecord('Paydays', payday), fmt)).toEqual(payday)
+  expect(S.recordFromRow('Income', S.rowFromRecord('Income', income).slice(0, 9), fmt)).toMatchObject({ kind: '', payday_id: null })
+  for (const h of ['start', 'end']) expect(S.columnFormat(h)).toBe('yyyy-mm-dd')
+  for (const h of ['trip', 'kind', 'payday_id']) expect(S.columnFormat(h)).toBe('@')
+  expect(S.columnFormat('auto')).toBeNull()
 })
 
 test('a category of the list round-trips, and its look may be missing', () => {

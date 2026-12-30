@@ -26,6 +26,8 @@ const RECORD_TABLES: ReadonlyArray<{ table: RecordTable; tab: string }> = [
   { table: 'moves', tab: 'Moves' },
   { table: 'recurring', tab: 'Recurring' },
   { table: 'categories', tab: 'Categories' }, // not sent before the Google script has it (own-categories.ts)
+  { table: 'trips', tab: 'Trips' }, // these two not either (tooNew)
+  { table: 'paydays', tab: 'Paydays' },
   { table: 'debts', tab: 'Debts' }, // last, because an old Google script refuses it
 ]
 const RECORDS_PER_REQUEST = 50
@@ -50,6 +52,8 @@ interface PullData {
   recurring?: SheetRecord<'recurring'>[]
   debts?: SheetRecord<'debts'>[]
   categories?: SheetRecord<'categories'>[] // missing from a script that leaves out rows with a category it doesn't know
+  trips?: SheetRecord<'trips'>[] // missing from a script that doesn't know these two, nor the trip of a receipt and the kind of income
+  paydays?: SheetRecord<'paydays'>[]
   payment_details?: boolean // missing from a script that doesn't know notes of payments, or schedules outside EVERY_MONTHS
   skipped: number
   unreadable?: UnreadableRow[] // which rows were skipped; missing from a script that only counts them
@@ -142,6 +146,9 @@ function setScriptOutdated(scriptOutdated: boolean) {
 export const waitsForScript = (r: AnyRecord) =>
   'every_months' in r && !EVERY_MONTHS.includes(r.every_months) && !loadSettings().paymentDetails
 
+/** Trips and paydays wait on the phone until the script says that it has their tabs. */
+const tooNew = (table: RecordTable) => (table === 'trips' || table === 'paydays') && !loadSettings().tripsAndPaydays
+
 // How often the Sheet was changed from this phone. A pull compares it, to tell whether its answer may be out of date.
 let sheetChanges = 0
 
@@ -161,7 +168,7 @@ async function pushOnce(): Promise<PushResult> {
   const batches = makeBatches(pending.filter((r) => !r.deleted))
   const budgets = (await db.budgets.where('sync_status').equals('pending').toArray()).filter((b) => !waitsForCategories(b))
   const recordWork = await Promise.all(RECORD_TABLES.map(async ({ table, tab }) => {
-    const rows = (await recordTable(table).where('sync_status').equals('pending').toArray()).filter((r) => !waitsForCategories(r))
+    const rows = tooNew(table) ? [] : (await recordTable(table).where('sync_status').equals('pending').toArray()).filter((r) => !waitsForCategories(r))
     return { table, tab, deletions: rows.filter((r) => r.deleted), saves: rows.filter((r) => !r.deleted && !waitsForScript(r)) }
   }))
   const recordCount = recordWork.reduce((n, w) => n + w.deletions.length + w.saves.length, 0)
@@ -279,13 +286,26 @@ export function pushPending(): Promise<PushResult> {
   return pushRun
 }
 
-function receiptFromRecord(r: ReceiptRecord): Receipt {
+/**
+ * Fields that came with trips and paydays, as the Sheet has them, or as the phone does when an older script never stored them. The
+ * first answer of a script that does store them has them empty: then the row waits to be sent again. After that, empty means empty.
+ * An empty field is left out, as on the phone.
+ */
+function newerFields<K extends string>(names: readonly K[], row: Partial<Record<K, string | null>>, mine: Partial<Record<K, string | null>> | undefined) {
+  const theirs = names.filter((k) => row[k])
+  const lost = loadSettings().tripsAndPaydays ? [] : names.filter((k) => !row[k] && mine?.[k])
+  const fields = Object.fromEntries([...theirs.map((k) => [k, row[k]]), ...lost.map((k) => [k, mine![k]])]) as Partial<Record<K, string>>
+  return { fields, status: lost.some((k) => row[k] !== undefined) ? 'pending' as const : 'synced' as const }
+}
+
+function receiptFromRecord(r: ReceiptRecord, mine: Receipt | undefined): Receipt {
+  const { fields, status } = newerFields(['trip'], r, mine)
   return {
     id: r.id, date: r.date, store: r.store, currency: r.currency, fx_rate: r.fx_rate, payment_method: r.payment_method,
     items_total: r.items_total, receipt_total: r.receipt_total, source: r.source, receipt_image: r.receipt_image,
-    note: r.note, paid_from: r.paid_from ?? 'everyday', recurring_id: r.recurring_id ?? null,
+    note: r.note, paid_from: r.paid_from ?? 'everyday', recurring_id: r.recurring_id ?? null, ...fields,
     created_at: r.created_at, updated_at: r.updated_at,
-    sync_status: 'synced', deleted: false, local_image: null,
+    sync_status: status, deleted: false, local_image: null,
   }
 }
 
@@ -351,6 +371,12 @@ function withNote(r: SheetRecord<'recurring'>, mine: string | undefined): Partia
   return mine && lost ? { ...r, note: mine, sync_status: r.note === undefined ? 'synced' : 'pending' } : r
 }
 
+function incomeFromRecord(r: SheetRecord<'income'>, mine: RecordOf<'income'> | undefined): Partial<RecordOf<'income'>> {
+  const { kind: _k, payday_id: _p, ...rest } = r
+  const { fields, status } = newerFields(['kind', 'payday_id'], r, mine)
+  return { ...rest, ...fields, sync_status: status }
+}
+
 /** Same rules as receipts: pending records stay, synced ones the Sheet no longer has go, the rest is as the Sheet has it. */
 async function pullRecords(table: RecordTable, local: AnyRecord[], server: SheetRecord<RecordTable>[], lost: Lost, plan: Plan): Promise<void> {
   const { pending, gone } = sortLocal(local, lost, plan.stay.get(lost.tab)!, idOf)
@@ -360,7 +386,8 @@ async function pullRecords(table: RecordTable, local: AnyRecord[], server: Sheet
     if (table === 'recurring') return withNote(r as SheetRecord<'recurring'>, (local.find((l) => l.id === r.id) as RecordOf<'recurring'> | undefined)?.note)
     if (table !== 'income' && table !== 'moves' && table !== 'debts') return r
     const m = r as unknown as SheetRecord<'income'>
-    return { ...r, amount_iqd: toIqd(m.amount, m.currency, m.fx_rate) }
+    const amount_iqd = toIqd(m.amount, m.currency, m.fx_rate)
+    return table === 'income' ? { ...incomeFromRecord(m, local.find((l) => l.id === r.id) as RecordOf<'income'> | undefined), amount_iqd } : { ...r, amount_iqd }
   }
   const wanted = server.filter((r) => !pending.has(r.id)).map((r) => ({ sync_status: 'synced', deleted: false, ...fresh(r) }) as AnyRecord)
   await writeChanges(table, local, gone, wanted, idOf)
@@ -382,7 +409,7 @@ export async function pullAll(missing: Missing = { do: 'ask' }): Promise<{ skipp
     const plan = await applyPull(data, missing, () => sheetChanges === asked)
     if (!plan) continue
     const noCopySince = data.backup === null ? loadSettings().noCopySince ?? localDate() : undefined
-    saveChanged({ skippedRows: data.skipped, sheetTrouble: plan.send ? null : plan.trouble, lastBackup: data.backup, noCopySince, ownCategories: !!data.categories })
+    saveChanged({ skippedRows: data.skipped, sheetTrouble: plan.send ? null : plan.trouble, lastBackup: data.backup, noCopySince, ownCategories: !!data.categories, tripsAndPaydays: !!data.trips })
     if (data.debts) setScriptOutdated(false)
     const paymentDetails = data.payment_details === true
     if (loadSettings().paymentDetails !== paymentDetails) saveSettings({ paymentDetails })
@@ -419,7 +446,7 @@ async function applyPull(data: PullData, missing: Missing, current: () => boolea
     else itemsByReceipt.set(item.receipt_id, [item])
   }
 
-  return db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts, db.categories], async () => {
+  return db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts, db.categories, db.trips, db.paydays], async () => {
     const [local, localItems, localBudgets, records] = await Promise.all([
       db.receipts.toArray(), db.items.toArray(), db.budgets.toArray(),
       Promise.all(RECORD_TABLES.map(async ({ table, tab }) => ({ table, tab, server: data[table], local: await recordTable(table).toArray() }))),
@@ -436,8 +463,9 @@ async function applyPull(data: PullData, missing: Missing, current: () => boolea
 
     const { pending, gone } = sortLocal(local, lost.receipts, plan.stay.get('Receipts')!, idOf)
     const whole = plan.stay.get('Items')! // these stay as they are on the phone, with all their items
+    const mine = new Map(local.map((r) => [r.id, r]))
     const incoming = data.receipts.filter((r) => !pending.has(r.id) && !whole.has(r.id)).map((r) => {
-      const receipt = receiptFromRecord(r)
+      const receipt = receiptFromRecord(r, mine.get(r.id))
       // The Sheet's items_total may be stale after an Items edit: balances use the total of the pulled items.
       return { ...receipt, items_total: itemsTotal(itemsByReceipt.get(r.id) ?? [], r.currency) }
     })
@@ -480,7 +508,7 @@ export function syncNow(): Promise<SyncResult> {
       const { skipped } = await pullAll()
       // The script has been updated: what waited for that goes out now.
       const knows = loadSettings()
-      if ((!knew.paymentDetails && knows.paymentDetails) || (!knew.ownCategories && knows.ownCategories)) {
+      if ((['paymentDetails', 'ownCategories', 'tripsAndPaydays'] as const).some((k) => !knew[k] && knows[k])) {
         const { pushed, failed } = await pushPending()
         push.pushed += pushed
         push.failed += failed

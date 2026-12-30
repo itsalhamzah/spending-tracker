@@ -44,6 +44,7 @@ export interface Receipt {
   note: string
   paid_from: string // 'everyday' or a savings id
   recurring_id: string | null
+  trip?: string // the id of a Trip; missing when it belongs to none
   created_at: string
   updated_at: string
   // Phone only: never sent to the Sheet.
@@ -113,6 +114,8 @@ export interface Income extends Synced {
   fx_rate: number
   amount_iqd: number
   note: string
+  kind?: string // salary, a gift and so on, in words; missing when it wasn't said
+  payday_id?: string // the Payday it came from; missing when it came from none
   created_at: string
   updated_at: string
 }
@@ -166,6 +169,32 @@ export interface OwnCategory extends Synced {
   icon: string
   position: number
   hidden: boolean // no longer offered; what is in it stays
+  created_at: string
+  updated_at: string
+}
+
+/** A trip or an event that purchases belong to, to see what it cost altogether. */
+export interface Trip extends Synced {
+  id: string // the name it was made with, as for a category, so the Sheet can be read without the app; a new name leaves it as it is
+  name: string // what is shown
+  start: string
+  end: string | null // null while it isn't known
+  auto: boolean // from start to end a new purchase goes in it by itself: a trip, not a wedding that takes months
+  created_at: string
+  updated_at: string
+}
+
+/** Income that comes again, such as a salary. It becomes money only when he says that it came, as a row of Income. */
+export interface Payday extends Synced {
+  id: string
+  name: string
+  kind: string // as in Income; '' when it wasn't said
+  amount: number // what is expected, in `currency`
+  currency: Currency
+  every_months: number
+  due_day: number
+  next_due: string
+  active: boolean
   created_at: string
   updated_at: string
 }

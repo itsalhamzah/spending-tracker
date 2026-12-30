@@ -3,11 +3,11 @@
 
 const HEADERS = {
   Receipts: ['id', 'date', 'store', 'currency', 'fx_rate', 'payment_method', 'items_total',
-    'receipt_total', 'source', 'receipt_image', 'note', 'created_at', 'updated_at', 'paid_from', 'recurring_id'],
+    'receipt_total', 'source', 'receipt_image', 'note', 'created_at', 'updated_at', 'paid_from', 'recurring_id', 'trip'],
   Items: ['id', 'receipt_id', 'date', 'store', 'category', 'item', 'original_text', 'quantity', 'unit',
     'unit_price', 'line_total', 'currency', 'amount_iqd', 'payment_method', 'receipt_image', 'updated_at'],
   Budgets: ['category', 'monthly_limit_iqd', 'updated_at'],
-  Income: ['id', 'date', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'note', 'created_at', 'updated_at'],
+  Income: ['id', 'date', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'note', 'created_at', 'updated_at', 'kind', 'payday_id'],
   Savings: ['id', 'name', 'currency', 'goal', 'archived', 'created_at', 'updated_at'],
   Moves: ['id', 'date', 'type', 'savings_id', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'note',
     'created_at', 'updated_at'],
@@ -17,10 +17,14 @@ const HEADERS = {
     'let_go', 'note', 'created_at', 'updated_at'],
   // id is what the category column of the other tabs says; name is what the app shows for it.
   Categories: ['id', 'name', 'color', 'icon', 'position', 'hidden', 'created_at', 'updated_at'],
+  // id is what the trip column of Receipts says; name is what the app shows for it. auto: a new purchase goes in it while it is on.
+  Trips: ['id', 'name', 'start', 'end', 'auto', 'created_at', 'updated_at'],
+  // Income that comes again, such as a salary. A row of Income that came from one has its id in payday_id.
+  Paydays: ['id', 'name', 'kind', 'amount', 'currency', 'every_months', 'due_day', 'next_due', 'active', 'created_at', 'updated_at'],
 }
 
 // Tabs the generic saveRecords / deleteRecords actions may touch (all keyed by id).
-const RECORD_TABS = ['Income', 'Savings', 'Moves', 'Recurring', 'Debts', 'Categories']
+const RECORD_TABS = ['Income', 'Savings', 'Moves', 'Recurring', 'Debts', 'Categories', 'Trips', 'Paydays']
 
 const UNIT_LIST = ['pc', 'kg', 'g', 'l', 'ml', 'pack']
 const PAYMENT_METHOD_LIST = ['cash', 'card', 'fib', 'zaincash', 'qi', 'other']
@@ -45,11 +49,12 @@ const FIELD_TYPES = {
   next_due: 'date', amount: 'number', goal: 'nullableNumber',
   person: 'requiredText', due: 'nullableDate', let_go: 'optionalBoolean',
   color: 'text', icon: 'text', position: 'nullableNumber', hidden: 'optionalBoolean',
+  trip: 'text', kind: 'text', payday_id: 'nullableText', start: 'date', end: 'nullableDate', auto: 'optionalBoolean',
 }
 
 // Columns read differently on one tab. A debt's empty paid_from means no money moved, not everyday as on a receipt. A category
-// without a name goes by its id.
-const TAB_FIELD_TYPES = { Debts: { type: DEBT_TYPE_LIST, paid_from: 'text' }, Categories: { name: 'text' } }
+// or a trip without a name goes by its id.
+const TAB_FIELD_TYPES = { Debts: { type: DEBT_TYPE_LIST, paid_from: 'text' }, Categories: { name: 'text' }, Trips: { name: 'text' } }
 
 const INVALID = { invalid: true }
 
@@ -416,9 +421,12 @@ function readAll() {
   const recurring = read('Recurring')
   const debts = read('Debts')
   const categories = read('Categories')
+  const trips = read('Trips')
+  const paydays = read('Paydays')
   // payment_details tells the app that payments may have a note and repeat after any number of months: until then it keeps both on the phone.
   // A list of categories, also an empty one, tells it that rows with any category are read: until then it keeps those there too.
-  return { payment_details: true, receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, categories: categories, skipped: unreadable.length, unreadable: unreadable }
+  // A list of trips, also an empty one, does the same for trips and paydays, for the trip of a receipt and for the kind of income.
+  return { payment_details: true, receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, categories: categories, trips: trips, paydays: paydays, skipped: unreadable.length, unreadable: unreadable }
 }
 
 if (typeof module !== 'undefined') module.exports = { HEADERS, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, DEBT_TYPE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, readRows, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan, readAll }

@@ -44,6 +44,8 @@ export interface Settings {
   paymentDetails: boolean | null
   /** Whether it reads any category, and keeps the list of them, as its last answer said; null before the first one. */
   ownCategories: boolean | null
+  /** Whether it knows trips and paydays, the trip of a purchase and the kind of income, as its last answer said; null before the first one. */
+  tripsAndPaydays: boolean | null
 }
 
 const KEY = 'spending.settings'
@@ -67,6 +69,7 @@ const DEFAULTS: Settings = {
   scriptOutdated: false,
   paymentDetails: null,
   ownCategories: null,
+  tripsAndPaydays: null,
 }
 
 // The last text read from storage and what it meant: while the text is the same, every component shares one object.

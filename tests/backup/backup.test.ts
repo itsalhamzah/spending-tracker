@@ -74,7 +74,7 @@ test('a file from before a table existed can still be added', async () => {
 
 test.each([
   ['not JSON', 'hello', 'not a copy'], ['another file', '{"a":1}', 'not a copy'], ['nothing', '', 'not a copy'],
-  ['from a newer app', '{"app":"spending-tracker","version":3,"tables":{}}', 'newer version'],
+  ['from a newer app', '{"app":"spending-tracker","version":4,"tables":{}}', 'newer version'],
   ['a row without an id', '{"app":"spending-tracker","version":1,"tables":{"income":[{"amount":5}]}}', 'damaged'],
   ['an item without its receipt', '{"app":"spending-tracker","version":1,"tables":{"items":[{"id":"x"}]}}', 'damaged'],
   ['a table that is no list', '{"app":"spending-tracker","version":1,"tables":{"income":{}}}', 'damaged'],

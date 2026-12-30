@@ -19,6 +19,7 @@ import { methodOf, placeFor } from '../money/paid-from'
 import { loadSettings, type Settings } from '../settings'
 import { pushPending } from '../sync/sync'
 import { Amount, AmountText } from './components/Amount'
+import { BuyAgain } from './components/BuyAgain'
 import { type ReviewedEntry, savingReviewed, useReviewedEntry } from './components/entry-review'
 import { type FormItem, ItemRow } from './components/ItemRow'
 import { deletedWithUndo } from './components/saved-toast'
@@ -260,7 +261,8 @@ export function ReviewScreen() {
   const named = (text: string) => text.replace(/^Line (\d+)/, (line, n) => completed.items[Number(n) - 1]?.item.trim() || line)
 
   return (
-    <Screen title={existing ? 'Edit receipt' : 'Review'} back={existing && { to: from, label: from.startsWith('/history') ? 'History' : 'Home', go: leave }}>
+    <Screen title={existing ? 'Edit receipt' : 'Review'} back={existing && { to: from, label: from.startsWith('/history') ? 'History' : 'Home', go: leave }}
+      action={existing && !touched && !attached && !refund && !existing.recurring_id && <BuyAgain receipt={existing} />}>
       {/* What the entry box couldn't read comes first: below the items it would be out of sight while Save works. */}
       <Warnings label="Not read" messages={form.warnings} className="mb-4" />
       <Attachment receipt={existing} attached={attached} />

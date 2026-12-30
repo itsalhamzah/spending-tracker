@@ -34,6 +34,7 @@ export interface EntryDraft {
 
 const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], prices: new Map(), fixes: null, paidFrom: null, day: null }
 let current = EMPTY
+export const NO_ENTRY = EMPTY
 const listeners = new Set<() => void>()
 function set(next: EntryDraft) {
   current = next

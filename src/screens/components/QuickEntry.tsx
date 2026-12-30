@@ -70,13 +70,15 @@ type Memory = Awaited<ReturnType<typeof memory>>
 const NOTHING_BOUGHT: Bought = { items: [], places: [] }
 const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], bought: NOTHING_BOUGHT, places: [] }
 /** When it can't be read, purchases can still be added, with the category their words suggest. */
-const recall = () => memory().catch(() => NO_MEMORY)
+// oxlint-disable-next-line react/only-export-components -- Buy again reads its text as the box does
+export const recall = () => memory().catch(() => NO_MEMORY)
 
 /** A price typed in thousands: as he typed it, in thousands, and whether it stays as typed. */
 interface SmallPrice { typed: number; thousands: number; kept: boolean }
 
 /** What the text says as spending, and whether it can be added like that. */
-function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string) {
+// oxlint-disable-next-line react/only-export-components
+export function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string) {
   const said = takePlace(draft.text, places)
   const read = (text: string) => readKeepingNames(text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores, bought: (name) => last.has(name.toLowerCase()),
@@ -109,6 +111,8 @@ function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory,
   const canAdd = odd.length === 0 && entry.problems.length === 0 && hasItems && errors.length === 0
   return { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, refund: refunded !== null }
 }
+
+export type EntryRead = ReturnType<typeof readEntry>
 
 /** The place the money comes from: the one he picked, or else the one he said. Null is everyday money. */
 function paidFromPlace({ paidFrom }: EntryDraft, said: SavingsPlace | null, places: SavingsPlace[]): SavingsPlace | null {

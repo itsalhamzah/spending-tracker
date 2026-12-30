@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import { listRecords } from '../../db/records'
@@ -125,20 +126,31 @@ interface EntryProps {
   plain?: boolean
 }
 
+/** What Home can ask of its entry box: to start on this day, with the cursor in it. */
+export interface EntryBox { startOn: (day: string) => void }
+
 /** The entry box: type what was bought, or go to Received, Lent or borrowed, or Move. */
-export function QuickEntry(props: EntryProps) {
+export function QuickEntry({ ref, ...props }: EntryProps & { ref?: Ref<EntryBox> }) {
   const [mode, setMode] = useState<'spent' | 'received' | 'move'>('spent')
+  const spent = useRef<EntryBox>(null)
+  useImperativeHandle(ref, () => ({
+    startOn(day) {
+      // At once, also when Received or Move is open: an iPhone opens its keyboard only within the tap.
+      flushSync(() => setMode('spent'))
+      spent.current?.startOn(day)
+    },
+  }), [])
   const back = () => setMode('spent')
   return (
     <section aria-label="Quick entry" className={props.plain ? '' : `${cardClass} p-3`}>
-      {mode === 'spent' && <SpentEntry {...props} onReceived={() => setMode('received')} onMove={() => setMode('move')} />}
+      {mode === 'spent' && <SpentEntry ref={spent} {...props} onReceived={() => setMode('received')} onMove={() => setMode('move')} />}
       {mode === 'received' && <ReceivedForm onBack={back} onDone={props.onDone} />}
       {mode === 'move' && <MoveForm onBack={back} onDone={props.onDone} />}
     </section>
   )
 }
 
-function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMove }: EntryProps & { onReceived: () => void; onMove: () => void }) {
+function SpentEntry({ ref, onDone, autoFocus = false, plain = false, onReceived, onMove }: EntryProps & { ref: Ref<EntryBox>; onReceived: () => void; onMove: () => void }) {
   const settings = useSettings()
   const navigate = useNavigate()
   const reviewing = useLocation().pathname === '/review'
@@ -159,11 +171,12 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     return () => { here.current = false }
   }, [])
 
-  useEffect(() => {
-    if (!autoFocus || !box.current) return
+  function typeOn() {
+    if (!box.current) return
     box.current.focus()
     box.current.setSelectionRange(box.current.value.length, box.current.value.length)
-  }, [autoFocus])
+  }
+  useEffect(() => { if (autoFocus) typeOn() }, [autoFocus])
   // One line that grows with the text.
   useLayoutEffect(() => {
     if (box.current) fitText(box.current)
@@ -173,8 +186,10 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today, categories)
   const { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, refund } = read(draft)
   const places = known?.places ?? []
+  useImperativeHandle(ref, () => ({ startOn(day) { pickDay(day, entry.draft.date, today); typeOn() } }))
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
-  const debt = typed && entry.isDebt ? parseDebtText(draft.text, { today }) : null
+  const asDebt = typed && entry.isDebt ? parseDebtText(draft.text, { today }) : null
+  const debt = asDebt && { ...asDebt, date: entryDay(draft, asDebt.date) }
   const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
   const suggested = typed && !debt ? suggest(draft.text, known?.bought ?? NOTHING_BOUGHT) : []
   const others = usual.filter((u) => !suggested.some((s) => s.tapped?.item === u.item))
@@ -264,11 +279,12 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
           {completed.items.map((it, i) => <PreviewRow key={i} item={it} small={smallPrices[i]} rested={rested} category={known || pickedCategory(draft, it.item) ? it.category : null} currency={currency} last={known?.last.get(it.item.trim().toLowerCase())} />)}
         </ul>
       )}
-      {!debt && hasItems && (
+      {/* A day chosen first shows before anything is typed, so that it isn't a surprise after. */}
+      {!debt && (hasItems || draft.day) && (
         <div className="flex flex-wrap items-center justify-between gap-x-3">
           <DayPicker day={completed.date!} today={today} onPick={(day) => pickDay(day, entry.draft.date, today)} />
-          {places.length > 0 && <PaidFromLine places={places} value={place?.id ?? 'everyday'} onChange={payFrom} refund={refund} />}
-          {readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
+          {hasItems && places.length > 0 && <PaidFromLine places={places} value={place?.id ?? 'everyday'} onChange={payFrom} refund={refund} />}
+          {hasItems && readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
         </div>
       )}
       {!debt && rested && known && <DidYouMean text={draft.text} draft={entry.draft} shops={known.shops} />}

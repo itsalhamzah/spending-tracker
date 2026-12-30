@@ -23,6 +23,8 @@ export interface Settings {
   /** The day he last compared everyday money with what he has, also when it matched; and until when the reminder to do so stays away. */
   countedOn: string | null
   countLater: string | null
+  /** The day up to which nothing is missing, by "Nothing spent" (QuietReminder.tsx). Each pull tells the Google script, for its email. */
+  nothingUntil?: string
   /** Whether Insights opens with a month or a year: what he chose last. Missing is the month. */
   insightsBy?: 'month' | 'year'
   /** Savings places whose old purchases from everyday money are right as they are (OldPurchases.tsx). */

@@ -368,7 +368,9 @@ export async function pullAll(missing: Missing = { do: 'ask' }): Promise<{ skipp
   for (;;) {
     while (pushRun) await pushRun.catch(() => {}) // it is about to change the Sheet
     const asked = sheetChanges
-    const data = await callApi<PullData>('pull')
+    const { nothingUntil } = loadSettings()
+    const data = await callApi<PullData>('pull', nothingUntil ? { nothingUntil } : undefined) // an older script ignores it
+    if (loadSettings().nothingUntil !== nothingUntil) continue // said while this waited: the script should know as well
     const plan = await applyPull(data, missing, () => sheetChanges === asked)
     if (!plan) continue
     saveChanged({ skippedRows: data.skipped, sheetTrouble: plan.send ? null : plan.trouble, lastBackup: data.backup, ownCategories: !!data.categories })

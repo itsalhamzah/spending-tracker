@@ -28,8 +28,8 @@ export interface EntryDraft {
   fixes: DebtFixes | null
   /** Where he said the money comes from, 'everyday' or a savings id. Null: as the text says. */
   paidFrom: string | null
-  /** The day he chose, and the one the text said then. Null: as the text says. */
-  day: { date: string; over: string | null } | null
+  /** The day he chose, and the one the text said then. Null: as the text says. `first`: chosen before anything was typed, so clearing the box keeps it. */
+  day: { date: string; over: string | null; first?: boolean } | null
 }
 
 const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], prices: new Map(), fixes: null, paidFrom: null, day: null }
@@ -50,7 +50,7 @@ const key = (item: string) => item.trim().toLowerCase()
 export const entryDraft = () => current
 export const useEntryDraft = () => useSyncExternalStore(subscribe, () => current, () => EMPTY)
 
-export const typeEntry = (text: string) => set(text.trim() ? { ...current, text } : { ...EMPTY, text })
+export const typeEntry = (text: string) => set(text.trim() ? { ...current, text } : { ...EMPTY, text, day: current.day?.first ? current.day : null })
 /** Puts a usual purchase into the text. `unread` counts the parts of a draft that can't be read. */
 export function tapUsual({ item, text }: Tapped, unread: (draft: EntryDraft) => number) {
   const next: EntryDraft = { ...current, tapped: [...current.tapped.filter((t) => t.item !== item), { item, text }] }
@@ -66,7 +66,8 @@ export const pickedCategory = (draft: EntryDraft, item: string) => draft.picked.
 export const meantPrices = (answers: [number, number][]) => set({ ...current, prices: new Map([...current.prices, ...answers]) })
 export const payFrom = (paidFrom: string) => set({ ...current, paidFrom })
 /** `read` is the day in the text now. Choosing what it says already is no choice, so "today" goes on being today after midnight. */
-export const pickDay = (date: string, read: string | null, today: string) => set({ ...current, day: date === (read ?? today) ? null : { date, over: read } })
+export const pickDay = (date: string, read: string | null, today: string) =>
+  set({ ...current, day: date === (read ?? today) ? null : { date, over: read, ...(!current.text.trim() && { first: true }) } })
 /** The day of an entry: the one he chose, until the text says another one than it said then. */
 export const entryDay = ({ day }: EntryDraft, read: string | null) => (day && (read === null || read === day.over) ? day.date : read)
 export const fixDebt = (fixes: DebtFixes) => set({ ...current, fixes })

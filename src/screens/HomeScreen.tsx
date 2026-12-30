@@ -1,10 +1,11 @@
 import { Eye, EyeOff, Settings } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { timeAgo } from '../domain/relative'
 import { useBalances } from '../hooks/useBalances'
 import { useOnline } from '../hooks/useOnline'
 import { usePendingCount } from '../hooks/usePendingCount'
+import { useQuietDays } from '../hooks/useQuietDays'
 import { useSettings } from '../hooks/useSettings'
 import { saveSettings } from '../settings'
 import { BalanceHeader } from './components/BalanceHeader'
@@ -13,7 +14,8 @@ import { CountReminder } from './components/CountReminder'
 import { DueSoon } from './components/DueSoon'
 import { StartingMoney } from './components/EverydayMoney'
 import { MonthPace } from './components/MonthPace'
-import { QuickEntry } from './components/QuickEntry'
+import { type EntryBox, QuickEntry } from './components/QuickEntry'
+import { QuietReminder } from './components/QuietReminder'
 import { Recent } from './components/Recent'
 import { Screen } from './components/Screen'
 import { SheetWarning } from './components/SheetWarning'
@@ -25,6 +27,8 @@ export function HomeScreen() {
   const location = useLocation()
   const navigate = useNavigate()
   const balances = useBalances()
+  const quiet = useQuietDays()
+  const entry = useRef<EntryBox>(null)
   const { hideAmounts } = useSettings()
   const incoming = (location.state as { toast?: string | ToastMessage } | null)?.toast
 
@@ -56,8 +60,9 @@ export function HomeScreen() {
         {!balances && <div className="h-[122px]" />}
         {balances && (balances.moneyEntered ? <BalanceHeader balances={balances} /> : <StartingMoney everyday={balances.everyday} />)}
       </div>
-      <QuickEntry autoFocus={location.pathname === '/add'} />
+      <QuickEntry ref={entry} autoFocus={location.pathname === '/add'} />
       <SheetWarning />
+      {balances && quiet && <QuietReminder quiet={quiet} everyday={balances.moneyEntered ? balances.everyday : null} onDay={(day) => entry.current?.startOn(day)} />}
       {balances?.moneyEntered && <CountReminder everyday={balances.everyday} />}
       <BudgetBanner />
       <DueSoon />

@@ -401,7 +401,7 @@ Copies (`apps-script/Backup.js`, `src/backup/backup.ts`)
 Missing money (`src/insights/unexplained.ts`, `src/money/count.ts`)
 - Unexplained is the sum of the balance updates of a month, for everyday money and for savings places. The first balance of each isn't in it, unless money had been recorded there before.
 - It isn't added to "Out", because it isn't known what it was spent on.
-- The reminder comes 30 days after the last count and can wait a week. A count that matches leaves no entry, so its date is kept on the phone only — cost if wrong: another phone may ask again.
+- The reminder comes 30 days after the last count and can wait a week. A count that matched left no entry, so its date was kept on the phone only. (Since the next section it leaves an entry of 0.)
 
 Smaller fixes
 - Safe to spend holds back every instalment that is late or due within 30 days. Paying one of them then leaves it as it was. A monthly payment that is due today also holds back the next one when that is 30 days away or less.
@@ -409,3 +409,53 @@ Smaller fixes
 - "Loan payment 200,000", "loan installment" and "loan bank" are spending, no longer money lent to somebody called Payment. "Loan Ali 20000" is still a debt.
 - The price chart draws its dots only up to 24 purchases. After that they hid the line.
 - The two GitHub Pages actions went from v4 to v5, because v4 runs on a version of Node that GitHub is retiring. The inputs used here are the same.
+
+## Sixteen fixes and additions (30 December 2026)
+
+Branch `claude/brave-ramanujan-l0f6f2`, built in six parts side by side. **The Google script must be updated for own categories to reach the Sheet** (README, "Changing the Apps Script later"). Everything else works with the older script.
+
+Cash counts and corrections (`src/money/counts.ts`, `src/money/pots.ts`)
+- Right after a count the balance is what was counted. Before, correcting or adding a purchase from before a count took the money off a second time. Now the first count after the entry changes by as much, the other way, in the same transaction, so "Unexplained" shrinks by just that much. A transaction around such a write must include `COUNT_TABLES`.
+- A count is a move of type `update`, also when the difference is 0. Counts that matched before this version were kept only as a date, so they don't protect anything.
+- Rows from the Sheet or from a copy never change a count — cost if wrong: who corrects an old row in the Sheet by hand must correct the count there too.
+- A debt written down after a count, with a place chosen, moves money now, also with an older date. "Already counted" is the way to say otherwise.
+- `tests/money/counts-ledger.test.ts` plays random histories against a separate simple ledger.
+
+Dollar places (`src/money/day-rate.ts`)
+- Dollars out of a dollar place are those dollars at any rate. Before, a new rate changed what old purchases had taken.
+- Dinars out of a dollar place keep the rate they were saved with, in `fx_rate`. For all other dinars `fx_rate` is still 1. Older rows without one go on following the current rate.
+
+Old purchases by card (`src/money/old-purchases.ts`)
+- Offered only for a place whose name matches the way of paying, and nothing moves without the button. Regular payments aren't in the list, because they always had their own "Paid from" — cost if wrong: one of those is corrected in Review.
+- When money was moved by hand from the card to everyday money since then, the list warns that they may count twice.
+
+A payment marked Paid by mistake (`src/money/due-again.ts`)
+- Deleting the receipt puts the due date back if the payment was last written within 400 ms of the receipt. Paid writes both together, and Home takes no second tap for 400 ms. Anything else is asked or left as it is, and the message always names the date — cost if wrong: a due date changed by hand in the Sheet after paying isn't noticed; there is Undo.
+- Whatever deletes a receipt that may be a payment calls `removeReceipt`, not `deleteReceipt`.
+- Past payments are found by `recurring_id` without an index: the whole table is read, as History does.
+
+Budgets (`src/insights/budgets.ts`)
+- Rent paid on the 1st said "ahead of pace". Pace and the 80% warning are now about what the limit leaves after regular payments. The category Bills only warns when the limit is reached, because rent may be typed by hand — cost if wrong: no banner for Bills at 80–99%.
+
+The entry box
+- A text is in one place at a time: the box, or Review (`entry-review.ts`). It travels in the navigation state, so a reload keeps it. Saved ones are remembered until the app closes, so going back can't save them twice.
+- The chosen day is kept with the day the text said then. Another day typed later wins — cost if wrong: one tap.
+- `keyboard-room.ts` measures the keyboard with `visualViewport`, only while the entry box has the focus. It ignores zoom, less than 120 px covered and less than 140 px in sight; then the layout stays as it was. After a blur it waits 300 ms before anything moves, or a tap in the sheet would miss. It was tried only with a pretend keyboard in Chromium, not on an iPhone.
+- Buy again uses its text only when `readEntry` gives back the same receipt. Everything else, and a box that has text already, goes to Review.
+
+Own categories (`src/categories/`)
+- A category is stored under the name it was made with. A rename changes only the shown name, in the new tab "Categories" — cost if wrong: the Sheet shows the old word in Items.
+- The script before this stores a row with an unknown category and then leaves it out of its answers, and a pull would take the purchase off the phone. So the phone keeps such rows back until an answer has a `categories` list, and sends them right after it.
+- The script now reads any category that isn't empty. A slip of the pen in the Sheet shows as a category of its own, which looks like Other.
+- Hidden, never deleted. New items skip a hidden category; how prices are read doesn't change.
+- Four colours were added to the eight. With several of them, colour alone doesn't tell all apart, so the icon and the name always stand beside it.
+- Dexie version 4 adds the table. A copy from the phone is now version 2; older ones can still be added back.
+
+The year (`src/insights/year.ts`, `YearView.tsx`)
+- The current year stands against last year up to the same day, and the running month too. Last year is compared only if its purchases start by 7 January or there are some in the December before it.
+- Kept is in − out + unexplained. It counts from the month money in was first recorded, and has no percentage when more went than came in — cost if wrong: Kept looks low when income isn't entered.
+- Total money asks `computeBalances` for each month end. Dollars count at today's rate in every month — cost if wrong: gains and losses from the rate don't show.
+
+The age of the dollar rate (`src/money/rate-age.ts`)
+- `saveSettings` keeps the day with every saved rate. A rate from before that gets the day it was noticed, and is old more than 30 days after it. Only typing, or "It's still …", counts as setting it.
+- Money mentions it only for a dollar place, payment or open debt, or dollars spent or received in the last 60 days.

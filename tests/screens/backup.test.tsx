@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto'
 import { File as NodeFile } from 'node:buffer'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { makeCopy } from '../../src/backup/backup'
 import { db } from '../../src/db/db'
 import { saveRecord } from '../../src/db/records'
-import { saveSettings } from '../../src/settings'
+import { loadSettings, saveSettings } from '../../src/settings'
 import { pushPending } from '../../src/sync/sync'
 import { renderAt } from './helpers'
 
@@ -60,6 +60,20 @@ test('without a share sheet the file is downloaded', async () => {
   await waitFor(() => expect(click).toHaveBeenCalledOnce())
   expect(click.mock.contexts[0]).toMatchObject({ href: 'blob:copy', download: expect.stringContaining('Spending Tracker') })
   click.mockRestore()
+})
+
+test('Settings says when the last copy was saved, and a closed share sheet doesn\'t count', async () => {
+  renderAt('/settings')
+  expect(await screen.findByText('Never saved')).toBeInTheDocument()
+  share.mockRejectedValueOnce(refused('AbortError'))
+  await save()
+  await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+  expect(screen.getByText('Never saved')).toBeInTheDocument()
+  expect(loadSettings().copySavedOn).toBeUndefined()
+  await save()
+  expect(await screen.findByText('Last saved today')).toBeInTheDocument()
+  act(() => { saveSettings({ copySavedOn: '2025-12-31' }) })
+  expect(screen.getByText('Last saved Wed 31 Dec 2025')).toBeInTheDocument()
 })
 
 test('Add back from a copy asks with the number, adds them and sends them', async () => {

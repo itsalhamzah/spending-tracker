@@ -20,6 +20,9 @@ export interface Settings {
   sheetTrouble: SheetTrouble | null
   /** The newest monthly copy of the Sheet in Drive; null before the first one, undefined until a Google script that makes them has said. */
   lastBackup?: { date: string; url: string } | null
+  /** The day a copy was last saved outside Google, and until when the reminder to do so stays away. */
+  copySavedOn?: string
+  copyLater?: string
   /** The day he last compared everyday money with what he has, also when it matched; and until when the reminder to do so stays away. */
   countedOn: string | null
   countLater: string | null

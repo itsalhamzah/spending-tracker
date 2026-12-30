@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { timeAgo } from '../domain/relative'
 import { useBalances } from '../hooks/useBalances'
+import { useCopyDue } from '../hooks/useCopyDue'
 import { useOnline } from '../hooks/useOnline'
 import { usePendingCount } from '../hooks/usePendingCount'
 import { useQuietDays } from '../hooks/useQuietDays'
@@ -10,6 +11,7 @@ import { useSettings } from '../hooks/useSettings'
 import { saveSettings } from '../settings'
 import { BalanceHeader } from './components/BalanceHeader'
 import { BudgetBanner } from './components/BudgetBanner'
+import { CopyReminder } from './components/CopyReminder'
 import { CountReminder } from './components/CountReminder'
 import { DueSoon } from './components/DueSoon'
 import { StartingMoney } from './components/EverydayMoney'
@@ -29,6 +31,7 @@ export function HomeScreen() {
   const balances = useBalances()
   const quiet = useQuietDays()
   const entry = useRef<EntryBox>(null)
+  const copy = useCopyDue()
   const { hideAmounts } = useSettings()
   const incoming = (location.state as { toast?: string | ToastMessage } | null)?.toast
 
@@ -64,6 +67,7 @@ export function HomeScreen() {
       <SheetWarning />
       {balances && quiet && <QuietReminder quiet={quiet} everyday={balances.moneyEntered ? balances.everyday : null} onDay={(day) => entry.current?.startOn(day)} />}
       {balances?.moneyEntered && <CountReminder everyday={balances.everyday} />}
+      {copy && <CopyReminder due={copy} />}
       <BudgetBanner />
       <DueSoon />
       <Recent><MonthPace /></Recent>

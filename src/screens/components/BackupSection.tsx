@@ -1,7 +1,11 @@
 import { Download, Upload } from 'lucide-react'
 import { type ChangeEvent, useRef, useState } from 'react'
-import { addMissing, type Copy, countMissing, makeCopy, readCopy } from '../../backup/backup'
+import { addMissing, type Copy, countMissing, readCopy } from '../../backup/backup'
 import { dayLabel, localDate } from '../../domain/dates'
+import { dayInWords } from '../../domain/relative'
+import { COPY_READY, useSaveCopy } from '../../hooks/useSaveCopy'
+import { useSettings } from '../../hooks/useSettings'
+import { useToday } from '../../hooks/useToday'
 import { pushPending } from '../../sync/sync'
 import { Sheet } from './Sheet'
 import { primaryButton, SectionTitle, secondaryButton } from './ui'
@@ -9,25 +13,13 @@ import { primaryButton, SectionTitle, secondaryButton } from './ui'
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const entries = (n: number) => `${n} ${n === 1 ? 'entry' : 'entries'}`
 
-/** Hands the file to the phone's share sheet (Save to Files, AirDrop), or downloads it where a browser has none. */
-async function handOver(file: File): Promise<void> {
-  if (navigator.canShare?.({ files: [file] })) {
-    await navigator.share({ files: [file] })
-    return
-  }
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(file)
-  link.download = file.name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000) // Safari still reads it after the click
-}
-
 /** Settings → Copy on this phone: everything in one file, and adding back what such a file has and the phone doesn't. */
 export function BackupSection() {
   const picker = useRef<HTMLInputElement>(null)
+  const today = useToday()
+  const { copySavedOn } = useSettings()
+  const saveCopy = useSaveCopy()
   const [busy, setBusy] = useState(false)
-  // Made, but the phone wants a fresh tap before it opens its share sheet.
-  const [ready, setReady] = useState<File | null>(null)
   const [found, setFound] = useState<{ copy: Copy; count: number } | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -44,20 +36,7 @@ export function BackupSection() {
     }
   }
 
-  const save = () => run(async () => {
-    const file = ready ?? (await makeCopy())
-    setReady(null)
-    try {
-      await handOver(file)
-      return null
-    } catch (e) {
-      const name = e instanceof Error ? e.name : ''
-      if (name === 'AbortError') return null // he closed the share sheet
-      if (name !== 'NotAllowedError' || ready) throw e
-      setReady(file)
-      return 'The copy is ready. Tap once more to save it.'
-    }
-  })
+  const save = () => run(async () => ((await saveCopy()) === 'ready' ? COPY_READY : null))
 
   const open = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -87,6 +66,7 @@ export function BackupSection() {
         <button type="button" className={`${secondaryButton} w-full`} disabled={busy} onClick={() => void save()}>
           <Download size={16} aria-hidden="true" />Save a copy
         </button>
+        <p className="-mt-1 text-xs text-muted">{copySavedOn ? `Last saved ${dayInWords(copySavedOn, today)}` : 'Never saved'}</p>
         <button type="button" className={`${secondaryButton} w-full`} disabled={busy} onClick={() => picker.current?.click()}>
           <Upload size={16} aria-hidden="true" />Add back from a copy
         </button>

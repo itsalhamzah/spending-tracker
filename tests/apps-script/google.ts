@@ -48,13 +48,14 @@ export class Google {
   log: string[] = []
   /** Set to make copying the Sheet fail. */
   copyFails: string | null = null
+  /** Set to make sending an email fail. */
+  mailFails: string | null = null
   #context: vm.Context
   /** Where the script comes from. A file that isn't there is taken from apps-script/. Set it to update the script. */
   scripts: string
 
   constructor(scripts = 'apps-script') {
     this.scripts = scripts
-    const pad = (n: number) => String(n).padStart(2, '0')
     const now = () => this.now
     const folder = (id: string) => ({ getId: () => id, getUrl: () => `drive://${id}`, isTrashed: () => false })
     const book = {
@@ -70,9 +71,10 @@ export class Google {
       SpreadsheetApp: { openById: () => book, flush() {} },
       LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
       Session: { getScriptTimeZone: () => 'Asia/Baghdad', getEffectiveUser: () => ({ getEmail: () => 'me@example.com' }) },
-      Utilities: { formatDate: (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` },
+      // In Sweden a day is written as the script asks for it: yyyy-MM-dd.
+      Utilities: { formatDate: (d: Date, zone: string) => d.toLocaleDateString('sv-SE', { timeZone: zone }) },
       ContentService: { MimeType: {}, createTextOutput: (text: string) => ({ setMimeType: () => ({ text }) }) },
-      MailApp: { sendEmail: (_to: string, subject: string, body: string) => { this.mail.push({ subject, body }) } },
+      MailApp: { sendEmail: (_to: string, subject: string, body: string) => { if (this.mailFails) throw new Error(this.mailFails); this.mail.push({ subject, body }) } },
       CalendarApp: { getCalendarById: () => null, createCalendar: () => ({ getId: () => 'money', getEvents: () => [], createEvent: () => ({ setTag() {}, getPopupReminders: () => [4320, 0] }) }) },
       DriveApp: {
         getFolderById: (id: string) => { if (id !== 'receipts' && !this.folders[id]) throw new Error('No item with the given ID could be found.'); return folder(id) },
@@ -85,7 +87,7 @@ export class Google {
   /** Every request is a new run of the script, so what it remembers between its functions starts empty. */
   #run(code: string, more: object = {}): unknown {
     const from = (f: string) => (existsSync(`${this.scripts}/${f}`) ? this.scripts : 'apps-script')
-    const source = ['Sheet.js', 'Drive.js', 'Reminders.js', 'Backup.js', 'Code.js'].map((f) => readFileSync(`${from(f)}/${f}`, 'utf8')).join('\n')
+    const source = ['Sheet.js', 'Drive.js', 'Reminders.js', 'Quiet.js', 'Backup.js', 'Code.js'].map((f) => readFileSync(`${from(f)}/${f}`, 'utf8')).join('\n')
     return vm.runInContext(`(function () { ${source}\n return ${code} })()`, Object.assign(this.#context, more))
   }
   dailyCheck() { this.#run('dailyCheck()') }

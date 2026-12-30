@@ -1,4 +1,5 @@
-/* Calendar reminders and the daily email for the Recurring tab. The daily check also makes the monthly copy (Backup.js). */
+/* Calendar reminders and the daily email for the Recurring tab. The daily check also makes the monthly copy (Backup.js) and
+ * sends the note when nothing was added for a while (Quiet.js). */
 
 const REMINDER_APP_LINK = 'https://itsalhamzah.github.io/spending-tracker/'
 const REMINDER_MINUTES = [4320, 0] // 3 days before, and at the time of the event
@@ -195,12 +196,16 @@ function syncReminders_() {
   })
 }
 
-/** Daily trigger target: the monthly copy, the calendar, then the email when something is due or failed. */
+/** Daily trigger target: the monthly copy, the calendar, then the email when something is due or failed, or nothing was added for a while. */
 function dailyCheck() {
   const copied = withoutBlocking(monthlyBackup_, null, 'Monthly copy')
   const synced = withoutBlocking(syncReminders_)
-  const email = reminderEmail_(dueDigest(reminderRecurring_().records, reminderToday_()), synced, copied)
+  let quiet = null
+  withoutBlocking(function () { quiet = quietNoteDue_() }, null, 'Note about quiet days')
+  const daily = reminderEmail_(dueDigest(reminderRecurring_().records, reminderToday_()), synced, copied)
+  const email = withQuietNote(daily, quiet && quiet.title, REMINDER_APP_LINK)
   if (email) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), email.subject, email.body)
+  if (quiet) withoutBlocking(function () { quietNoteSent_(quiet) }, null, 'Note about quiet days')
 }
 
 /**

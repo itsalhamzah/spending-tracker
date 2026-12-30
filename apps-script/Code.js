@@ -94,7 +94,11 @@ function apiActions_() {
     saveRecords: recordAction('save', function (tab, records) { return afterRecurringChange_(tab, upsertRecords(tab, records)) }),
     deleteRecords: recordAction('delete', function (tab, ids) { return afterRecurringChange_(tab, deleteRecordsById(tab, ids)) }),
     // Reads take the lock too, so a pull never sees a receipt whose items are halfway through being replaced.
-    pull: { lock: true, run: function () { return Object.assign(readAll(), { backup: lastBackup_() }) } },
+    // An app from before "Nothing spent" sends no nothingUntil.
+    pull: { lock: true, run: function (d) {
+      withoutBlocking(function () { rememberNothing_(d.nothingUntil) }, null, 'Nothing spent')
+      return Object.assign(readAll(), { backup: lastBackup_() })
+    } },
   }
 }
 

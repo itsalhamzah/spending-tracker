@@ -1,3 +1,4 @@
+import { localDate } from './domain/dates'
 import type { Currency, PaymentMethod } from './domain/types'
 import type { SheetTrouble } from './sync/missing'
 
@@ -5,6 +6,10 @@ export interface Settings {
   apiUrl: string
   token: string
   usdToIqd: number | null
+  /** The day the rate was saved, set by saveSettings; missing for a rate from before this was kept. */
+  rateSetOn?: string
+  /** The day the app first saw a rate without one, so it is at least that old. */
+  rateNoticedOn?: string
   defaultCurrency: Currency
   defaultPayment: PaymentMethod
   lastSyncAt: string | null
@@ -71,7 +76,9 @@ function read(raw: string | null): Settings {
 }
 
 export function saveSettings(patch: Partial<Settings>): Settings {
-  const next = { ...loadSettings(), ...patch }
+  // Saving the same rate again says that it is still right, so that counts as setting it.
+  const rateDay = 'usdToIqd' in patch && { rateSetOn: patch.usdToIqd ? localDate() : undefined, rateNoticedOn: undefined }
+  const next = { ...loadSettings(), ...rateDay, ...patch }
   try {
     localStorage.setItem(KEY, JSON.stringify(next))
   } catch {

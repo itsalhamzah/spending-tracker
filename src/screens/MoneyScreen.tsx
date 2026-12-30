@@ -7,12 +7,14 @@ import { itemsBetween, listBudgets } from '../db/repo'
 import { useBalances } from '../hooks/useBalances'
 import { useDebts } from '../hooks/useDebts'
 import { usePendingCount } from '../hooks/usePendingCount'
+import { useOldRate } from '../hooks/useRateAge'
 import { useScriptWaits } from '../hooks/useScriptWaits'
 import { useToday } from '../hooks/useToday'
 import { monthBudgets } from '../insights/budgets'
 import { daysUntil } from '../money/schedule'
 import { Amount, BigAmount } from './components/Amount'
 import { Disc } from './components/discs'
+import { OldRateLink } from './components/RateAge'
 import { Parts, RowBody, rowClass } from './components/Row'
 import { Screen } from './components/Screen'
 import { cardClass, secondaryButton } from './components/ui'
@@ -40,6 +42,7 @@ export function MoneyScreen() {
   const debts = useDebts()
   const pending = usePendingCount()
   const scriptWaits = useScriptWaits()
+  const oldRate = useOldRate()
   const plans = useLiveQuery(async () => {
     const month = today.slice(0, 7)
     const [recurring, limits, items] = await Promise.all([listRecords('recurring'), listBudgets(), itemsBetween(`${month}-01`, `${month}-31`)])
@@ -50,7 +53,7 @@ export function MoneyScreen() {
       budgets: budgets.length, over: budgets.filter((b) => b.level === 'over').length,
     }
   }, [today])
-  if (!balances || !plans || !debts) return <Screen title="Money" />
+  if (!balances || !plans || !debts || oldRate === undefined) return <Screen title="Money" />
 
   const { everyday, savings, savingsTotal, total } = balances
   const nothing = everyday === 0 && savings.length === 0
@@ -74,6 +77,7 @@ export function MoneyScreen() {
           </dl>
         </section>
       )}
+      {oldRate && <OldRateLink words={oldRate} />}
       <ul className={`${cardClass} divide-y divide-line overflow-hidden`}>
         <Row to="/savings" icon={<PiggyBank size={18} />} color="var(--color-good)" title="Savings"
           sub={savings.length ? savings.map((s) => s.place.name).join(', ') : 'Put money aside for something'} />

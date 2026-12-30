@@ -356,3 +356,36 @@ Branch `claude/brave-ramanujan-l0f6f2`. **The Google script must be updated for 
 - A payment that was monthly and is changed to a custom schedule keeps its old row in the Sheet, and its old calendar event, until the script is updated.
 - A payment has a note for the provider or the place, so that the name can say what it is ("Cellular plan", with the note "Asiacell"). It shows under the name in Payments and Home, goes with each payment into History, where a search finds it, and into the calendar event and the email.
 - The note is a new last column of the Recurring tab, which the script adds by itself. Before that the payment syncs without its note, and a pull keeps the phone's note. The first answer of the updated script sends the notes out; after that an empty note in the Sheet means that there is none.
+
+## For life: paid from, safe sync, copies, missing money (30 December 2026)
+
+Branch `claude/stoic-thompson-a5jhcm`, after an evaluation of whether the app can be used for decades. **The Google script must be updated for the monthly copy, and for naming the rows that can't be read** (README, "Changing the Apps Script later"). It needs no new permission. Everything else works with the older script too.
+
+Paid from (`src/money/paid-from.ts`)
+- A purchase can come out of a savings place. The payment method "Qi Card" stands for the place of that name when there is exactly one, and so do FIB and ZainCash. Before, a purchase by Qi Card lowered everyday money and never the card's balance.
+- With Qi Card as the default payment in Settings, every purchase comes from that place unless something else is said — cost if wrong: the line under the preview shows it before Add.
+- Older purchases stay as they were saved. Each can be moved in Review.
+
+Safe sync (`src/sync/missing.ts`)
+- A pull still removes up to five missing entries at once, because deleting a few rows in the Sheet by hand is allowed. More than five, or all of a tab that had at least two, are held until he answers. The answer "remove" counts only for as many as he was told of.
+- A receipt that would lose items counts as one entry and keeps all its items meanwhile. What is deleted in the app is never asked about.
+- The script now lists the rows it leaves out, by tab, row number, id and column. The phone keeps its copy of those. An older script only counts them: then nothing at all is removed while there are any, because any missing entry may be one of them — cost if wrong: entries deleted in the Sheet stay on the phone until the bad row is corrected.
+- Of two rows with one id the first counts, in the script and on the phone. Before, the last one did, while an edit in the app changed the first.
+- `tests/apps-script/google.ts` runs the real script over a pretend Sheet, Drive and mail, so the script and the phone are tested together.
+
+Copies (`apps-script/Backup.js`, `src/backup/backup.ts`)
+- The monthly copy is made by the daily check, so it needs no new trigger. When it fails, the daily email says why, and it is tried again the next day.
+- A copy of the Sheet is only a Sheet: the script isn't in it, but it is in this repository.
+- The file from the phone is JSON with the Sheet's column names. Photos aren't in it, and neither are the URL and the token. Adding back never changes or removes what is on the phone — cost if wrong: entries deleted since the copy was made come back, which the question says.
+
+Missing money (`src/insights/unexplained.ts`, `src/money/count.ts`)
+- Unexplained is the sum of the balance updates of a month, for everyday money and for savings places. The first balance of each isn't in it, unless money had been recorded there before.
+- It isn't added to "Out", because it isn't known what it was spent on.
+- The reminder comes 30 days after the last count and can wait a week. A count that matches leaves no entry, so its date is kept on the phone only — cost if wrong: another phone may ask again.
+
+Smaller fixes
+- Safe to spend holds back every instalment that is late or due within 30 days. Paying one of them then leaves it as it was. A monthly payment that is due today also holds back the next one when that is 30 days away or less.
+- A refund is a receipt below zero (`src/domain/refund.ts`). The entry box reads one thing at a time as a refund. "Refund 15000" without a name is called "Money Back".
+- "Loan payment 200,000", "loan installment" and "loan bank" are spending, no longer money lent to somebody called Payment. "Loan Ali 20000" is still a debt.
+- The price chart draws its dots only up to 24 purchases. After that they hid the line.
+- The two GitHub Pages actions went from v4 to v5, because v4 runs on a version of Node that GitHub is retiring. The inputs used here are the same.

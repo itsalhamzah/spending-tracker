@@ -9,13 +9,18 @@ A personal money app for an iPhone home screen. Type what you spent (`2 kg tomat
 ## What it does
 
 - **Quick entry.** On Home, type items like `2 kg tomato 3000, taxi 5000 at Mazi` or a plain sentence like `I went to KFC. I spent 5,000 and bought three pieces of fried chicken`, and a preview appears as you type. Amounts are in IQD unless you say dollars. Two letters are enough for something you bought before: `mi` offers Milk at its last price, and `at m` offers Mazi. The text is read on the phone by fixed rules, with no AI. **Add** saves at once, with Undo; **Edit** opens the full Review screen. **Received**, **Lent or borrowed** and **Move** are under the box, and the **+** in the tab bar opens the same box from any screen. For voice, use the dictation (mic) key on the iPhone keyboard.
+- **Paid from.** A purchase comes out of everyday money, or out of one of your savings places. Say it (`shoes 50000 qi card`, `from Safe`) or tap the **From** line under the preview. A payment method and a place with the same name go together: Qi Card and "QI Card", FIB, ZainCash.
+- **Refunds.** `refund shoes 15000`, `returned shoes 15000`, or the **Refund** tick in Review. It lowers what you spent and goes back to where you say.
 - **Debts.** Type `I lent Ali 20,000`, `Ali owes me 50,000` or `Ali paid me back 20,000`, or use the form. Money → Debts shows who owes whom, in dinars and dollars, with due dates, part paybacks and "Let it go". Lending and borrowing change your everyday money but never count as spending or income.
 - **Recurring payments.** Money → Payments lists subscriptions, bills and tuition with their schedule: once, monthly, every 3 or 6 months, yearly, or **Custom** for any other number of months. A note says who or where (`Asiacell`, `Housing, block 4`); it shows under the name, in the calendar event and in the email. Each due payment has **Paid** (records the spending and moves the due date forward), **Skip** (moves the date only) and **End** (stops it; its history stays). Each has Undo.
-- **Safe to spend.** Everyday money minus the money set aside for upcoming payments and for what you owe. A payment due within 30 days (or overdue) is set aside in full; a later one is set aside gradually.
+- **Safe to spend.** Everyday money minus the money set aside for upcoming payments and for what you owe. A payment due within 30 days is set aside in full, a late one as many times as it fell due, and a later one gradually.
 - **Savings places.** Named places (a bank account, saved dollars, a tuition fund) with their own balances, goals and a grand total.
 - **History and Insights.** Spending, money in, payments, moves and debts in one list, with search by name or amount; monthly totals by category, price history and optional category budgets.
+- **Money that went missing.** Once a month Home asks you to count your cash. The difference shows in Insights as **Unexplained** for that month.
 - **Privacy.** The eye on Home blurs every amount in the app.
 - **Reminders.** A "Money" Google Calendar gets one event per active payment, with alerts 3 days before and on the day at 09:00 Baghdad time. A daily check at 08:00 Baghdad time emails you when something is due within 3 days or is overdue. Days with nothing due send nothing.
+- **If something happens to the Sheet.** When more than five entries, or a whole tab, are missing from it, the app removes nothing and asks you: put them back, or remove them here too. A row that can't be read is named ("Items, row 14: check the category"), and the phone keeps its own copy of it.
+- **Copies.** On the first daily check of each month the script copies the whole Sheet into the Drive folder "Spending Tracker Backups", and never deletes an old copy. **Settings → Save a copy** puts everything on the phone into one file, also without a connection.
 
 ## On your iPhone
 
@@ -34,7 +39,7 @@ The app is free, needs no App Store and never expires. Added to the home screen 
 | Part | Where | What it does |
 |---|---|---|
 | Web app (React, Vite, Tailwind) | GitHub Pages | The UI. Keeps a working copy in the phone's IndexedDB. |
-| Apps Script web app (`apps-script/`) | Your Google account | Writes to the "Spending Tracker" Sheet and the receipts folder in Drive, keeps the Money calendar up to date and sends the daily email. |
+| Apps Script web app (`apps-script/`) | Your Google account | Writes to the "Spending Tracker" Sheet and the receipts folder in Drive, keeps the Money calendar up to date, sends the daily email and makes the monthly copy. |
 
 **Secrets never go in this repo.** The app token lives only in the Apps Script project's Script Properties and in the app's Settings on each device.
 
@@ -85,6 +90,13 @@ Every command below works in PowerShell on Windows as well as on macOS or Linux.
 1. Push and redeploy the Apps Script (next section), then run `setup` once as in step 5 above and approve the new permissions. Until you do, the web app rejects requests.
 2. In **Project Settings → Script Properties**, delete `GEMINI_API_KEY` and `GEMINI_MODEL`. Nothing uses them any more.
 3. To see the reminders in the iPhone's built-in Calendar app, open <https://calendar.google.com/calendar/syncselect>, tick **Money**, and save.
+
+## Getting your data back
+
+- **The Sheet lost rows, the phone still has them.** The line on Home says so. Tap it, then **No, put them back in the Sheet**.
+- **The phone is lost or empty.** Set the app up as in [On your iPhone](#on-your-iphone) and tap **Sync now**: everything comes from the Sheet.
+- **Both are damaged.** In Settings, tap **Add back from a copy** and choose a file you saved with **Save a copy**. It adds what the phone doesn't have and sends it to the Sheet. What is on the phone stays as it is.
+- **From a monthly copy.** Open the copy in "Spending Tracker Backups", select the rows you need, and paste them under the last row of the same tab in the real Sheet, including the first column. Then tap **Sync now**. A row whose id is already in the tab is left out.
 
 ## Changing the Apps Script later
 

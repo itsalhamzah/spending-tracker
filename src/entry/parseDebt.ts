@@ -3,6 +3,7 @@ import { parseAmount } from '../domain/money'
 import type { Currency, DebtType } from '../domain/types'
 import { addMonthsKeepingDay } from '../money/schedule'
 import { guessCategory } from './categories'
+import { commaSlip } from './commaSlip'
 import { repair } from './speech'
 import { dayAt, firstPhrase, isStop, numberAt, phraseAt, split, type Word } from './tokenize'
 import { DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, NOISE, OPENERS, ROUGHLY, SMALL_NUMBERS, WEEKDAYS } from './words'
@@ -159,6 +160,7 @@ export function parseDebtText(text: string, { today }: { today: string }): DebtD
     i++
   }
   if (!price || PAYS_A_LOAN.test(said.join(' '))) return null
+  if (price.value === null && commaSlip(price.raw, currency) !== null) return null // "40,00": the reader of purchases asks
   while (said.at(-1) === ',') said.pop()
 
   const amount = price.value ?? parseAmount(price.raw, currency)

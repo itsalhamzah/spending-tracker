@@ -1,5 +1,6 @@
 import { parseAmount, parseQuantity, round2, westernDigits } from '../domain/money'
 import type { Category, Currency, DraftItem, ParsedDraft, Unit } from '../domain/types'
+import { commaSlip } from './commaSlip'
 import { cardPurchase, isBankMessage, plainTotals, type SummaryLine, summaryLines, withoutLines } from './pasted'
 import { withoutPauses } from './speech'
 import { type NumTok, type Tok, tokenize, type VerbTok } from './tokenize'
@@ -142,10 +143,16 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
   const { toks, payment, date, dollarSign, twoDays } = tokenize(text, opts.today)
   const marked = toks.some((t) => isNum(t) && t.cur === 'USD')
   const currency: Currency = marked || dollarSign ? 'USD' : 'IQD'
+  // In "2,50 kg" the comma can only be a decimal one.
+  const slips = new Map(toks.flatMap((t, i): [NumTok, string][] => {
+    if (!isNum(t) || t.value != null || (toks[i + 1]?.k === 'unit' && (parseQuantity(t.raw) ?? SMALLEST_IQD_NOTE) < SMALLEST_IQD_NOTE)) return []
+    const slip = commaSlip(t.raw, t.cur ?? currency)
+    return slip === null ? [] : [[t, slip]]
+  }))
   if (currency === 'IQD') shortThousands(toks)
   const draft = noDraft({ date, currency, payment_method: payment })
   const problems: { start: number; text: string }[] = []
-  const amount = (t: NumTok) => (t.value == null ? parseAmount(t.raw, currency) : currency === 'USD' ? round2(t.value) : Number.isInteger(t.value) ? t.value : null)
+  const amount = (t: NumTok) => (slips.has(t) ? null : t.value == null ? parseAmount(t.raw, currency) : currency === 'USD' ? round2(t.value) : Number.isInteger(t.value) ? t.value : null)
   const numbers: Numbers = {
     amount,
     quantity: (t) => t.value ?? parseQuantity(t.raw),
@@ -211,7 +218,11 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
   const before = (t: Tok): Tok | undefined => toks[toks.indexOf(t) - 1]
   const reported: { start: number; end: number }[] = []
   const used = new Set<NumTok>()
-  const report = (p: { start: number; end: number }, note = '') => { reported.push(p); problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + note }) }
+  const report = (p: { start: number; end: number }, note = '') => {
+    reported.push(p)
+    if (![...slips.keys()].some((t) => p.start <= t.start && t.end <= p.end)) problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + note })
+  }
+  for (const [t, note] of slips) problems.push({ start: t.start, text: /[\d٠-٩۰-۹][\d٠-٩۰-۹.,٬٫]*/.exec(typed.slice(t.start, t.end))?.[0] + note })
   const items: ItemPiece[] = []
   const isPurchase = ({ start, end, read: { item, unit } }: ItemPiece) => {
     const said = text.slice(start, end)

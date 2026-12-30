@@ -155,7 +155,7 @@ function dinars(ws: Word[]): Word[] {
 
 /** "Taxi five thousand three coffees" written as "taxi 5003 coffees": every dinar price ends in 000, 250, 500 or 750, so it is 5000 and 3 coffees. */
 function mergedNumbers(ws: Word[]): Word[] {
-  const digits = (w: Word) => (/^\d[\d,]*$/.test(w.w) ? Number(w.w.replaceAll(',', '')) : 0)
+  const digits = (w: Word) => (/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(w.w) ? Number(w.w.replaceAll(',', '')) : 0)
   return ws.flatMap((w, i) => {
     const n = digits(w), count = n % SMALLEST_NOTE, next = ws[i + 1]
     const follows = (isUnit(next) && !says(next, 'g|gram|grams|ml')) || isNameWord(next) // "cheese 525 grams"

@@ -10,7 +10,9 @@ export const EVERY_MONTHS: readonly number[] = [0, 1, 3, 6, 12]
 export const MAX_MONTHS = 120 // apps-script/Sheet.js reads no more
 export const DEBT_TYPES = ['lent', 'borrowed', 'got_back', 'paid_back'] as const
 
-export type Category = (typeof CATEGORIES)[number]
+export type BuiltInCategory = (typeof CATEGORIES)[number]
+/** What is stored with an item, a payment or a budget: one of the eight, or the name a category of your own was made with. It never changes. */
+export type Category = string
 export type Unit = (typeof UNITS)[number]
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 export type Currency = (typeof CURRENCIES)[number]
@@ -152,6 +154,18 @@ export interface Recurring extends Synced {
   pay_from: string
   active: boolean
   note?: string // the provider or the place; missing on payments from before notes
+  created_at: string
+  updated_at: string
+}
+
+/** A category that was added, or one of the eight that was changed; the eight have no row until then (categories/list.ts). */
+export interface OwnCategory extends Synced {
+  id: Category
+  name: string // what is shown; a new name leaves `id`, and with it everything stored, as it is
+  color: string
+  icon: string
+  position: number
+  hidden: boolean // no longer offered; what is in it stays
   created_at: string
   updated_at: string
 }

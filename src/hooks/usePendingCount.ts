@@ -5,7 +5,7 @@ import { db } from '../db/db'
 export function usePendingCount(): number {
   return useLiveQuery(async () => {
     const counts = await Promise.all(
-      [db.receipts, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts].map((t) => t.where('sync_status').equals('pending').count()),
+      [db.receipts, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts, db.categories].map((t) => t.where('sync_status').equals('pending').count()),
     )
     return counts.reduce((a, b) => a + b, 0)
   }, [], 0)

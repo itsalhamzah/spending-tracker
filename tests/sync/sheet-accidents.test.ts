@@ -10,7 +10,7 @@ import { pullAll, removeMissing, sendMissing, syncNow } from '../../src/sync/syn
 import { Google } from '../apps-script/google'
 
 const TODAY = '2026-12-10'
-const TABLES = ['receipts', 'items', 'budgets', 'income', 'savings', 'moves', 'recurring', 'debts']
+const TABLES = ['receipts', 'items', 'budgets', 'income', 'savings', 'moves', 'recurring', 'debts', 'categories']
 let google: Google
 let ids: Record<'shop' | 'taxi' | 'salary' | 'bank' | 'move' | 'debt' | 'rent', string>
 
@@ -151,11 +151,11 @@ test.each([
 
 test('an item that can\'t be read leaves its receipt whole, also after an edit here', async () => {
   const meat = (await db.items.toArray()).find((i) => i.item === 'Meat')!
-  google.type('Items', meat.id, 'category', 'Meat')
+  google.type('Items', meat.id, 'unit', 'box')
   await syncNow()
   expect(await db.items.where('receipt_id').equals(ids.shop).count()).toBe(3)
   expect(await everyday()).toBe(BALANCE)
-  expect(trouble()).toMatchObject({ held: 0, kept: 1, rows: [{ tab: 'Items', column: 'category' }] })
+  expect(trouble()).toMatchObject({ held: 0, kept: 1, rows: [{ tab: 'Items', column: 'unit' }] })
   await db.receipts.update(ids.shop, { note: 'edited here', sync_status: 'pending' })
   await syncNow()
   expect(google.tab('Items').rows.filter((r) => r[1] === ids.shop)).toHaveLength(3)

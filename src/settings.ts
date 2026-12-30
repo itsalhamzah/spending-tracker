@@ -23,6 +23,8 @@ export interface Settings {
   scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated
   /** Whether the Google script knows custom schedules and notes of payments, as its last answer said; null before the first one. */
   paymentDetails: boolean | null
+  /** Whether it reads any category, and keeps the list of them, as its last answer said; null before the first one. */
+  ownCategories: boolean | null
 }
 
 const KEY = 'spending.settings'
@@ -45,6 +47,7 @@ const DEFAULTS: Settings = {
   hideAmounts: false,
   scriptOutdated: false,
   paymentDetails: null,
+  ownCategories: null,
 }
 
 // The last text read from storage and what it meant: while the text is the same, every component shares one object.

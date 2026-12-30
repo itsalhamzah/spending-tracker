@@ -1,13 +1,14 @@
-import type { Debt, Income, Move, Recurring, SavingsPlace } from '../domain/types'
+import type { Debt, Income, Move, OwnCategory, Recurring, SavingsPlace } from '../domain/types'
 import { db } from './db'
 
-export type RecordTable = 'income' | 'savings' | 'moves' | 'recurring' | 'debts'
+export type RecordTable = 'income' | 'savings' | 'moves' | 'recurring' | 'debts' | 'categories'
 interface RecordMap {
   income: Income
   savings: SavingsPlace
   moves: Move
   recurring: Recurring
   debts: Debt
+  categories: OwnCategory
 }
 export type RecordOf<T extends RecordTable> = RecordMap[T]
 export type NewRecord<T extends RecordTable> = Omit<

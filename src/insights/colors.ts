@@ -1,8 +1,9 @@
-import type { Category } from '../domain/types'
+import type { BuiltInCategory } from '../domain/types'
 
 // Categorical slots 1–8 (dark steps), assigned in the fixed category order so a category always keeps its
 // colour. Validated as an adjacent set, including the donut's wrap-around pair, on the #151517 card surface.
-export const CATEGORY_COLORS: Record<Category, string> = {
+// These are the eight as they come; what is shown for any category is in the list (hooks/useCategories.ts).
+export const CATEGORY_COLORS: Record<BuiltInCategory, string> = {
   Food: '#338ced',
   Groceries: '#e76624',
   Transport: '#00a888',
@@ -12,6 +13,10 @@ export const CATEGORY_COLORS: Record<Category, string> = {
   Bills: '#9887ef',
   Other: '#eb6263',
 }
+
+// For categories that are added, in this order: between Bills and Other each stands well apart from the one before it and from
+// Other, also for colour-blind eyes, and an icon in it can be read on its disc.
+export const MORE_COLORS = ['#0488a6', '#c653d8', '#a07a22', '#7a64ff'] as const
 
 // Chart chrome on the dark card surface. Single-series marks are light grey: amber is for buttons.
 export const CHART = {

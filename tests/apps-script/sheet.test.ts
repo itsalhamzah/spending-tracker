@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { expect, test } from 'vitest'
-import { CATEGORIES, CURRENCIES, DEBT_TYPES, MAX_MONTHS, PAYMENT_METHODS, UNITS } from '../../src/domain/types'
+import { CURRENCIES, DEBT_TYPES, MAX_MONTHS, PAYMENT_METHODS, UNITS } from '../../src/domain/types'
 
 const S = createRequire(import.meta.url)('../../apps-script/Sheet.js')
 
@@ -38,7 +38,7 @@ test('item round-trips through a row', () => {
 test('recordFromRow returns null for bad rows', () => {
   expect(S.recordFromRow('Items', withCol(row, 'quantity', 'two'), fmt)).toBeNull()
   expect(S.recordFromRow('Items', withCol(row, 'id', ''), fmt)).toBeNull()
-  expect(S.recordFromRow('Items', withCol(row, 'category', 'Snacks'), fmt)).toBeNull()
+  expect(S.recordFromRow('Items', withCol(row, 'category', ' '), fmt)).toBeNull()
   expect(S.recordFromRow('Items', withCol(row, 'date', new Date(2026, 10, 30)), fmt).date).toBe('2026-11-30')
 })
 
@@ -72,7 +72,7 @@ test('receipt and budget round-trip through rows', () => {
 
   const budget = { category: 'Café', monthly_limit_iqd: 50000, updated_at: '2026-11-30T10:00:00.000Z' }
   expect(S.recordFromRow('Budgets', S.rowFromRecord('Budgets', budget), fmt)).toEqual(budget)
-  expect(S.recordFromRow('Budgets', ['Snacks', 50000, ''], fmt)).toBeNull()
+  expect(S.recordFromRow('Budgets', ['', 50000, ''], fmt)).toBeNull()
 })
 
 test('planUpsert updates existing ids, appends new ones, last duplicate wins', () => {
@@ -97,7 +97,6 @@ test('column formats: dates as dates, ids and timestamps as plain text, numbers 
 })
 
 test('Apps Script lists match the app lists', () => {
-  expect(S.CATEGORY_LIST).toEqual([...CATEGORIES])
   expect(S.UNIT_LIST).toEqual([...UNITS])
   expect(S.PAYMENT_METHOD_LIST).toEqual([...PAYMENT_METHODS])
   expect(S.CURRENCY_LIST).toEqual([...CURRENCIES])
@@ -196,7 +195,7 @@ test('next_due is formatted as a date, booleans need no format', () => {
   expect(S.columnFormat('next_due')).toBe('yyyy-mm-dd')
   for (const h of ['varies', 'active', 'archived', 'every_months', 'due_day', 'amount', 'goal']) expect(S.columnFormat(h)).toBeNull()
   for (const h of ['id', 'created_at', 'name', 'pay_from']) expect(S.columnFormat(h)).toBe('@')
-  expect(S.RECORD_TABS).toEqual(['Income', 'Savings', 'Moves', 'Recurring', 'Debts'])
+  expect(S.RECORD_TABS).toEqual(['Income', 'Savings', 'Moves', 'Recurring', 'Debts', 'Categories'])
 })
 
 test('receiptImagePlan uploads a newly attached image even when the Sheet already has one', () => {
@@ -209,13 +208,30 @@ test('receiptImagePlan uploads a newly attached image even when the Sheet alread
 
 test('readRows names the rows it leaves out by their number in the Sheet, and of two with one id keeps the first', () => {
   const [A, B] = [row, withCol(row, 'id', 'b')]
-  expect(S.readRows('Items', [A, [], withCol(B, 'category', 'Meat'), withCol(A, 'line_total', 9), withCol(A, 'id', ''), B], fmt)).toEqual({
+  expect(S.readRows('Items', [A, [], withCol(B, 'unit', 'box'), withCol(A, 'line_total', 9), withCol(A, 'id', ''), B], fmt)).toEqual({
     records: [item, { ...item, id: 'b' }],
     unreadable: [
-      { tab: 'Items', row: 4, id: 'b', column: 'category' }, { tab: 'Items', row: 5, id: item.id, column: 'id', twice: true }, { tab: 'Items', row: 6, id: '', column: 'id' },
+      { tab: 'Items', row: 4, id: 'b', column: 'unit' }, { tab: 'Items', row: 5, id: item.id, column: 'id', twice: true }, { tab: 'Items', row: 6, id: '', column: 'id' },
     ],
   })
   expect(S.readRows('Budgets', [['Food', 'much', ''], ['Food', 5, '']], fmt)).toEqual({
     records: [{ category: 'Food', monthly_limit_iqd: 5, updated_at: '' }], unreadable: [{ tab: 'Budgets', row: 2, id: 'Food', column: 'monthly_limit_iqd' }],
   })
+})
+
+test('a category is any text, so that one the app has added or a slip of the pen never costs a purchase', () => {
+  for (const category of ['Education', 'سفر', 'Grocereis']) {
+    expect(S.recordFromRow('Items', withCol(row, 'category', ` ${category} `), fmt)).toEqual({ ...item, category })
+    expect(S.recordFromRow('Budgets', [category, 50000, ''], fmt)).toMatchObject({ category })
+    expect(S.recordFromRow('Recurring', withCol(recRow, 'category', category, 'Recurring'), fmt)).toMatchObject({ category })
+  }
+  expect(S.columnFormat('category')).toBe('@')
+})
+
+test('a category of the list round-trips, and its look may be missing', () => {
+  const school = { id: 'Education', name: 'School', color: '#0488a6', icon: 'school', position: 80, hidden: false, created_at: ts, updated_at: ts }
+  expect(S.recordFromRow('Categories', S.rowFromRecord('Categories', school), fmt)).toEqual(school)
+  expect(S.recordFromRow('Categories', ['Education'], fmt)).toEqual({ id: 'Education', name: '', color: '', icon: '', position: null, hidden: false, created_at: '', updated_at: '' })
+  expect(S.recordFromRow('Categories', ['', 'School'], fmt)).toBeNull()
+  for (const h of ['id', 'name', 'color', 'icon']) expect(S.columnFormat(h)).toBe('@')
 })

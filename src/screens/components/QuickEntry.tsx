@@ -9,12 +9,14 @@ import { formatAmount, formatPlain } from '../../domain/money'
 import { turnedRound } from '../../domain/refund'
 import { type Category, type Currency, type DraftItem, type ParsedDraft, PAYMENT_METHOD_LABELS, type SavingsPlace } from '../../domain/types'
 import { completeDraft, draftErrors, inThousands, isOddPrice, withPrices } from '../../domain/validate'
+import { type CategoryList, withoutHidden } from '../../categories/list'
 import { guessCategory } from '../../entry/categories'
 import { asLoan, parseDebtText } from '../../entry/parseDebt'
 import { readRefund } from '../../entry/refund'
 import { shortPrices } from '../../entry/shortPrices'
 import { type Bought, boughtBefore, suggest, type Suggestion } from '../../entry/suggest'
 import { readKeepingNames } from '../../entry/usualNames'
+import { useCategories } from '../../hooks/useCategories'
 import { useIdle } from '../../hooks/useIdle'
 import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
@@ -73,7 +75,7 @@ const recall = () => memory().catch(() => NO_MEMORY)
 interface SmallPrice { typed: number; thousands: number; kept: boolean }
 
 /** What the text says as spending, and whether it can be added like that. */
-function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string) {
+function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string, categories: CategoryList) {
   const said = takePlace(draft.text, places)
   const read = (text: string) => readKeepingNames(text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores, bought: (name) => last.has(name.toLowerCase()),
@@ -94,7 +96,7 @@ function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory,
     return { typed, thousands: large.items[n].line_total!, kept: meant === undefined ? stays.has(n) : meant === typed }
   })
   const priced = complete(withPrices(inThousands(entry.draft, new Set([...short].filter((n) => !smallPrices[n]!.kept))), draft.prices))
-  const completed = refunded ? turnedRound(priced) : priced
+  const completed = withoutHidden(refunded ? turnedRound(priced) : priced, categories)
   // Only cash has to be paid in notes. A price that was worked out, or is the same as the last time, isn't a slip.
   const odd = asTyped.payment_method !== 'cash' ? [] : asTyped.items.filter((i, n) => !short.has(n) && isOddPrice(i.line_total, asTyped.currency)
     && entry.draft.items[n].line_total !== null && !draft.prices.has(i.line_total!) && lastOf(i)?.unit_price !== i.unit_price)
@@ -142,6 +144,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const reviewing = useLocation().pathname === '/review'
   const today = useToday()
   const draft = useEntryDraft()
+  const categories = useCategories()
   const { busy, run } = useGuardedSave(onDone)
   const typed = draft.text.trim() !== ''
   const usual = useLiveQuery(() => usualPurchases(today), [today], [])
@@ -169,7 +172,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }, [draft.text])
 
   const rested = useRested(draft.text)
-  const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today)
+  const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today, categories)
   const { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, refund } = read(draft)
   const places = known?.places ?? []
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
@@ -190,7 +193,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   async function readKnowing() {
     const all = known ?? (await recall())
     const now = entryDraft()
-    return { text: now.text, ...readEntry(now, all, settings, today) }
+    return { text: now.text, ...readEntry(now, all, settings, today, categories) }
   }
 
   const add = () => run(async () => {

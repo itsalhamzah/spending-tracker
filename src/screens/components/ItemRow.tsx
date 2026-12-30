@@ -1,6 +1,7 @@
 import { AlertTriangle, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { CATEGORIES, type Category, type Currency, UNITS, type Unit } from '../../domain/types'
+import { type Category, type Currency, UNITS, type Unit } from '../../domain/types'
+import { useCategories } from '../../hooks/useCategories'
 import { AmountText } from './Amount'
 import { AmountInput } from './AmountInput'
 import { leaveField, type LineField, type LineNumbers, typeInLine, useSelectOnFocus } from './typing'
@@ -49,6 +50,7 @@ function useSettled(messages: string[]): string[] {
 
 export function ItemRow({ index, value, currency, itemNamesListId, warnings, onChange, onRemove }: Props) {
   const n = index + 1
+  const categories = useCategories()
   const selectOnFocus = useSelectOnFocus()
   const shownWarnings = useSettled(warnings)
   const warningsAt = useRef<HTMLDivElement>(null)
@@ -115,8 +117,8 @@ export function ItemRow({ index, value, currency, itemNamesListId, warnings, onC
           </select>
         </Small>
         <Small label="Category">
-          <select aria-label={`Item ${n} category`} className={selectClass} value={value.category} onChange={(e) => onChange({ category: e.target.value as Category })}>
-            {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+          <select aria-label={`Item ${n} category`} className={selectClass} value={value.category} onChange={(e) => onChange({ category: e.target.value })}>
+            {categories.choices(value.category).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Small>
       </div>

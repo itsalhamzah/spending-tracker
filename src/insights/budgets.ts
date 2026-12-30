@@ -55,13 +55,13 @@ export function monthProgress(month: string, today: string): { day_share: number
   return { day_share: day / days, days_left: days - day + 1, day, days }
 }
 
-/** This month's spending for every category that has a limit, in the fixed category order. */
+/** This month's spending for every category that has a limit: the eight in their order, then the others. */
 export function monthBudgets(items: Item[], budgets: Budget[], month: string, today?: string): MonthBudget[] {
   const spent = new Map<Category, number>()
   for (const i of items) if (i.date.slice(0, 7) === month) spent.set(i.category, (spent.get(i.category) ?? 0) + i.amount_iqd)
   const limits = new Map(budgets.map((b) => [b.category, b.monthly_limit_iqd]))
   const { day_share, days_left, day } = today ? monthProgress(month, today) : { day_share: 1, days_left: 0, day: Infinity }
-  return CATEGORIES.filter((c) => (limits.get(c) ?? 0) > 0).map((category) => {
+  return [...new Set([...CATEGORIES, ...limits.keys()])].filter((c) => (limits.get(c) ?? 0) > 0).map((category) => {
     const spent_iqd = spent.get(category) ?? 0
     const limit_iqd = limits.get(category)!
     return { category, spent_iqd, limit_iqd, ...budgetStatus(spent_iqd, limit_iqd, day_share, day), day_share, days_left }
@@ -69,12 +69,12 @@ export function monthBudgets(items: Item[], budgets: Budget[], month: string, to
 }
 
 /** "Groceries: 85% of budget used", "Café: over budget (112%)" or "Food: 45% used, ahead of pace"; null when fine. */
-export function budgetAlert(b: MonthBudget): string | null {
+export function budgetAlert(b: MonthBudget, name = b.category): string | null {
   // Rounded down, so 99.6% never reads as 100% while still under the limit.
   const percent = Math.floor(b.ratio * 100 + 1e-9)
-  if (b.level === 'over') return `${b.category}: over budget (${percent}%)`
-  if (b.level === 'warn' && b.ratio >= WARN_AT) return `${b.category}: ${percent}% of budget used`
-  if (b.level === 'warn') return `${b.category}: ${percent}% used, ahead of pace`
+  if (b.level === 'over') return `${name}: over budget (${percent}%)`
+  if (b.level === 'warn' && b.ratio >= WARN_AT) return `${name}: ${percent}% of budget used`
+  if (b.level === 'warn') return `${name}: ${percent}% used, ahead of pace`
   return null
 }
 

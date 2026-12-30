@@ -4,9 +4,10 @@ import { useState } from 'react'
 import { db } from '../../db/db'
 import { deleteRecord, listRecords, restoreRecord, saveRecord } from '../../db/records'
 import { formatForInput, parseAmount, westernDigits } from '../../domain/money'
-import { CATEGORIES, type Category, type Currency, EVERY_MONTHS, MAX_MONTHS, type Recurring } from '../../domain/types'
+import { type Category, type Currency, EVERY_MONTHS, MAX_MONTHS, type Recurring } from '../../domain/types'
 import { endRecurring, skipRecurring } from '../../money/payments'
 import { scheduleLabel } from '../../money/schedule'
+import { useCategories } from '../../hooks/useCategories'
 import { useSettings } from '../../hooks/useSettings'
 import { pushPending } from '../../sync/sync'
 import { AmountInput } from './AmountInput'
@@ -19,6 +20,7 @@ import { dangerButton, Field, inputClass, primaryButton, secondaryButton, select
 /** Add or edit a recurring payment. Skipping, ending and deleting happen at once, with Undo. */
 export function PaymentForm({ existing, today, onClose }: { existing?: Recurring; today: string; onClose: () => void }) {
   const settings = useSettings()
+  const categories = useCategories()
   const savings = useLiveQuery(() => listRecords('savings'), [])
   const [name, setName] = useState(existing?.name ?? '')
   const [note, setNote] = useState(existing?.note ?? '')
@@ -112,8 +114,8 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
             </Field>
           )}
           <Field label="Category">
-            <select className={selectClass} value={category} onChange={(e) => setCategory(e.target.value as Category)}>
-              {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
+            <select className={selectClass} value={category} onChange={(e) => setCategory(e.target.value)}>
+              {categories.choices(category).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
           <Field label="Pay from">

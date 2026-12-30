@@ -7,7 +7,7 @@ import { listReceipts } from '../db/repo'
 import { listRecords } from '../db/records'
 import { dayLabel, monthLabel } from '../domain/dates'
 import { amountSearch, fold, type Priced } from '../domain/search'
-import { CATEGORIES, type Category, type SavingsPlace } from '../domain/types'
+import type { Category, SavingsPlace } from '../domain/types'
 import { debtTitle, movedWords, plain } from '../money/debt-words'
 import { DebtRow } from './components/DebtRows'
 import { type Entry, incomeTitle, moveDetails, moveTitle, receiptTitle, type Stats } from './components/history-entry'
@@ -18,6 +18,7 @@ import { Screen } from './components/Screen'
 import { showToast } from './components/toast-store'
 import { cardClass, inputClass, secondaryButton } from './components/ui'
 import { formatAmount } from '../domain/money'
+import { useCategories } from '../hooks/useCategories'
 import { useToday } from '../hooks/useToday'
 
 const NO_ITEMS: Stats = { count: 0, iqd: 0, names: [], byCategory: new Map() }
@@ -168,7 +169,8 @@ export function HistoryScreen() {
   const [open, setOpen] = useState<Target | null>(null)
   const [params, setParams] = useSearchParams()
   const kind = (Object.keys(KINDS) as Entry['kind'][]).find((k) => KINDS[k].param === params.get('kind')) ?? null
-  const category = CATEGORIES.find((c) => c === params.get('category')) ?? null
+  const category = params.get('category') || null
+  const list = useCategories()
   const month = /^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month') : null
   const query = params.get('q') ?? ''
   // The address, and the list with it, follows a moment after the typing. Until then the box shows what was typed.
@@ -227,8 +229,8 @@ export function HistoryScreen() {
             <Chip key={k} on={kind === k} onClick={() => change({ kind: kind === k ? null : param, category: null })}>{label}</Chip>
           ))}
         <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-line" />
-        {CATEGORIES.filter((c) => c === category || categories.has(c)).map((c) => (
-          <Chip key={c} on={category === c} onClick={() => change({ category: category === c ? null : c, kind: null })}>{c}</Chip>
+        {list.sort([...categories, ...(category ? [category] : [])]).map(({ id: c, name }) => (
+          <Chip key={c} on={category === c} onClick={() => change({ category: category === c ? null : c, kind: null })}>{name}</Chip>
         ))}
       </Chips>
       {(kind || category || month || fold(query)) && (

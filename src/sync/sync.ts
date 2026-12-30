@@ -7,6 +7,7 @@ import { type Budget, EVERY_MONTHS, type Item, type Receipt } from '../domain/ty
 import { itemsTotal } from '../domain/validate'
 import { whenIdle } from '../idle'
 import { loadSettings, saveSettings, type Settings } from '../settings'
+import { sendable, waitsForCategories } from './own-categories'
 import { losingItems, type Lost, type Missing, type Plan, planMissing, type UnreadableRow } from './missing'
 
 // What the Sheet stores: the phone's records without their phone-only fields (spec §7.3).
@@ -22,6 +23,7 @@ const RECORD_TABLES: ReadonlyArray<{ table: RecordTable; tab: string }> = [
   { table: 'savings', tab: 'Savings' },
   { table: 'moves', tab: 'Moves' },
   { table: 'recurring', tab: 'Recurring' },
+  { table: 'categories', tab: 'Categories' }, // not sent before the Google script has it (own-categories.ts)
   { table: 'debts', tab: 'Debts' }, // last, because an old Google script refuses it
 ]
 const RECORDS_PER_REQUEST = 50
@@ -45,6 +47,7 @@ interface PullData {
   moves?: SheetRecord<'moves'>[]
   recurring?: SheetRecord<'recurring'>[]
   debts?: SheetRecord<'debts'>[]
+  categories?: SheetRecord<'categories'>[] // missing from a script that leaves out rows with a category it doesn't know
   payment_details?: boolean // missing from a script that doesn't know notes of payments, or schedules outside EVERY_MONTHS
   skipped: number
   unreadable?: UnreadableRow[] // which rows were skipped; missing from a script that only counts them
@@ -148,12 +151,12 @@ async function send<T>(action: string, data: unknown): Promise<T> {
 }
 
 async function pushOnce(): Promise<PushResult> {
-  const pending = await db.receipts.where('sync_status').equals('pending').toArray()
+  const pending = await sendable(await db.receipts.where('sync_status').equals('pending').toArray())
   const deletions = pending.filter((r) => r.deleted)
   const batches = makeBatches(pending.filter((r) => !r.deleted))
-  const budgets = await db.budgets.where('sync_status').equals('pending').toArray()
+  const budgets = (await db.budgets.where('sync_status').equals('pending').toArray()).filter((b) => !waitsForCategories(b))
   const recordWork = await Promise.all(RECORD_TABLES.map(async ({ table, tab }) => {
-    const rows = await recordTable(table).where('sync_status').equals('pending').toArray()
+    const rows = (await recordTable(table).where('sync_status').equals('pending').toArray()).filter((r) => !waitsForCategories(r))
     return { table, tab, deletions: rows.filter((r) => r.deleted), saves: rows.filter((r) => !r.deleted && !waitsForScript(r)) }
   }))
   const recordCount = recordWork.reduce((n, w) => n + w.deletions.length + w.saves.length, 0)
@@ -368,7 +371,7 @@ export async function pullAll(missing: Missing = { do: 'ask' }): Promise<{ skipp
     const data = await callApi<PullData>('pull')
     const plan = await applyPull(data, missing, () => sheetChanges === asked)
     if (!plan) continue
-    saveChanged({ skippedRows: data.skipped, sheetTrouble: plan.send ? null : plan.trouble, lastBackup: data.backup })
+    saveChanged({ skippedRows: data.skipped, sheetTrouble: plan.send ? null : plan.trouble, lastBackup: data.backup, ownCategories: !!data.categories })
     if (data.debts) setScriptOutdated(false)
     const paymentDetails = data.payment_details === true
     if (loadSettings().paymentDetails !== paymentDetails) saveSettings({ paymentDetails })
@@ -405,7 +408,7 @@ async function applyPull(data: PullData, missing: Missing, current: () => boolea
     else itemsByReceipt.set(item.receipt_id, [item])
   }
 
-  return db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts], async () => {
+  return db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts, db.categories], async () => {
     const [local, localItems, localBudgets, records] = await Promise.all([
       db.receipts.toArray(), db.items.toArray(), db.budgets.toArray(),
       Promise.all(RECORD_TABLES.map(async ({ table, tab }) => ({ table, tab, server: data[table], local: await recordTable(table).toArray() }))),
@@ -460,10 +463,11 @@ export function syncNow(): Promise<SyncResult> {
   syncRun = (async () => {
     try {
       const push = await pushPending()
-      const knew = loadSettings().paymentDetails
+      const knew = loadSettings()
       const { skipped } = await pullAll()
       // The script has been updated: what waited for that goes out now.
-      if (!knew && loadSettings().paymentDetails) {
+      const knows = loadSettings()
+      if ((!knew.paymentDetails && knows.paymentDetails) || (!knew.ownCategories && knows.ownCategories)) {
         const { pushed, failed } = await pushPending()
         push.pushed += pushed
         push.failed += failed

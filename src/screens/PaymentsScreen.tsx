@@ -11,6 +11,7 @@ import { PaymentForm } from './components/PaymentForm'
 import { Parts, RowBody, rowClass } from './components/Row'
 import { Screen } from './components/Screen'
 import { cardClass, secondaryButton } from './components/ui'
+import { useCategories } from '../hooks/useCategories'
 import { useToday } from '../hooks/useToday'
 import { useSettings } from '../hooks/useSettings'
 
@@ -64,10 +65,11 @@ export function PaymentsScreen() {
 }
 
 function PaymentRow({ payment: p, today, onOpen }: { payment: Recurring; today: string; onOpen: () => void }) {
+  const categories = useCategories()
   const varies = p.varies ? '~' : ''
   const days = daysUntil(p.next_due, today)
   const due = p.active ? dueLabel(days) : 'ended'
-  const spoken = [p.name, ...(p.note ? [p.note] : []), `${p.varies ? 'about ' : ''}${formatAmount(p.amount, p.currency)}`, scheduleLabel(p.every_months), due, p.category].join(', ')
+  const spoken = [p.name, ...(p.note ? [p.note] : []), `${p.varies ? 'about ' : ''}${formatAmount(p.amount, p.currency)}`, scheduleLabel(p.every_months), due, categories.of(p.category).name].join(', ')
   return (
     <button type="button" onClick={onOpen} aria-label={spoken} className={rowClass}>
       <RowBody disc={<CategoryDisc category={p.category} />} title={p.name} sub={(

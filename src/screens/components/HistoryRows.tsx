@@ -2,7 +2,7 @@ import { ArrowDownLeft, ArrowDownToLine, ArrowUpFromLine, Repeat, Scale } from '
 import type { ReactNode } from 'react'
 import { formatAmount, formatPlain } from '../../domain/money'
 import type { Currency, Income, Move, Receipt } from '../../domain/types'
-import { CATEGORY_COLORS } from '../../insights/colors'
+import { useCategories } from '../../hooks/useCategories'
 import { CategoryDisc, Disc } from './discs'
 import { incomeTitle, mainCategory, moveDetails, moveTitle, receiptTitle, type Stats } from './history-entry'
 import type { ReceiptLink } from './receipt-link'
@@ -48,14 +48,14 @@ function Body({ line: { disc, title, sub, sign = '', amount, currency, amount_iq
 /** `place`: the savings place it was paid from; nothing for everyday money. */
 export function ReceiptRow({ receipt: r, stats, place, link }: { receipt: Receipt; stats: Stats; place?: string; link: ReceiptLink }) {
   const payment = !!r.recurring_id
-  const category = mainCategory(stats.byCategory)
+  const category = useCategories().of(mainCategory(stats.byCategory))
   const title = receiptTitle(r, stats)
   // Without a store the items are the name already, so only a longer list is counted; "Rent, Rent" says nothing twice.
   const only = stats.count === 1 ? stats.names[0] : undefined
   const items = only !== undefined ? (r.store && only !== r.store ? only : '') : r.store || stats.count > 2 ? `${stats.count} items` : ''
   const line: Line = {
-    disc: payment ? <Disc color={CATEGORY_COLORS[category]}><Repeat size={ICON} /></Disc> : <CategoryDisc category={category} />,
-    title, sub: [payment ? 'Paid' : '', r.items_total < 0 ? 'Refund' : '', payment ? r.note : '', category, items, place ? `${r.items_total < 0 ? 'To' : 'From'} ${place}` : ''].filter(Boolean),
+    disc: payment ? <Disc color={category.color}><Repeat size={ICON} /></Disc> : <CategoryDisc category={category.id} />,
+    title, sub: [payment ? 'Paid' : '', r.items_total < 0 ? 'Refund' : '', payment ? r.note : '', category.name, items, place ? `${r.items_total < 0 ? 'To' : 'From'} ${place}` : ''].filter(Boolean),
     amount: r.items_total, currency: r.currency, amount_iqd: stats.iqd, pending: r.sync_status === 'pending',
   }
   return <a href={link.hrefTo(r.id)} onClick={(e) => link.open(e, r.id)} aria-label={spoken(line)} className={rowClass}><Body line={line} /></a>

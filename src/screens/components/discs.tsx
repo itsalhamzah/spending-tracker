@@ -1,21 +1,7 @@
-import { Bus, Coffee, HeartPulse, type LucideIcon, ReceiptText, ShoppingBag, ShoppingBasket, Tag, Utensils } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Category } from '../../domain/types'
-import { CATEGORY_COLORS } from '../../insights/colors'
-
-const CATEGORY_ICONS: Record<Category, LucideIcon> = {
-  Food: Utensils,
-  Groceries: ShoppingBasket,
-  Transport: Bus,
-  Shopping: ShoppingBag,
-  Health: HeartPulse,
-  Café: Coffee,
-  Bills: ReceiptText,
-  Other: Tag,
-}
-
-/** A category typed into the Sheet by hand may not be one of ours; it looks like Other. */
-const looksOf = (category: Category) => (category in CATEGORY_ICONS ? category : 'Other')
+import { useCategories } from '../../hooks/useCategories'
+import { iconOf } from './category-icons'
 
 /** The round tile at the start of a row. Decorative: the row says the same in words. */
 export function Disc({ children, color }: { children: ReactNode; color?: string }) {
@@ -28,16 +14,16 @@ export function Disc({ children, color }: { children: ReactNode; color?: string 
 }
 
 export function CategoryDisc({ category }: { category: Category }) {
-  const looks = looksOf(category)
-  const Icon = CATEGORY_ICONS[looks]
-  return <Disc color={CATEGORY_COLORS[looks]}><Icon size={18} /></Disc>
+  const { color, icon } = useCategories().of(category)
+  const Icon = iconOf(icon)
+  return <Disc color={color}><Icon size={18} /></Disc>
 }
 
 /** The category's icon alone, in its colour, for places too small for the disc. */
 export function CategoryIcon({ category, size = 16 }: { category: Category; size?: number }) {
-  const looks = looksOf(category)
-  const Icon = CATEGORY_ICONS[looks]
-  return <Icon size={size} color={CATEGORY_COLORS[looks]} aria-hidden="true" className="shrink-0" />
+  const { color, icon } = useCategories().of(category)
+  const Icon = iconOf(icon)
+  return <Icon size={size} color={color} aria-hidden="true" className="shrink-0" />
 }
 
 /** A person's initials: "Ali Hassan" → AH. */

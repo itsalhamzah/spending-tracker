@@ -17,10 +17,11 @@ let seed = 20270103
 const random = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 const pick = <T>(all: readonly T[]) => all[Math.floor(random() * all.length)]
 
-test('no made-up list is read wrong', () => {
+// In parts, because a slow machine needs longer for all of them than one test may take.
+test.each([1, 2, 3, 4, 5, 6])('no made-up list is read wrong, part %i of 6', () => {
   let accepted = 0
   const wrong: string[] = []
-  for (let n = 0; n < 6000; n++) {
+  for (let n = 0; n < 1000; n++) {
     const prices = pick(['full', 'short', 'mixed'])
     const lines = Array.from({ length: 1 + Math.floor(random() * 3) }, () => {
       const name = pick(NAMES), full = prices === 'full' || (prices === 'mixed' && random() < 0.5)
@@ -44,5 +45,5 @@ test('no made-up list is read wrong', () => {
     if (!right) wrong.push(text)
   }
   expect(wrong).toEqual([])
-  expect(accepted).toBeGreaterThan(4000)
+  expect(accepted).toBeGreaterThan(660)
 })

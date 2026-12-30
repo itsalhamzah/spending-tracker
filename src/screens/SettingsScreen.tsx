@@ -1,6 +1,6 @@
 import { CircleCheck, Download, ExternalLink, RefreshCw, Tags } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { type ReactNode, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { ApiError, callApi } from '../api/client'
 import { dayLabel, localDate } from '../domain/dates'
 import { parseAmount } from '../domain/money'
@@ -11,6 +11,7 @@ import { useSettings } from '../hooks/useSettings'
 import { loadSettings, saveSettings } from '../settings'
 import { pullAll, syncNow } from '../sync/sync'
 import { BackupSection } from './components/BackupSection'
+import { RateAgeLine } from './components/RateAge'
 import { Screen } from './components/Screen'
 import { Sheet } from './components/Sheet'
 import { SheetWarning } from './components/SheetWarning'
@@ -36,6 +37,8 @@ export function SettingsScreen() {
   const [url, setUrl] = useState(settings.apiUrl)
   const [token, setToken] = useState(settings.token)
   const [rate, setRate] = useState(settings.usdToIqd === null ? '' : RATE_FORMAT.format(settings.usdToIqd))
+  const rateTyped = useRef(false)
+  const toRate = useLocation().state?.field === 'rate' // came from the line on Money about an old rate
   const [connection, setConnection] = useState<Message>(null)
   const [rateError, setRateError] = useState<string | null>(null)
   const [dataMessage, setDataMessage] = useState<Message>(null)
@@ -60,6 +63,9 @@ export function SettingsScreen() {
   }
 
   function commitRate() {
+    // Only looking at the field doesn't save the rate again: that would say it is still right.
+    if (!rateTyped.current) return
+    rateTyped.current = false
     setRateError(null)
     if (rate.trim() === '') {
       saveSettings({ usdToIqd: null })
@@ -110,10 +116,11 @@ export function SettingsScreen() {
       <SectionTitle>Money</SectionTitle>
       <div className="space-y-3">
         <Field label="USD → IQD rate">
-          <input className={`${inputClass} tabular-nums`} inputMode="decimal" placeholder="e.g. 1,310" value={rate}
-            onChange={(e) => setRate(e.target.value)} onBlur={commitRate} />
+          <input className={`${inputClass} tabular-nums`} inputMode="decimal" placeholder="e.g. 1,310" value={rate} autoFocus={toRate}
+            onChange={(e) => { rateTyped.current = true; setRate(e.target.value) }} onBlur={commitRate} />
         </Field>
         <p className="-mt-1 text-xs text-muted">IQD for 1 USD. Needed before you can save a USD entry.</p>
+        <RateAgeLine />
         {rateError && <p role="alert" className="text-sm text-bad">{rateError}</p>}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Default currency">

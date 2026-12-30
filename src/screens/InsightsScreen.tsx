@@ -18,8 +18,11 @@ import { unexplainedIn } from '../insights/unexplained'
 import { AmountText, BigAmount } from './components/Amount'
 import { CategoryDisc } from './components/discs'
 import { signedAmount } from './components/saved-toast'
+import { MonthOrYear } from './components/MonthOrYear'
 import { Screen } from './components/Screen'
 import { cardClass, Field, inputClass, secondaryButton, SectionTitle, smallButton } from './components/ui'
+import { YearView } from './components/YearView'
+import { useMonthOrYear } from '../hooks/useMonthOrYear'
 import { useToday } from '../hooks/useToday'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
@@ -30,13 +33,23 @@ const dayNumber = (date: string) => Date.UTC(+date.slice(0, 4), +date.slice(5, 7
 const fromDayNumber = (n: number) => new Date(Math.round(n) * 86_400_000).toISOString().slice(0, 10)
 
 export function InsightsScreen() {
+  const [by, choose] = useMonthOrYear()
+  return (
+    <Screen title="Insights" action={<Link to="/budgets" className={smallButton}>Budgets</Link>}>
+      <MonthOrYear value={by} onChange={choose} />
+      {by === 'year' ? <YearView /> : <OneMonth />}
+    </Screen>
+  )
+}
+
+function OneMonth() {
   const today = useToday()
   const thisMonth = today.slice(0, 7)
   // The month is in the address, so coming back from History shows the month he was looking at.
   const [params, setParams] = useSearchParams()
   const asked = params.get('month') ?? ''
   const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked < thisMonth ? asked : thisMonth
-  const setMonth = (m: string) => setParams(m === thisMonth ? {} : { month: m }, { replace: true })
+  const setMonth = (m: string) => setParams({ month: m }, { replace: true })
   const data = useLiveQuery(async () => {
     // This month and the one before, so each category can show its change.
     const from = `${addMonths(month, -1)}-01`
@@ -49,7 +62,7 @@ export function InsightsScreen() {
   const moves = useMemo(() => priceMoves(everything ?? [], month), [everything, month])
 
   return (
-    <Screen title="Insights" action={<Link to="/budgets" className={smallButton}>Budgets</Link>}>
+    <>
       <div className="mb-4 flex items-center justify-between">
         <button type="button" aria-label="Previous month" className={arrowClass} onClick={() => setMonth(addMonths(month, -1))}>
           <ChevronLeft size={22} aria-hidden="true" />
@@ -84,7 +97,7 @@ export function InsightsScreen() {
         </>
       )}
       {data && !!everything?.length && <PriceHistorySection today={today} items={everything} />}
-    </Screen>
+    </>
   )
 }
 

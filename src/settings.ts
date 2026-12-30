@@ -23,6 +23,8 @@ export interface Settings {
   /** The day he last compared everyday money with what he has, also when it matched; and until when the reminder to do so stays away. */
   countedOn: string | null
   countLater: string | null
+  /** Whether Insights opens with a month or a year: what he chose last. Missing is the month. */
+  insightsBy?: 'month' | 'year'
   /** Blurs every amount, for when someone else can see the screen. */
   hideAmounts: boolean
   scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated

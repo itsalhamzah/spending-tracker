@@ -356,3 +356,17 @@ Branch `claude/brave-ramanujan-l0f6f2`. **The Google script must be updated for 
 - A payment that was monthly and is changed to a custom schedule keeps its old row in the Sheet, and its old calendar event, until the script is updated.
 - A payment has a note for the provider or the place, so that the name can say what it is ("Cellular plan", with the note "Asiacell"). It shows under the name in Payments and Home, goes with each payment into History, where a search finds it, and into the calendar event and the email.
 - The note is a new last column of the Recurring tab, which the script adds by itself. Before that the payment syncs without its note, and a pull keeps the phone's note. The first answer of the updated script sends the notes out; after that an empty note in the Sheet means that there is none.
+
+## Short prices (30 December 2026)
+
+Branch `claude/brave-ramanujan-l0f6f2`. Nothing in `apps-script/` changed, so no `clasp push` or redeploy is needed.
+
+- "Taxi 7" is 7,000 and can be added at once. The question "Did you mean thousands?" is gone from the entry box, as the user asked. It counts for prices from 1 to 249 in dinars; dollars stay as typed. Debts, and Review for a price typed there, still ask — cost if wrong: a price that really is below 250 needs a tap on "Keep 7 IQD".
+- "Keep 7 IQD" is in the row itself and is there from the first moment, so that Add doesn't move under a finger. The price stays kept until the box is empty. A price that is the same as the last time for that item, or that adds up to a printed total, is kept without asking.
+- The price is multiplied before the line is worked out: "2.5 kg at 15 each" is 37,500, not 38,000.
+
+The reader (`readShortRun` and `mayBePrice` in `src/entry/parseText.ts`)
+- With the question gone, a short price that vanished into a name would be saved unseen: "taxi 5 coffee 3" was one item called "Taxi 5 Coffee". Short prices with nothing between them are now separate items, because the user doesn't want to type commas.
+- "Taxi 7 milk 3000" and "KFC 9 taxi 4" are refused, because the first number can also say how many.
+- A number stays in the name before a measure ("generator 10 amp 80", "internet 30 days 35") and after a word that takes one ("iphone 15 case 10"). "iPhone 15" and "size 42" alone are refused: that isn't what they cost.
+- Checked with 859 test sentences whose prices were written short: 359 right, 500 refused and none wrong. Most of the refused ones are whole sentences such as "I spent 5 on a taxi", where the number could be a count; dictation writes those prices in full.

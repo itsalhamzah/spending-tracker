@@ -28,9 +28,11 @@ export interface EntryDraft {
   fixes: DebtFixes | null
   /** Where he said the money comes from, 'everyday' or a savings id. Null: as the text says. */
   paidFrom: string | null
+  /** The day he chose, and the one the text said then. Null: as the text says. */
+  day: { date: string; over: string | null } | null
 }
 
-const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], prices: new Map(), fixes: null, paidFrom: null }
+const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], prices: new Map(), fixes: null, paidFrom: null, day: null }
 let current = EMPTY
 const listeners = new Set<() => void>()
 function set(next: EntryDraft) {
@@ -62,17 +64,21 @@ export const pickCategory = (item: string, category: Category) => set({ ...curre
 export const pickedCategory = (draft: EntryDraft, item: string) => draft.picked.get(key(item))
 export const meantPrices = (answers: [number, number][]) => set({ ...current, prices: new Map([...current.prices, ...answers]) })
 export const payFrom = (paidFrom: string) => set({ ...current, paidFrom })
+/** `read` is the day in the text now. Choosing what it says already is no choice, so "today" goes on being today after midnight. */
+export const pickDay = (date: string, read: string | null, today: string) => set({ ...current, day: date === (read ?? today) ? null : { date, over: read } })
+/** The day of an entry: the one he chose, until the text says another one than it said then. */
+export const entryDay = ({ day }: EntryDraft, read: string | null) => (day && (read === null || read === day.over) ? day.date : read)
 export const fixDebt = (fixes: DebtFixes) => set({ ...current, fixes })
 export const clearEntry = () => set(EMPTY)
 export const setEntry = set
 
 /** Puts what was taken out of the box back into it, before what was typed since: neither is lost, and the preview shows both. */
 export function putBack(taken: EntryDraft) {
-  const { text, picked, tapped, prices, paidFrom } = current
+  const { text, picked, tapped, prices, paidFrom, day } = current
   set(text.trim()
     ? {
         ...taken, text: `${taken.text}, ${text}`, picked: new Map([...taken.picked, ...picked]), tapped: [...taken.tapped, ...tapped],
-        prices: new Map([...taken.prices, ...prices]), paidFrom: taken.paidFrom ?? paidFrom,
+        prices: new Map([...taken.prices, ...prices]), paidFrom: taken.paidFrom ?? paidFrom, day: taken.day ?? day,
       }
     : taken)
 }

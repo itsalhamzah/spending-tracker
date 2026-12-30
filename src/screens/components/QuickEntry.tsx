@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import { listRecords } from '../../db/records'
 import { categoryHistory, deleteReceipt, itemsBetween, paymentsBetween, saveReceipt } from '../../db/repo'
-import { addDays, dayLabel } from '../../domain/dates'
+import { addDays } from '../../domain/dates'
 import { formatAmount, formatPlain } from '../../domain/money'
 import { turnedRound } from '../../domain/refund'
 import { type Category, type Currency, type DraftItem, type ParsedDraft, PAYMENT_METHOD_LABELS, type SavingsPlace } from '../../domain/types'
@@ -23,8 +23,9 @@ import { RATE_MESSAGE } from '../../money/moves'
 import { methodOf, placeFor, takePlace } from '../../money/paid-from'
 import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
+import { DayPicker } from './DayPicker'
 import { DebtEntry } from './DebtEntry'
-import { type EntryDraft, entryDraft, meantPrices, payFrom, pickCategory, pickedCategory, putBack, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { type EntryDraft, entryDay, entryDraft, meantPrices, payFrom, pickCategory, pickDay, pickedCategory, putBack, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { takeToReview } from './entry-review'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
@@ -84,7 +85,7 @@ function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory,
   const entry = refunded ?? asSpent
   const place = paidFromPlace(draft, said.place ?? placeFor(entry.draft.payment_method ?? settings.defaultPayment, places), places)
   const payment_method = (place && methodOf(place)) ?? settings.defaultPayment
-  const complete = (d: ParsedDraft) => completeDraft(d, { today, currency: settings.defaultCurrency, payment_method })
+  const complete = (d: ParsedDraft) => completeDraft({ ...d, date: entryDay(draft, d.date) }, { today, currency: settings.defaultCurrency, payment_method })
   const asTyped = complete(entry.draft)
   const lastOf = (i: DraftItem) => last.get(i.item.trim().toLowerCase())
   const { short, stays } = shortPrices(said.text, entry.draft, asTyped, lastOf)
@@ -178,11 +179,10 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
   const suggested = typed && !debt ? suggest(draft.text, known?.bought ?? NOTHING_BOUGHT) : []
   const others = usual.filter((u) => !suggested.some((s) => s.tapped?.item === u.item))
-  // The place, day and payment read from the text, so a wrong guess shows before Add.
+  // The place and payment read from the text, so a wrong guess shows before Add. The day is on its own button.
   const readToo = [
     refund && 'Refund',
     entry.draft.store && `at ${entry.draft.store}`,
-    entry.draft.date && dayLabel(entry.draft.date, today),
     // Not "Qi Card" beside "From QI Card".
     entry.draft.payment_method && !(place && methodOf(place) === entry.draft.payment_method) && PAYMENT_METHOD_LABELS[entry.draft.payment_method],
   ].filter(Boolean).join(' · ')
@@ -263,8 +263,9 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
           {completed.items.map((it, i) => <PreviewRow key={i} item={it} small={smallPrices[i]} rested={rested} category={known || pickedCategory(draft, it.item) ? it.category : null} currency={currency} last={known?.last.get(it.item.trim().toLowerCase())} />)}
         </ul>
       )}
-      {!debt && hasItems && (readToo || places.length > 0) && (
+      {!debt && hasItems && (
         <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <DayPicker day={completed.date!} today={today} onPick={(day) => pickDay(day, entry.draft.date, today)} />
           {places.length > 0 && <PaidFromLine places={places} value={place?.id ?? 'everyday'} onChange={payFrom} refund={refund} />}
           {readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
         </div>

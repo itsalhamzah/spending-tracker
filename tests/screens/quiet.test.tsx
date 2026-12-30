@@ -222,14 +222,12 @@ test('every kind of entry makes it go, also one for an older day, and it comes b
   }
 })
 
-test('it stands above the monthly count, after the entry box', async () => {
+test('it stands after the entry box', async () => {
   await salary()
   clock('2027-01-30T09:00:00')
   renderAt('/')
   const quietLine = await line()
-  const count = await screen.findByRole('button', { name: /^Count your cash/ })
   const follows = Node.DOCUMENT_POSITION_FOLLOWING
-  expect(quietLine.compareDocumentPosition(count) & follows).toBeTruthy()
   expect(screen.getByRole('region', { name: 'Quick entry' }).compareDocumentPosition(quietLine) & follows).toBeTruthy()
   expect(quietLine).toHaveClass('min-h-11')
 })

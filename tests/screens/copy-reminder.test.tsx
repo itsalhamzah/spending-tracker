@@ -97,6 +97,7 @@ test('the X puts it off for 30 days', async () => {
   gone()
   second.unmount()
   vi.setSystemTime(new Date('2027-01-29T12:00:00'))
+  saveSettings({ nothingUntil: '2027-01-29' }) // days without an entry would come first
   await home()
   expect(await reminder()).toBeInTheDocument()
 })

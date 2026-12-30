@@ -4,12 +4,16 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { saveRecord } from '../../src/db/records'
-import { loadSettings } from '../../src/settings'
+import { loadSettings, saveSettings } from '../../src/settings'
 import { renderAt } from './helpers'
 
 vi.mock('../../src/sync/sync', async (original) => ({ ...(await original<object>()), pushPending: vi.fn(async () => ({ pushed: 0, failed: 0 })) }))
 
-const day = (date: string) => vi.setSystemTime(new Date(`${date}T12:00:00+03:00`))
+/** That day, with nothing to say for the reminders that come before the count: Home shows one at a time. */
+const day = (date: string) => {
+  vi.setSystemTime(new Date(`${date}T12:00:00+03:00`))
+  saveSettings({ nothingUntil: date, copySavedOn: date })
+}
 beforeAll(async () => { await import('../../src/screens/InsightsScreen') })
 beforeEach(async () => {
   await db.delete()

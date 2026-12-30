@@ -63,10 +63,20 @@ export function withPrices(d: ParsedDraft, chosen: ReadonlyMap<number, number>):
   }
 }
 
-/** The same draft with every price below the smallest note read as thousands. */
-export function inThousands(d: ParsedDraft): ParsedDraft {
-  const times = (n: number | null) => (n === null ? null : n * 1000)
-  return { ...d, items: d.items.map((i) => (tooSmall(i.line_total, d.currency) ? { ...i, unit_price: times(i.unit_price), line_total: times(i.line_total) } : i)) }
+/**
+ * The same draft with the prices of these lines, by index, in thousands: the 7 of "taxi 7" is 7,000. It takes the draft as it was read:
+ * completing it rounds, and 2.5 kg at 15 each would be 38,000 instead of 37,500. When every price is in thousands, so are a
+ * small discount and a small printed total.
+ */
+export function inThousands(d: ParsedDraft, lines: ReadonlySet<number>): ParsedDraft {
+  const times = (n: number | null) => (n === null ? null : roundMoney(n * 1000, 'IQD')) // 2.3 * 1000 is a little less than 2,300
+  const smallDiscount = (i: DraftItem) => i.line_total !== null && tooSmall(-i.line_total, d.currency)
+  const all = lines.size > 0 && d.items.every((i, n) => lines.has(n) || smallDiscount(i))
+  return {
+    ...d,
+    items: d.items.map((i, n) => (all || lines.has(n) ? { ...i, unit_price: times(i.unit_price), line_total: times(i.line_total) } : i)),
+    receipt_total: all && tooSmall(d.receipt_total, d.currency) ? times(d.receipt_total) : d.receipt_total,
+  }
 }
 
 /** Things worth a second look. Saving is still allowed. */

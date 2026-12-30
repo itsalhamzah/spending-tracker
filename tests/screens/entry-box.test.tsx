@@ -4,8 +4,13 @@ import userEvent from '@testing-library/user-event'
 import Dexie from 'dexie'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
+import { saveReceipt } from '../../src/db/repo'
+import { localDate } from '../../src/domain/dates'
+import type { DraftItem } from '../../src/domain/types'
+import { completeDraft } from '../../src/domain/validate'
+import { clearEntry } from '../../src/screens/components/entry-draft'
 import { saveSettings } from '../../src/settings'
-import { renderAt } from './helpers'
+import { renderAt, sampleDraft } from './helpers'
 
 vi.mock('../../src/sync/sync', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -16,6 +21,7 @@ beforeEach(async () => {
   await db.delete()
   await db.open()
   localStorage.clear()
+  act(() => clearEntry())
 })
 
 const box = () => screen.findByLabelText('What did you buy?')
@@ -27,36 +33,171 @@ const saved = async () => {
   return db.items.toArray()
 }
 
-test('a price below the smallest note waits for an answer, and thousands is one tap', async () => {
+/** Something bought today, whose price is the last one paid for it. */
+async function bought(item: string, line_total: number, over: Partial<DraftItem> = {}) {
+  const today = localDate()
+  const draft = sampleDraft({ date: today, receipt_total: null, items: [{ ...sampleDraft().items[0], item, quantity: 1, unit: 'pc', unit_price: null, line_total, ...over }] })
+  await saveReceipt(completeDraft(draft, { today, currency: 'IQD', payment_method: 'cash' }), { source: 'text', fx_rate: 1 })
+}
+const rows = () => within(screen.getByRole('list', { name: 'Preview' })).getAllByRole('listitem')
+/** What each row says it costs, and its way back to the price as typed or in thousands. */
+const shown = () => rows().map((row) => [row.querySelector('.amount')!.textContent, within(row).queryByRole('button', { name: /^(Keep|Make it) / })?.textContent ?? null])
+/** What was saved from the box, which names no shop here. */
+const added = async () => {
+  await screen.findByText('Saved')
+  return (await db.items.toArray()).filter((i) => i.store === '').sort((a, b) => a.line - b.line).map((i) => [i.item, i.quantity, i.unit_price, i.line_total])
+}
+
+test('taxi 7 is 7,000 at once, without a question', async () => {
   renderAt('/')
-  await userEvent.type(await box(), 'taxi 5')
-  expect(add()).toBeDisabled()
-  await userEvent.click(await button('5,000 IQD'))
-  expect(firstRow()).toHaveTextContent('Taxi5,000 IQD')
-  expect(screen.queryByRole('group', { name: 'Small price' })).toBeNull()
+  await userEvent.type(await box(), 'taxi 7')
+  expect(shown()).toEqual([['7,000 IQD', 'Keep 7 IQD']])
+  expect(add()).toBeEnabled()
   await userEvent.click(add())
-  expect(await saved()).toEqual([expect.objectContaining({ item: 'Taxi', line_total: 5000, unit_price: 5000 })])
+  expect(await added()).toEqual([['Taxi', 1, 7000, 7000]])
 })
 
-test('a small price can be kept, and changing the text asks again', async () => {
+test('a small price can be kept, and changed back', async () => {
   renderAt('/')
   await userEvent.type(await box(), 'gum 100')
-  await userEvent.click(await button('Keep 100 IQD'))
-  expect(add()).toBeEnabled()
-  await userEvent.type(await box(), ', taxi 5')
-  expect(add()).toBeDisabled()
-  await userEvent.click(await button('Keep as typed'))
+  await userEvent.click(await button('Keep 100 IQD for Gum'))
+  expect(shown()).toEqual([['100 IQD', 'Make it 100,000 IQD']])
+  await userEvent.click(await button('Make it 100,000 IQD for Gum'))
+  expect(shown()).toEqual([['100,000 IQD', 'Keep 100 IQD']])
+  await userEvent.click(await button('Keep 100 IQD for Gum'))
+  await act(() => new Promise((ok) => setTimeout(ok, 600))) // no question comes after a pause either
+  expect(screen.queryByRole('group', { name: 'Odd price' })).toBeNull()
   await userEvent.click(add())
-  expect((await saved()).map((i) => i.line_total).sort((a, b) => a - b)).toEqual([5, 100])
+  expect(await added()).toEqual([['Gum', 1, 100, 100]])
 })
 
-test('several small prices get one question, and full prices stay as typed', async () => {
+test('one of two small prices is kept, also while he types on, until the box is empty', async () => {
   renderAt('/')
-  await userEvent.type(await box(), 'taxi 5, bread 2, lunch 9000')
-  expect(await screen.findByText('2 prices look too small. Did you mean thousands?')).toBeInTheDocument()
-  await userEvent.click(await button('Read as thousands'))
+  await userEvent.type(await box(), 'gum 100')
+  await userEvent.click(await button('Keep 100 IQD for Gum'))
+  await userEvent.clear(await box())
+  await userEvent.type(await box(), 'gum 100')
+  expect(shown()).toEqual([['100,000 IQD', 'Keep 100 IQD']])
+
+  await userEvent.click(await button('Keep 100 IQD for Gum'))
+  await userEvent.type(await box(), ', taxi 5, lunch 9000')
+  expect(shown()).toEqual([['100 IQD', 'Make it 100,000 IQD'], ['5,000 IQD', 'Keep 5 IQD'], ['9,000 IQD', null]])
   await userEvent.click(add())
-  expect((await saved()).map((i) => i.line_total).sort((a, b) => a - b)).toEqual([2000, 5000, 9000])
+  expect(await added()).toEqual([['Gum', 1, 100, 100], ['Taxi', 1, 5000, 5000], ['Lunch', 1, 9000, 9000]])
+})
+
+test('the same small price in two rows: each button says which row it is in', async () => {
+  renderAt('/')
+  await userEvent.type(await box(), 'taxi 7, bread 7')
+  await button('Keep 7 IQD for Taxi')
+  await userEvent.click(await button('Keep 7 IQD for Bread'))
+  // It counts for the price, wherever he typed it.
+  expect(shown()).toEqual([['7 IQD', 'Make it 7,000 IQD'], ['7 IQD', 'Make it 7,000 IQD']])
+})
+
+test('a small price stays when it is what he paid the last time', async () => {
+  await bought('Gum', 100)
+  await bought('Rice', 100, { unit: 'kg' })
+  renderAt('/')
+  await userEvent.type(await box(), 'gum 100, 2 gum at 100 each, rice 100')
+  // A piece of rice isn't a kilo of it.
+  await waitFor(() => expect(shown()).toEqual([['100 IQD', 'Make it 100,000 IQD'], ['200 IQD', 'Make it 200,000 IQD'], ['100,000 IQD', 'Keep 100 IQD']]))
+  await userEvent.clear(await box())
+  await userEvent.type(await box(), 'gum 100')
+  await userEvent.click(await button('Make it 100,000 IQD for Gum'))
+  expect(shown()).toEqual([['100,000 IQD', 'Keep 100 IQD']])
+  await userEvent.click(add())
+  expect(await added()).toEqual([['Gum', 1, 100_000, 100_000]])
+})
+
+test('Add tapped before his last prices are known saves no other price than the one he saw', async () => {
+  await bought('Gum', 100)
+  let release = () => {}
+  const held = new Promise<void>((ok) => { release = ok })
+  const all = await db.items.toArray()
+  vi.spyOn(db.items, 'toArray').mockImplementation((async () => { await held; return all }) as never)
+  try {
+    renderAt('/')
+    await userEvent.type(await box(), 'gum 100')
+    expect(shown()).toEqual([['100,000 IQD', 'Keep 100 IQD']])
+    await userEvent.click(add())
+    await act(async () => release())
+    await screen.findByText(/^Not added yet/)
+    expect(shown()).toEqual([['100 IQD', 'Make it 100,000 IQD']])
+  } finally { vi.restoreAllMocks() }
+  expect(await db.items.count()).toBe(1)
+  await userEvent.click(add())
+  expect(await added()).toEqual([['Gum', 1, 100, 100]])
+})
+
+test.each([
+  ['3 coffees for 10', ['Coffee', 3, 3333.33, 10_000]],
+  ['2.5 kg meat at 15 each', ['Meat', 2.5, 15_000, 37_500]],
+  ['7 pens at 110 each', ['Pen', 7, 110, 770]],
+  ['0.2 kg cheese at 1000 each', ['Cheese', 0.2, 1000, 200]], // the price is in full, only what it comes to is small
+])('thousands are counted before rounding: %s', async (text, line) => {
+  renderAt('/')
+  await userEvent.type(await box(), text)
+  await userEvent.click(add())
+  expect(await added()).toEqual([line])
+})
+
+test('prices that were checked against a printed total', async () => {
+  renderAt('/')
+  await userEvent.click(await box())
+  await userEvent.paste('lunch 9\ntea 2\ndiscount 1\ntotal 10')
+  expect(shown()).toEqual([['9,000 IQD', 'Keep 9 IQD'], ['2,000 IQD', 'Keep 2 IQD'], ['-1,000 IQD', null]])
+  await userEvent.click(add())
+  await screen.findByText('Saved')
+  expect(await db.receipts.toArray()).toEqual([expect.objectContaining({ items_total: 10_000, receipt_total: 10_000 })])
+
+  // A total in full: they are what he paid.
+  await userEvent.click(await box())
+  await userEvent.paste('gum 100\nbread 200\ntotal 300')
+  expect(shown()).toEqual([['100 IQD', 'Make it 100,000 IQD'], ['200 IQD', 'Make it 200,000 IQD']])
+  await userEvent.click(await button('Make it 200,000 IQD for Bread'))
+  expect(shown()).toEqual([['100 IQD', 'Make it 100,000 IQD'], ['200,000 IQD', 'Keep 200 IQD']])
+})
+
+test('an answer about an odd price is for a price he typed, not for one that was worked out', async () => {
+  renderAt('/')
+  await userEvent.type(await box(), 'taxi 3330')
+  await userEvent.click(within(await screen.findByRole('group', { name: 'Odd price' })).getByRole('button', { name: '3,250 IQD' }))
+  await userEvent.type(await box(), ', 0.333 kg meat at 10 each')
+  expect(shown()).toEqual([['3,250 IQD', null], ['3,330 IQD', 'Keep 3 IQD']])
+  expect(add()).toBeEnabled()
+})
+
+test('dollars stay as typed', async () => {
+  saveSettings({ usdToIqd: 1300 })
+  renderAt('/')
+  await userEvent.type(await box(), 'netflix $7')
+  expect(shown()).toEqual([['$7.00', null]])
+  await userEvent.click(add())
+  expect(await added()).toEqual([['Netflix', 1, 7, 7]])
+})
+
+test('Edit takes the thousands to Review, where they need no second look', async () => {
+  renderAt('/')
+  await userEvent.type(await box(), 'taxi 7')
+  await userEvent.click(await button('Edit before saving'))
+  expect(await screen.findByLabelText('Item 1 line total')).toHaveValue('7,000')
+  expect(screen.getByLabelText('Item 1 unit price')).toHaveValue('7,000')
+  await act(() => new Promise((ok) => setTimeout(ok, 700)))
+  expect(screen.queryByText(/looks too small/)).toBeNull()
+})
+
+test('a price in thousands is compared with the last one only once he pauses', async () => {
+  await bought('Taxi', 5000, { category: 'Transport' })
+  renderAt('/')
+  await userEvent.type(await box(), 'taxi 5000')
+  await screen.findByRole('button', { name: 'Category of Taxi: Transport' }) // his history is there
+  await userEvent.type(await box(), '{Backspace}{Backspace}{Backspace}0')
+  expect(shown()).toEqual([['50,000 IQD', 'Keep 50 IQD']])
+  expect(screen.queryByLabelText(/than last time/)).toBeNull()
+  expect(await screen.findByLabelText('900% more than last time')).toBeInTheDocument()
+  await userEvent.click(await button('Keep 50 IQD for Taxi'))
+  expect(screen.queryByLabelText(/than last time/)).toBeNull()
 })
 
 test('a category is corrected in the preview, saved, and known next time', async () => {
@@ -209,11 +350,11 @@ test('when saving fails, the text is back as it was, before what he typed since'
   vi.spyOn(db.receipts, 'put').mockRejectedValueOnce(new Error('The phone is full'))
   renderAt('/')
   await userEvent.type(await box(), 'taxi 5')
-  await userEvent.click(await button('5,000 IQD'))
+  await userEvent.click(await button('Keep 5 IQD for Taxi'))
   await userEvent.click(add())
   await screen.findByText('The phone is full')
   expect(await box()).toHaveValue('taxi 5')
-  expect(firstRow()).toHaveTextContent('Taxi5,000 IQD')
+  await button('Make it 5,000 IQD for Taxi') // and that he keeps the 5
 
   vi.spyOn(db.receipts, 'put').mockRejectedValueOnce(new Error('Still full'))
   const release = await holdSaves()

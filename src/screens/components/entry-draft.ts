@@ -20,14 +20,15 @@ export interface EntryDraft {
   picked: ReadonlyMap<string, Category>
   /** The usual purchases he tapped, so that their names stay as they are. */
   tapped: readonly Tapped[]
-  /** His answer about prices below the smallest note. Changing the text asks again. */
-  small: 'thousands' | 'typed' | null
-  /** His answers about odd prices like 5,003: the price typed, and the one he meant. They count until the box is empty. */
+  /**
+   * What he said about prices: the one typed, and the one he meant. 5,003 is odd, so he is asked. 100 is read as 100,000 until he
+   * keeps it (100, 100). They count until the box is empty.
+   */
   prices: ReadonlyMap<number, number>
   fixes: DebtFixes | null
 }
 
-const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], small: null, prices: new Map(), fixes: null }
+const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], prices: new Map(), fixes: null }
 let current = EMPTY
 const listeners = new Set<() => void>()
 function set(next: EntryDraft) {
@@ -44,10 +45,10 @@ const key = (item: string) => item.trim().toLowerCase()
 export const entryDraft = () => current
 export const useEntryDraft = () => useSyncExternalStore(subscribe, () => current, () => EMPTY)
 
-export const typeEntry = (text: string) => set(text.trim() ? { ...current, text, small: null } : { ...EMPTY, text })
+export const typeEntry = (text: string) => set(text.trim() ? { ...current, text } : { ...EMPTY, text })
 /** Puts a usual purchase into the text. `unread` counts the parts of a draft that can't be read. */
 export function tapUsual({ item, text }: Tapped, unread: (draft: EntryDraft) => number) {
-  const next: EntryDraft = { ...current, tapped: [...current.tapped.filter((t) => t.item !== item), { item, text }], small: null }
+  const next: EntryDraft = { ...current, tapped: [...current.tapped.filter((t) => t.item !== item), { item, text }] }
   set({ ...next, text: putUsual(current.text, { item, text }, (text) => unread({ ...next, text })) })
 }
 /** Puts a suggestion in place of the words he was typing: the text with it, and the item, so that its name stays as it is. */
@@ -57,7 +58,6 @@ export const takeSuggestion = (text: string, item: Tapped | null) => {
 }
 export const pickCategory = (item: string, category: Category) => set({ ...current, picked: new Map(current.picked).set(key(item), category) })
 export const pickedCategory = (draft: EntryDraft, item: string) => draft.picked.get(key(item))
-export const readSmallAs = (small: EntryDraft['small']) => set({ ...current, small })
 export const meantPrices = (answers: [number, number][]) => set({ ...current, prices: new Map([...current.prices, ...answers]) })
 export const fixDebt = (fixes: DebtFixes) => set({ ...current, fixes })
 export const clearEntry = () => set(EMPTY)
@@ -74,7 +74,7 @@ export async function savingEntry<T>(save: () => Promise<T>): Promise<T> {
   } catch (e) {
     const { text, picked, tapped, prices } = current
     set(text.trim()
-      ? { ...taken, text: `${taken.text}, ${text}`, picked: new Map([...taken.picked, ...picked]), tapped: [...taken.tapped, ...tapped], prices: new Map([...taken.prices, ...prices]), small: null }
+      ? { ...taken, text: `${taken.text}, ${text}`, picked: new Map([...taken.picked, ...picked]), tapped: [...taken.tapped, ...tapped], prices: new Map([...taken.prices, ...prices]) }
       : taken)
     throw e
   }

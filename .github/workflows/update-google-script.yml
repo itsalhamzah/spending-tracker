@@ -1,0 +1,31 @@
+name: Update Google script
+
+on:
+  push:
+    branches: [main]
+    paths: ['apps-script/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time, so an older run never ends after a newer one.
+concurrency:
+  group: google-script
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --run
+      - run: node scripts/update-google-script.mjs
+        env:
+          GOOGLE_SIGN_IN: ${{ secrets.GOOGLE_SIGN_IN }}

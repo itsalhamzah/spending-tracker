@@ -514,3 +514,12 @@ Shops and biggest purchases (`src/insights/shops.ts`, `WhereItWent.tsx`)
 - The biggest purchases are lines of receipts, compared in dinars. A refund isn't matched with what it was for, so something returned can still be in the list. With fewer than five purchases there is no list.
 - Both sections follow "By category" in the month and in the year — cost if wrong: "By day" is one flick further down.
 - History takes `shop` and `year` in its address. A shop there is exact, not a search, so its total is the one in Insights. The categories of a year open there too.
+
+## GitHub updates the Google script (30 December 2026)
+
+The code is only on GitHub, so `clasp push` from a laptop is not possible. `.github/workflows/update-google-script.yml` does it (README, "Changing the Apps Script later"). It needs the secret `GOOGLE_SIGN_IN`.
+
+- `scripts/update-google-script.mjs` calls Google itself instead of installing clasp: clasp is 277 MB of packages, and all of them would see the sign-in — cost if wrong: about 100 lines to look after.
+- It compares with the version that the web app runs, not with the newest files in the project. So a run that broke off is finished by the next one, and a run with nothing to do makes no version (Google keeps at most 200).
+- The repository and its logs are public, so the deployment id is found by its description and never printed.
+- A sign-in that isn't used for six months ends. Nothing keeps it alive: GitHub also stops scheduled runs in a quiet repository, so the next update fails with a message that says what to do — cost if wrong: one more sign-in.

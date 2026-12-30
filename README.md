@@ -104,17 +104,30 @@ Every command below works in PowerShell on Windows as well as on macOS or Linux.
 
 ## Changing the Apps Script later
 
-Push, then update the **same** deployment so the URL stays the same:
+GitHub does it. When a change to `apps-script/` reaches `main`, `.github/workflows/update-google-script.yml` runs the tests, sends the files to Google, and points the **same** deployment at the new version, so the URL stays the same. Nobody needs the code on their computer. GitHub's copy always wins: a change made only in Google's editor is replaced by the next update.
 
-```powershell
-cd apps-script
-clasp push --force
-clasp list-deployments
-clasp update-deployment <deployment id> --description "Spending Tracker API"
-```
+- **To run it yourself:** on GitHub, open **Actions → Update Google script → Run workflow**. It changes nothing if Google already has these files.
+- **If a change makes the script use a new Google service:** run any function once in the [editor](https://script.google.com) to approve the new permission.
 
-Use the deployment ID that has the description "Spending Tracker API", not the `@HEAD` one. If a change makes the script use a new Google service, run any function once in the editor to approve the new permission.
+### Saving the Google sign-in
 
+GitHub needs a sign-in to the Google account that owns the script. Save it once, and again if a run fails with "Google no longer accepts the saved sign-in". Google ends a sign-in that wasn't used for six months.
+
+1. Sign in, in any folder. If Google shows boxes to tick, only the two that say "Create and update Google Apps Script **projects**" and "**deployments**" are needed:
+
+   ```powershell
+   npx.cmd --yes @google/clasp@3.4.1 login
+   ```
+
+2. Copy the sign-in:
+
+   ```powershell
+   Get-Content -Raw ~\.clasprc.json | Set-Clipboard
+   ```
+
+3. On GitHub, open **Settings → Secrets and variables → Actions → New repository secret**. The name is `GOOGLE_SIGN_IN`. Paste the sign-in as the secret.
+
+It is a key to your Google scripts. Paste it only there: not in a chat, a file or an email. To make it useless, remove **clasp** at <https://myaccount.google.com/connections>.
 
 ## Developing
 
@@ -131,6 +144,6 @@ npm run build
 ```
 
 - Tests use Vitest, Testing Library and fake-indexeddb. They also cover the Apps Script logic in `apps-script/`, which each file exports for Node only.
-- Every push to `main` runs the tests, builds, and deploys to GitHub Pages (`.github/workflows/deploy.yml`).
+- Every push to `main` runs the tests, builds, and deploys to GitHub Pages (`.github/workflows/deploy.yml`). One that changes `apps-script/` also updates the Google script.
 - App icons, and the pictures an iPhone shows while the app is opening, are generated from `scripts/make-icons.mjs` with `npm run icons`.
 - `index.html` holds a copy of the tab bar and the Home title, so they are on screen before the code has loaded. If you change `TabBar`, `AddButton` or `Screen`, change it there too: a test fails until they match.

@@ -102,7 +102,7 @@ test('Edit takes the choice along to Review', async () => {
 
 test('an older purchase is moved to the Qi Card in Review, and both balances follow', async () => {
   const defaults = { today: '2026-12-30', currency: 'IQD', payment_method: 'cash' } as const
-  const { id } = await saveReceipt(completeDraft(sampleDraft(), defaults), { source: 'manual', fx_rate: 1 })
+  const { id } = await saveReceipt(completeDraft(sampleDraft({ date: '2026-12-15' }), defaults), { source: 'manual', fx_rate: 1 }) // after the card's balance was entered
   expect((await balances()).everyday).toBe(196_500)
   renderAt(`/review?receipt=${id}`)
   expect(await paidFrom()).toHaveValue('everyday')

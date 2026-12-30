@@ -47,14 +47,14 @@ test('after a month Home asks to count; the difference is Unexplained in Insight
   expect(line).toHaveAttribute('href', '/history?kind=moves&month=2026-12')
 })
 
-test('when it matches nothing is written, and it asks again a month later', async () => {
+test('when it matches the count is kept as an entry of 0, and it asks again a month later', async () => {
   day('2026-12-31')
   const home = renderAt('/')
   await userEvent.click(await reminder())
   await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('It matches')).toBeInTheDocument()
   await noReminder()
-  expect(await db.moves.count()).toBe(0)
+  expect(await db.moves.toArray()).toMatchObject([{ type: 'update', savings_id: null, amount: 0, amount_iqd: 0, date: '2026-12-31' }])
   expect(loadSettings().countedOn).toBe('2026-12-31')
   home.unmount()
   day('2027-01-30')

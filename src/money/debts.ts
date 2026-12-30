@@ -2,11 +2,12 @@ import { db } from '../db/db'
 import { saveRecord } from '../db/records'
 import { roundMoney, toIqd } from '../domain/money'
 import { CURRENCIES, type Currency, type Debt, type DebtType } from '../domain/types'
+import { rateForDinars } from './day-rate'
 import { RATE_MESSAGE } from './moves'
+import { DEBT_SIGN } from './pots'
 import { daysUntil } from './schedule'
 
-/** + for money he hands over, which counts toward him; − for money he is given. */
-export const DEBT_SIGN: Record<DebtType, 1 | -1> = { lent: 1, paid_back: 1, borrowed: -1, got_back: -1 }
+export { DEBT_SIGN }
 
 export interface OpenDebt {
   debt: Debt
@@ -178,12 +179,13 @@ export async function recordDebt(input: DebtInput): Promise<Debt> {
   if (let_go && !payback) throw new Error(DEBT_LET_GO_MESSAGE)
   if (moved !== null && (currency !== 'USD' || !positive(moved))) throw new Error(DEBT_MOVED_MESSAGE)
 
-  const fx_rate = debtRate(input)
+  const paid_from = let_go ? '' : input.paid_from
+  const fx_rate = currency === 'IQD' ? rateForDinars(await db.savings.get(paid_from), existing?.fx_rate, input.usdToIqd) : debtRate(input)
   if (fx_rate === null) throw new Error(RATE_MESSAGE)
   return saveRecord('debts', {
     ...(existing && { id: existing.id }),
     date, person, type, amount, currency, fx_rate, amount_iqd: toIqd(amount, currency, fx_rate),
-    due, paid_from: let_go ? '' : input.paid_from, let_go, note: input.note.trim(),
+    due, paid_from, let_go, note: input.note.trim(),
   })
 }
 

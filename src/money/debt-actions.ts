@@ -1,11 +1,15 @@
 import { db } from '../db/db'
-import { deleteRecord } from '../db/records'
+import { deleteRecord, restoreRecord } from '../db/records'
 import { formatAmount, roundMoney } from '../domain/money'
 import type { Currency, Debt, DebtType, Move } from '../domain/types'
+import { COUNT_TABLES } from './counts'
 import { balanceWith, type DebtInput, type PersonBalance, personBalances, personKey, recordDebt } from './debts'
 import { daysUntil } from './schedule'
 
 // What the debt screens and the entry box do: what a payback should write, letting go, deleting, and undoing each.
+
+/** Every write here can change a count too (counts.ts). */
+const TABLES = ['debts', ...COUNT_TABLES]
 
 const isPayback = (type: DebtType) => type === 'got_back' || type === 'paid_back'
 
@@ -52,9 +56,8 @@ export function planDebt(debts: Debt[], input: Pick<DebtInput, 'existing' | 'per
 
 /** Puts rows back as they were, and removes the ones that were added. */
 async function putBack(changed: Debt[], added: string[] = []): Promise<void> {
-  await db.transaction('rw', db.debts, async () => {
-    const updated_at = new Date().toISOString()
-    await db.debts.bulkPut(changed.map((d) => ({ ...d, deleted: false, sync_status: 'pending' as const, updated_at })))
+  await db.transaction('rw', TABLES, async () => {
+    for (const d of changed) await restoreRecord('debts', d)
     for (const id of added) await deleteRecord('debts', id)
   })
 }
@@ -67,7 +70,7 @@ function shifted(at: string, ms: number): string {
 
 /** Saves a debt, new or edited, with the row his answer calls for. All of it is saved, or none; Undo takes back all of it. */
 export async function saveDebt(input: DebtInput, answer: PaybackAnswer = 'owe'): Promise<{ saved: Debt; undo: () => Promise<void> }> {
-  return db.transaction('rw', db.debts, async () => {
+  return db.transaction('rw', TABLES, async () => {
     const debts = await db.debts.toArray()
     const { question, extra: outdated } = planDebt(debts, input)
     const kept = input.existing && !outdated ? extraOf(input.existing, debts) : undefined
@@ -96,7 +99,7 @@ export async function saveDebt(input: DebtInput, answer: PaybackAnswer = 'owe'):
 
 /** Deletes a debt, and the extra that was dropped with it. Returns what undoes it. */
 export async function deleteDebt(debt: Debt): Promise<() => Promise<void>> {
-  return db.transaction('rw', db.debts, async () => {
+  return db.transaction('rw', TABLES, async () => {
     const extra = extraOf(debt, await db.debts.toArray())
     const rows = extra ? [debt, extra] : [debt]
     for (const { id } of rows) await deleteRecord('debts', id)
@@ -117,7 +120,7 @@ export function withoutIt(debts: Debt[], debt: Debt): { balance: number; flips: 
 
 /** Drops what is left of these balances without any money moving. Returns what undoes it. */
 export async function letGo(balances: PersonBalance[], date: string): Promise<() => Promise<void>> {
-  return db.transaction('rw', db.debts, async () => {
+  return db.transaction('rw', TABLES, async () => {
     const added: string[] = []
     for (const { person, currency, balance, balance_iqd } of balances.filter((b) => b.balance !== 0)) {
       const row = await recordDebt({

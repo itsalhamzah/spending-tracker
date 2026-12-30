@@ -10,6 +10,7 @@ import type { SavingsBalance } from '../money/balances'
 import { RATE_MESSAGE, recordMove } from '../money/moves'
 import { pushPending } from '../sync/sync'
 import { BigAmount } from './components/Amount'
+import { OldPurchases } from './components/OldPurchases'
 import { PlaceCard, type PlaceActions } from './components/PlaceCard'
 import { Screen } from './components/Screen'
 import { deletedWithUndo, savedRecordWithUndo, signedAmount } from './components/saved-toast'
@@ -65,8 +66,8 @@ export function SavingsScreen() {
     busy,
     updateBalance: (row: SavingsBalance, actual) => guarded(async () => {
       const diff = roundMoney(actual - row.balance, row.place.currency)
-      if (diff === 0) return 'No change'
       const saved = await recordMove({ type: 'update', place: row.place, amount: diff, note: 'Balance update', usdToIqd, date: today })
+      if (diff === 0) return 'No change' // saved all the same: it says what was counted (money/counts.ts)
       return savedRecordWithUndo('moves', saved.id, `${row.place.name} balance · ${signedAmount(diff, row.place.currency)}`)
     }),
     move: (row, type, amount) => guarded(async () => {
@@ -98,7 +99,9 @@ export function SavingsScreen() {
       )}
       <ul className="space-y-3">
         {balances?.savings.map((row) => (
-          <PlaceCard key={row.place.id} row={row} payments={payments} usdToIqd={usdToIqd} today={today} actions={actions} />
+          <PlaceCard key={row.place.id} row={row} payments={payments} usdToIqd={usdToIqd} today={today} actions={actions}>
+            <OldPurchases row={row} everyday={balances.everyday} />
+          </PlaceCard>
         ))}
       </ul>
       {balances && (

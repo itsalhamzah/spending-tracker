@@ -5,9 +5,9 @@ import { pushPending } from '../../sync/sync'
 import { showToast } from './toast-store'
 
 /** What was done, with Undo. Undo runs `undo`, starts a sync so the Sheet follows, and says how that ended. */
-export function showUndoable({ text, detail, amount, undo, undone }: { text: string; detail: string; amount?: string; undo: () => Promise<void>; undone: string }) {
+export function showUndoable({ text, detail, amount, note, undo, undone }: { text: string; detail: string; amount?: string; note?: string; undo: () => Promise<void>; undone: string }) {
   showToast({
-    text, detail, amount,
+    text, detail, amount, note,
     action: {
       label: 'Undo',
       run: async () => {

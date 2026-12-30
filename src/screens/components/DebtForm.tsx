@@ -8,6 +8,7 @@ import { useSave } from '../../hooks/useSave'
 import { useSettings } from '../../hooks/useSettings'
 import { convert, deleteDebt, inOtherCurrency, knownName, type PaybackAnswer, peopleOf, saveDebt, startsIn, withoutIt } from '../../money/debt-actions'
 import { debtTitle, describeDebt, plain, withoutWords } from '../../money/debt-words'
+import { whyItStays } from '../../money/counts'
 import type { DebtInput } from '../../money/debts'
 import { addMonthsKeepingDay } from '../../money/schedule'
 import { AmountInput } from './AmountInput'
@@ -115,7 +116,8 @@ function Form({ existing, start = { type: 'lent' }, onClose, data }: Props & { d
 
   const without = existing && withoutIt(debts, existing)
   const remove = () => void run(async () => {
-    showUndoable({ text: 'Deleted', ...debtDetail(existing!), undo: await deleteDebt(existing!), undone: 'Put back' })
+    const undo = await deleteDebt(existing!)
+    showUndoable({ text: 'Deleted', ...debtDetail(existing!), note: await whyItStays({ before: { table: 'debts', row: existing! } }), undo, undone: 'Put back' })
   }).then(close)
 
   return (

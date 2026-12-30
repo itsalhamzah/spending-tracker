@@ -25,6 +25,8 @@ export interface Settings {
   countLater: string | null
   /** Whether Insights opens with a month or a year: what he chose last. Missing is the month. */
   insightsBy?: 'month' | 'year'
+  /** Savings places whose old purchases from everyday money are right as they are (OldPurchases.tsx). */
+  purchasesRight?: string[]
   /** Blurs every amount, for when someone else can see the screen. */
   hideAmounts: boolean
   scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated

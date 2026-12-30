@@ -21,6 +21,7 @@ import { useIdle } from '../../hooks/useIdle'
 import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { type LastPrice, lastPrices, priceChange, USUAL_DAYS, type UsualItem, usualItems } from '../../insights/habits'
+import { whyItStays } from '../../money/counts'
 import { RATE_MESSAGE } from '../../money/moves'
 import { methodOf, placeFor, takePlace } from '../../money/paid-from'
 import type { Settings } from '../../settings'
@@ -212,11 +213,11 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     const receipt = await savingEntry(() => saveReceipt(bought, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday' }))
     if (!entryDraft().text) box.current?.blur() // the keyboard gives way to what was saved, unless he types on
     const count = bought.items.length
-    showToast(savedWithUndo(
+    showToast({ ...savedWithUndo(
       `${count === 1 ? bought.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
       async () => { await deleteReceipt(receipt.id); putBack(taken) },
       plain ? 'Removed. The text is back under +' : undefined,
-    ))
+    ), note: await whyItStays({ after: { table: 'receipts', row: receipt } }) })
   })
 
   /** Hands the text over to Review, with what was read and the parts that couldn't be. Left without saving, Review gives it back. */

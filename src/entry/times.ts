@@ -9,7 +9,7 @@ const MODELS = /^(?:bmw|volvo|tesla|iphone|galaxy|xiaomi|poco|oppo|realme|xbox|m
 /** Stands for a count that can't be read: is the price in all, or for each? */
 export const ALL_OR_EACH = '×?'
 
-const isFood = (w: Word) => { const name = niceName([w.lw]).toLowerCase(); return MEAL.test(name) || EDIBLE.has(name) || /^(?:Groceries|Eating out)$/.test(guessCategory(name, new Map())) }
+const isFood = (w: Word) => { const name = niceName([w.lw]).toLowerCase(); return MEAL.test(name) || EDIBLE.has(name) || /^(?:Food|Groceries|Café)$/.test(guessCategory(name, new Map())) }
 const countIn = (digits: string) => { const n = Number(digits); return n >= 1 && n < 250 ? n : null }
 
 /** Reads "kebab x3 9000", "3x kebab 9000", "kebab 3x 9000" and "3 x kebab 9000" as "3 pcs". "2x3" and "30x40" are sizes, and "3 x 250" is a price for each. */

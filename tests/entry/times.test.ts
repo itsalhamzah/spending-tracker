@@ -12,7 +12,7 @@ const said = (text: string) => {
 
 describe('a count with an x, and the price of them all', () => {
   test.each([
-    ['kebab x3 9000', '3 Kebab 9000'], ['3x kebab 9000', '3 Kebab 9000'], ['kebab 3x 9000', '3 Kebab 9000'], ['2x coffee 6000', '2 Coffee 6000'], ['x3 kebab 9000', '3 Kebab 9000'], ['kebab ×3 9000', '3 Kebab 9000'],
+    ['kebab x3 9000', '3 Kebab 9000'], ['3x kebab 9000', '3 Kebab 9000'], ['kebab 3x 9000', '3 Kebab 9000'], ['2x coffee 6000', '2 Coffee 6000'], ['x3 kebab 9000', '3 Kebab 9000'], ['x2 coffee 6000', '2 Coffee 6000'], ['x2 pizza 9000', '2 Pizza 9000'], ['kebab ×3 9000', '3 Kebab 9000'],
     ['3 x kebab 9000', '3 Kebab 9000'], ['kebab x 3 9000', '3 Kebab 9000'], ['kebab x٣ 9000', '3 Kebab 9000'], ['Kebab X3 9000', '3 Kebab 9000'], ['kebab x3 for 9000', '3 Kebab 9000'], ['kebab x3 9', '3 Kebab 9'],
     ['kebab x3 9000 cola x2 2000', '3 Kebab 9000 + 2 Cola 2000'], ['3x kebab 9000 2x cola 2000', '3 Kebab 9000 + 2 Cola 2000'], ['3x kebab 9000, 2x cola 2000', '3 Kebab 9000 + 2 Cola 2000'], ['bread x4 1000', '4 Bread 1000'], ['bread x2 500', '2 Bread 500'],
     ['eggs x30 6000', '30 Egg 6000'], ['cola x1 1000', 'Cola 1000'], ['taxi x2 10000', '2 Taxi 10000'], ['chicken burger x2 8000', '2 Chicken Burger 8000'], ['kebab x3 $9', '3 Kebab 9'], ['I bought kebab x3 for 9000', '3 Kebab 9000'], ['haircut x2 yesterday 10000', '2 Haircut 10000'], ['haircut x2 25 dec 10000', '2 Haircut 10000'],

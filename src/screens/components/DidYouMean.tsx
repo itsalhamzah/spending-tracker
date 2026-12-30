@@ -7,7 +7,7 @@ export function DidYouMean({ text, draft, shops }: { text: string; draft: Parsed
   const near = nearShop(text, draft, shops)
   if (!near) return null
   return (
-    <button type="button" className="block min-h-11 max-w-full text-left text-sm break-words text-muted active:text-text" onClick={() => typeEntry(near.text)}>
+    <button type="button" className="-my-1.5 block min-h-11 max-w-full text-left text-sm break-words text-muted active:text-text" onClick={() => typeEntry(near.text)}>
       Did you mean <span className="text-text underline underline-offset-2">{near.name}</span>?
     </button>
   )

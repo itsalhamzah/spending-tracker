@@ -45,13 +45,13 @@ export function CategoryPicker({ item, category, onPick }: { item: string; categ
             <div className="grid grid-cols-2 gap-2">
               {list.shown.map(({ id: c, name }) => (
                 <button key={c} type="button" aria-pressed={c === category} onClick={() => { onPick(c); close() }}
-                  className={`flex min-h-14 items-center gap-3 rounded-xl px-3 text-left font-medium active:opacity-70 ${c === category ? 'bg-line' : 'bg-bg'}`}>
+                  className={`relative flex min-h-14 items-center gap-2 rounded-xl px-2 text-left font-medium active:opacity-70 min-[360px]:gap-3 min-[360px]:px-3 ${c === category ? 'bg-line' : 'bg-bg'}`}>
                   <CategoryDisc category={c} />
                   <span className="line-clamp-2 min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]">{name}</span>
-                  {c === category && <Check size={20} className="shrink-0 text-muted" aria-hidden="true" />}
+                  {c === category && <Check size={16} className="absolute top-1 right-1 text-muted" aria-hidden="true" />}
                 </button>
               ))}
-              <button type="button" onClick={() => setOpen('new')} className="col-span-2 flex min-h-14 items-center gap-3 rounded-xl px-3 text-left font-medium text-muted active:opacity-70">
+              <button type="button" onClick={() => setOpen('new')} className="col-span-2 flex min-h-14 items-center gap-2 rounded-xl px-2 text-left min-[360px]:gap-3 min-[360px]:px-3 font-medium text-muted active:opacity-70">
                 <Disc><Plus size={18} /></Disc>New category
               </button>
             </div>

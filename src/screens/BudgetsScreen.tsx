@@ -66,8 +66,8 @@ export function BudgetsScreen() {
             <div role="group" aria-label={name} className={`${cardClass} p-3`}>
               <div className="flex items-center gap-3">
                 <CategoryDisc category={category} />
-                <span className="min-w-0 flex-1 font-medium">{name}</span>
-                <span className="w-36 shrink-0">
+                <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{name}</span>
+                <span className="w-32 shrink-0 min-[360px]:w-36">
                   <AmountInput compact label={`${name} monthly limit`} placeholder="No limit" currency="IQD"
                     value={drafts[category] ?? (limit > 0 ? formatForInput(limit, 'IQD') : '')}
                     onChange={(text) => setDrafts((d) => ({ ...d, [category]: text }))} onBlur={() => void commit(category)} />

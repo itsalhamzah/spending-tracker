@@ -87,9 +87,7 @@ test('draftErrors passes a good draft and blocks one with no items', () => {
   expect(draftErrors(draft([]), { usdRateSet: true })).toEqual(['Add at least one item'])
 })
 
-test('prices below the smallest note become thousands; real ones and dollars stay', () => {
-  const d = draft([{ unit_price: 5, line_total: 5 }, { unit_price: 1000, line_total: 2000, quantity: 2 }])
-  expect(inThousands(d).items.map((i) => [i.unit_price, i.line_total])).toEqual([[5000, 5000], [1000, 2000]])
+test('only prices of dinars below the smallest note are too small', () => {
   expect(tooSmall(249, 'IQD')).toBe(true)
   expect(tooSmall(250, 'IQD')).toBe(false)
   expect(tooSmall(5, 'USD')).toBe(false)
@@ -101,4 +99,29 @@ test('odd prices: only dinars that no notes add up to', () => {
   expect([250, 5000, 12750, 100, -1025, null].map((n) => isOddPrice(n, 'IQD'))).toEqual([false, false, false, false, false, false])
   expect(isOddPrice(300, 'USD')).toBe(false)
   expect([5003, 1205, 2505, 23480].map(payable)).toEqual([5000, 1250, 2500, 23500])
+})
+
+const pricesIn = (d: ParsedDraft) => d.items.map((i) => [i.quantity, i.unit_price, i.line_total])
+
+test('inThousands changes only the lines it is told to, and not its input', () => {
+  const d = draft([{ unit_price: null, line_total: 5 }, { unit_price: null, line_total: 100 }, { unit_price: null, line_total: 2000 }])
+  expect(inThousands(d, new Set([0])).items.map((i) => i.line_total)).toEqual([5000, 100, 2000])
+  expect(d.items[0].line_total).toBe(5)
+  expect(pricesIn(inThousands(d, new Set()))).toEqual(pricesIn(d))
+})
+
+test('in thousands before completing, so that rounding costs nothing', () => {
+  const d = draft([{ quantity: 2.5, unit: 'kg', unit_price: 15, line_total: null }, { quantity: 3, unit_price: null, line_total: 10 }])
+  expect(pricesIn(completeDraft(inThousands(d, new Set([0, 1])), defaults))).toEqual([[2.5, 15000, 37500], [3, 3333.33, 10000]])
+  // 2.3 * 1000 is 2299.9999999999995
+  expect(pricesIn(inThousands(draft([{ unit_price: 2.3, line_total: null }]), new Set([0])))).toEqual([[1, 2300, null]])
+})
+
+test('a small discount and printed total go along once every price is in thousands', () => {
+  const d = draft([{ unit_price: null, line_total: 9 }, { unit_price: null, line_total: 4 }, { unit_price: null, line_total: -1 }], { receipt_total: 12 })
+  const read = (lines: number[], from = d) => { const r = inThousands(from, new Set(lines)); return [...r.items.map((i) => i.line_total), r.receipt_total] }
+  expect(read([0, 1])).toEqual([9000, 4000, -1000, 12000])
+  expect(read([0])).toEqual([9000, 4, -1, 12])
+  expect(read([])).toEqual([9, 4, -1, 12])
+  expect(read([0, 1], { ...d, receipt_total: 12000 })).toEqual([9000, 4000, -1000, 12000])
 })

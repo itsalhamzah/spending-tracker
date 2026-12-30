@@ -56,6 +56,23 @@ test('a refund to the Qi Card goes back there', async () => {
   expect(await screen.findByRole('link', { name: /^Shoe, -15,000 IQD, Refund,.*To QI Card/ })).toBeInTheDocument()
 })
 
+test('a short price is thousands in a refund and beside a place too, and can be kept', async () => {
+  renderAt('/')
+  await userEvent.type(await box(), 'refund shoes 15')
+  const row = () => within(screen.getByRole('list', { name: 'Preview' }))
+  expect(row().getByText('-15,000')).toBeInTheDocument()
+  await userEvent.click(row().getByRole('button', { name: 'Keep 15 IQD for Shoe' }))
+  expect(row().getByText('-15')).toBeInTheDocument()
+  await userEvent.clear(await box())
+  await userEvent.type(await box(), 'taxi 7 milk 3 from QI Card')
+  expect(row().getByText('7,000')).toBeInTheDocument()
+  expect(row().getByText('3,000')).toBeInTheDocument()
+  expect(screen.getByLabelText('Paid from')).toHaveValue(qi)
+  await add()
+  await screen.findByText('Saved')
+  expect(await balances()).toEqual([200_000, 490_000])
+})
+
 test('money paid back to a person is still a debt', async () => {
   renderAt('/')
   await userEvent.type(await box(), 'I returned Ali 20,000')

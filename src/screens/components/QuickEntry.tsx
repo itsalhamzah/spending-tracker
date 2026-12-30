@@ -5,13 +5,14 @@ import { db } from '../../db/db'
 import { listRecords } from '../../db/records'
 import { categoryHistory, deleteReceipt, itemsBetween, paymentsBetween, saveReceipt } from '../../db/repo'
 import { addDays, dayLabel } from '../../domain/dates'
-import { formatAmount } from '../../domain/money'
+import { formatAmount, formatPlain } from '../../domain/money'
 import { turnedRound } from '../../domain/refund'
-import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS, type SavingsPlace } from '../../domain/types'
-import { completeDraft, draftErrors, inThousands, isOddPrice, tooSmall, withPrices } from '../../domain/validate'
+import { type Category, type Currency, type DraftItem, type ParsedDraft, PAYMENT_METHOD_LABELS, type SavingsPlace } from '../../domain/types'
+import { completeDraft, draftErrors, inThousands, isOddPrice, withPrices } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { asLoan, parseDebtText } from '../../entry/parseDebt'
 import { readRefund } from '../../entry/refund'
+import { shortPrices } from '../../entry/shortPrices'
 import { type Bought, boughtBefore, suggest, type Suggestion } from '../../entry/suggest'
 import { readKeepingNames } from '../../entry/usualNames'
 import { useIdle } from '../../hooks/useIdle'
@@ -23,14 +24,13 @@ import { methodOf, placeFor, takePlace } from '../../money/paid-from'
 import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
 import { DebtEntry } from './DebtEntry'
-import { clearEntry, type EntryDraft, entryDraft, meantPrices, payFrom, pickCategory, pickedCategory, readSmallAs, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { clearEntry, type EntryDraft, entryDraft, meantPrices, payFrom, pickCategory, pickedCategory, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
 import { OddPrice } from './OddPrice'
 import { PaidFromLine } from './PaidFrom'
 import { RowAmount } from './RowAmount'
 import { savedWithUndo } from './saved-toast'
-import { SmallPrice } from './SmallPrice'
 import { showToast } from './toast-store'
 import { cardClass, primaryButton, secondaryButton } from './ui'
 
@@ -69,33 +69,42 @@ const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], bou
 /** When it can't be read, purchases can still be added, with the category their words suggest. */
 const recall = () => memory().catch(() => NO_MEMORY)
 
+/** A price typed in thousands: as he typed it, in thousands, and whether it stays as typed. */
+interface SmallPrice { typed: number; thousands: number; kept: boolean }
+
 /** What the text says as spending, and whether it can be added like that. */
 function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string) {
   const said = takePlace(draft.text, places)
   const read = (text: string) => readKeepingNames(text, {
-    today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores,
+    today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores, bought: (name) => last.has(name.toLowerCase()),
   }, draft.tapped)
   const asSpent = read(said.text)
   const refunded = asSpent.isDebt ? null : readRefund(said.text, read) // "I returned Ali 20,000" is a debt paid back
   const entry = refunded ?? asSpent
   const place = paidFromPlace(draft, said.place ?? placeFor(entry.draft.payment_method ?? settings.defaultPayment, places), places)
   const payment_method = (place && methodOf(place)) ?? settings.defaultPayment
-  const asTyped = completeDraft(entry.draft, { today, currency: settings.defaultCurrency, payment_method })
-  const small = asTyped.items.filter((i) => tooSmall(i.line_total, asTyped.currency))
-  const asking = small.length > 0 && draft.small === null
-  const sized = draft.small === 'thousands' ? inThousands(asTyped) : asTyped
-  // Only cash has to be paid in notes. A price that was worked out, or is the same as the last time, isn't a slip.
-  const odd = asking || sized.payment_method !== 'cash' ? [] : sized.items.filter((i, n) => isOddPrice(i.line_total, sized.currency)
-    && entry.draft.items[n].line_total !== null && !draft.prices.has(i.line_total!) && last.get(i.item.trim().toLowerCase())?.unit_price !== i.unit_price)
-  const priced = withPrices(sized, draft.prices)
+  const complete = (d: ParsedDraft) => completeDraft(d, { today, currency: settings.defaultCurrency, payment_method })
+  const asTyped = complete(entry.draft)
+  const lastOf = (i: DraftItem) => last.get(i.item.trim().toLowerCase())
+  const { short, stays } = shortPrices(said.text, entry.draft, asTyped, lastOf)
+  const large = complete(inThousands(entry.draft, short))
+  const smallPrices = asTyped.items.map((i, n): SmallPrice | null => {
+    if (!short.has(n)) return null
+    const typed = i.line_total!, meant = draft.prices.get(typed)
+    return { typed, thousands: large.items[n].line_total!, kept: meant === undefined ? stays.has(n) : meant === typed }
+  })
+  const priced = complete(withPrices(inThousands(entry.draft, new Set([...short].filter((n) => !smallPrices[n]!.kept))), draft.prices))
   const completed = refunded ? turnedRound(priced) : priced
+  // Only cash has to be paid in notes. A price that was worked out, or is the same as the last time, isn't a slip.
+  const odd = asTyped.payment_method !== 'cash' ? [] : asTyped.items.filter((i, n) => !short.has(n) && isOddPrice(i.line_total, asTyped.currency)
+    && entry.draft.items[n].line_total !== null && !draft.prices.has(i.line_total!) && lastOf(i)?.unit_price !== i.unit_price)
   const currency: Currency = completed.currency ?? settings.defaultCurrency
   // A place that counts dollars needs the rate too, to know how many the dinars were.
   const needsRate = completed.items.length > 0 && place?.currency === 'USD' && currency !== 'USD' && !(settings.usdToIqd !== null && settings.usdToIqd > 0)
   const errors = [...draftErrors(completed, { usdRateSet: settings.usdToIqd !== null && settings.usdToIqd > 0 }), ...(needsRate ? [RATE_MESSAGE] : [])]
   const hasItems = completed.items.length > 0
-  const canAdd = !asking && odd.length === 0 && entry.problems.length === 0 && hasItems && errors.length === 0
-  return { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd, place, refund: refunded !== null }
+  const canAdd = odd.length === 0 && entry.problems.length === 0 && hasItems && errors.length === 0
+  return { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, refund: refunded !== null }
 }
 
 /** The place the money comes from: the one he picked, or else the one he said. Null is everyday money. */
@@ -103,6 +112,8 @@ function paidFromPlace({ paidFrom }: EntryDraft, said: SavingsPlace | null, plac
   if (paidFrom === null) return said
   return paidFrom === 'everyday' ? null : (places.find((p) => p.id === paidFrom) ?? said)
 }
+
+const pricesOf = (d: ParsedDraft) => d.items.map((i) => i.line_total).join()
 
 interface EntryProps {
   /** After something was added, or when the box sends him to another screen. */
@@ -159,7 +170,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
 
   const rested = useRested(draft.text)
   const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today)
-  const { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd, place, refund } = read(draft)
+  const { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, refund } = read(draft)
   const places = known?.places ?? []
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
   const debt = typed && entry.isDebt ? parseDebtText(draft.text, { today }) : null
@@ -183,16 +194,17 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }
 
   const add = () => run(async () => {
-    const { text, completed, currency, canAdd, place } = await readKnowing()
+    const shown = pricesOf(completed)
+    const { text, completed: bought, currency, canAdd, place } = await readKnowing()
     if (!text.trim()) return // while it waited, another tap was quicker
-    // He went on typing while it waited, or knowing his places reads it differently.
-    if (text !== draft.text || !canAdd) throw new Error('Not added yet. Check the text and tap Add again.')
+    // He went on typing while it waited, or knowing his places reads it differently, or his last price of 100 stays 100 after all.
+    if (text !== draft.text || !canAdd || pricesOf(bought) !== shown) throw new Error('Not added yet. Check the text and tap Add again.')
     const rate = settings.usdToIqd
     if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
-    const receipt = await savingEntry(() => saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday' }))
-    const count = completed.items.length
+    const receipt = await savingEntry(() => saveReceipt(bought, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday' }))
+    const count = bought.items.length
     showToast(savedWithUndo(
-      `${count === 1 ? completed.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
+      `${count === 1 ? bought.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
       () => deleteReceipt(receipt.id),
     ))
   })
@@ -248,7 +260,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
       )}
       {!debt && hasItems && (
         <ul aria-label="Preview">
-          {completed.items.map((it, i) => <PreviewRow key={i} item={it} category={known || pickedCategory(draft, it.item) ? it.category : null} currency={currency} last={known?.last.get(it.item.trim().toLowerCase())} />)}
+          {completed.items.map((it, i) => <PreviewRow key={i} item={it} small={smallPrices[i]} rested={rested} category={known || pickedCategory(draft, it.item) ? it.category : null} currency={currency} last={known?.last.get(it.item.trim().toLowerCase())} />)}
         </ul>
       )}
       {!debt && hasItems && (readToo || places.length > 0) && (
@@ -268,7 +280,6 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
         </button>
       )}
       {!debt && typed && errors.includes(RATE_MESSAGE) && <p role="alert" className="py-1 text-sm text-warn">{RATE_MESSAGE}</p>}
-      {!debt && asking && rested && <SmallPrice items={small} onAnswer={readSmallAs} />}
       {!debt && odd.length > 0 && rested && known && <OddPrice prices={odd.map((i) => i.line_total!)} onAnswer={meantPrices} />}
       {typed ? !debt && (
         <div className="flex gap-2 pt-1">
@@ -291,27 +302,43 @@ const chipButton = 'group flex min-h-11 shrink-0 items-center'
 const chip = 'whitespace-nowrap rounded-full bg-line px-3 py-1.5 text-sm group-active:opacity-70'
 const quietButton = 'flex min-h-11 items-center rounded-xl px-2 text-sm font-medium text-muted active:bg-line'
 
+interface PreviewRowProps { item: DraftItem; small: SmallPrice | null; rested: boolean; category: Category | null; currency: Currency; last?: LastPrice }
+
 /** What was read for one item: its name, how much of it, the price, and its category to correct in place. */
-function PreviewRow({ item: it, category, currency, last }: { item: DraftItem; category: Category | null; currency: Currency; last?: LastPrice }) {
+function PreviewRow({ item: it, small, rested, category, currency, last }: PreviewRowProps) {
   const amount = !(it.quantity === 1 && it.unit === 'pc')
-  // A price that is probably missing its zeros has nothing to compare yet.
-  const pct = it.unit_price === null || tooSmall(it.line_total, currency) ? null
+  // A small price that stays has nothing to compare. One in thousands waits for a pause: "taxi 5000" is 5,000 and 50,000 on its way.
+  const pct = it.unit_price === null || (small && (small.kept || !rested)) ? null
     : priceChange({ unit_price: it.unit_price, unit: it.unit, currency }, last)
   return (
     <li className="flex min-h-12 items-center gap-2.5">
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">{it.item}</span>
-        {(amount || pct !== null) && (
-          <span className="flex items-center gap-1.5 text-[13px] leading-tight text-muted">
-            {amount && `${it.quantity} ${it.unit} `}
+      {/* The line below the name runs on under the price: on a narrow phone it needs the room. */}
+      <span className="relative grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] content-center gap-x-2.5 self-stretch">
+        <span className="truncate font-medium">{it.item}</span>
+        {(amount || small || pct !== null) && (
+          <span className="col-span-2 row-start-2 flex items-center gap-1.5 text-[13px] leading-tight text-muted">
+            {amount && <span className="truncate">{`${it.quantity} ${it.unit} `}</span>}
+            {small && <OtherSize item={it.item} small={small} />}
             {pct !== null && <PriceHint pct={pct} />}
           </span>
         )}
+        <RowAmount value={it.line_total!} currency={currency} className="col-start-2 row-start-1 font-medium" />
       </span>
-      <RowAmount value={it.line_total!} currency={currency} className="font-medium" />
       {' '}
       <CategoryPicker item={it.item} category={category} onPick={(c) => pickCategory(it.item, c)} />
     </li>
+  )
+}
+
+/** The way back from 7,000 to the 7 he typed, and from there to 7,000 again. It is there from the first digit: coming later, it would move Add. */
+function OtherSize({ item, small: { typed, thousands, kept } }: { item: string; small: SmallPrice }) {
+  const words = kept ? `Make it ${formatPlain(thousands, 'IQD')}` : `Keep ${formatPlain(typed, 'IQD')}`
+  return (
+    // Not blurred by the eye: it only repeats what is typed above. The line is thin, so the name above it can be tapped as well.
+    <button type="button" aria-label={`${words} IQD for ${item}`} onClick={() => meantPrices([[typed, kept ? thousands : typed]])}
+      className="shrink-0 whitespace-nowrap tabular-nums underline underline-offset-2 after:absolute after:inset-y-0 after:left-0 after:right-1/3 active:text-text">
+      {words}<span className="max-[359px]:hidden"> IQD</span>
+    </button>
   )
 }
 

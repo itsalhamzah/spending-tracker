@@ -20,7 +20,7 @@ test.each([
 ])('%s', (text, expected) => { expect(read(text)).toBe(expected) })
 
 test.each([
-  'shoes 15000', 'refund', 'refund shoes', 'refund shoes 15000, socks 3000', 'refund shoes 15000\nbread 1000', 'returned home, taxi 5000', 'returned by taxi 5000', 'I returned from work, lunch 9000',
+  'shoes 15000', 'refund', 'refund shoes', 'refund shoes 15000, socks 3000', 'refund shoes 15 socks 3', 'refund taxi 7 milk 3', 'refund shoes 15000\nbread 1000', 'returned home, taxi 5000', 'returned by taxi 5000', 'I returned from work, lunch 9000',
   'refundable deposit 50000', 'I returned the shirt and got 20,000 back', '',
 ])('not a refund, or not clear which: %s', (text) => { expect(read(text)).toBeNull() })
 

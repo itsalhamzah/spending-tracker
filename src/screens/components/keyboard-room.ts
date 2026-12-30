@@ -35,11 +35,21 @@ export const scrollToEnd = ({ end, edge, line, top }: { end: number; edge: numbe
   Math.max(0, Math.round(Math.min(end - edge, line - top)))
 
 const GAP = 8 // below the buttons, as in index.css
-const LAST_LINES = 80 // the line being typed, and some of what is above it
+const LAST_LINES = 56 // the line being typed, and most of the one above it
+const FIRST_ROW = 148 // what the first item adds to the box: its row, the day, and higher buttons
 const CLOSING_MS = 300
 
 /** Home and the add sheet both have an entry box: the one that was typed in last. */
 let inUse: HTMLTextAreaElement | null = null
+
+/** One line that grows with the text. Measuring it makes it small for a moment: what is around it may not follow, or the page loses its place. */
+export function fitText(text: HTMLTextAreaElement) {
+  const box = text.parentElement!
+  box.style.minHeight = `${box.offsetHeight}px`
+  text.style.height = 'auto'
+  if (text.scrollHeight) text.style.height = `${text.scrollHeight + 2}px` // its borders aren't in scrollHeight
+  box.style.minHeight = ''
+}
 
 /** Keeps the end of the box that `field` is in above the keyboard, for as long as `field` is typed in. */
 export function useKeyboardRoom(field: RefObject<HTMLTextAreaElement | null>) {
@@ -53,10 +63,11 @@ export function useKeyboardRoom(field: RefObject<HTMLTextAreaElement | null>) {
     edge.style.cssText = 'position:fixed;bottom:0;left:0;width:0;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none'
     let room: Room | null = null
     let height = 0
+    let scrolled = 0 // how far the page was moved here, to move it back
     let closing: ReturnType<typeof setTimeout> | undefined
 
     function measure() {
-      if (document.activeElement !== text) return stop()
+      if (document.activeElement !== text) { stop(); back(); return }
       clearTimeout(closing)
       inUse = text
       if (!edge.isConnected) document.body.append(edge)
@@ -77,28 +88,38 @@ export function useKeyboardRoom(field: RefObject<HTMLTextAreaElement | null>) {
       room = null
       if (inUse === text) clear()
     }
+    /** After Add the box is small again, and would be left above what is in sight. */
+    function back() {
+      if (scrolled && !text!.value) { window.scrollBy(0, -scrolled); scrolled = 0 }
+    }
     // A tap on something else takes the focus first and is a tap only after that: until then nothing may move under the finger.
-    const left = () => { closing = setTimeout(stop, CLOSING_MS) }
-    function scroll() {
+    const left = () => { closing = setTimeout(measure, CLOSING_MS) }
+    function scroll(more = 0) {
       if (!room) return
       const sheet = box!.closest('.sheet')
       const inSheet = sheet?.getBoundingClientRect()
       const { top, bottom } = text!.getBoundingClientRect()
       const atEnd = text!.value.slice(text!.selectionEnd).trim() === ''
       const by = scrollToEnd({
-        end: box!.getBoundingClientRect().bottom + GAP,
+        end: box!.getBoundingClientRect().bottom + GAP + more,
         edge: inSheet?.bottom ?? viewport!.offsetTop + room.visible,
         line: atEnd ? Math.max(top, bottom - LAST_LINES) : top,
         top: GAP + (inSheet?.top ?? viewport!.offsetTop + edge.offsetHeight),
       })
-      if (by > 0) (sheet ?? window).scrollBy(0, by)
+      if (by === 0) return
+      if (sheet) return sheet.scrollBy(0, by)
+      const before = window.scrollY
+      window.scrollBy(0, by)
+      scrolled += window.scrollY - before
     }
-    const opened = () => { measure(); scroll() }
+    // The page moves as the keyboard comes, so that it needn't while the first item is being typed.
+    const opened = () => { measure(); scroll(text.value ? 0 : FIRST_ROW) }
     // Only when a row, a question or a line was added: scrolling back by hand isn't undone by the next letter.
     const grown = new ResizeObserver(() => {
       const before = height
       height = box.offsetHeight
       if (height > before) scroll()
+      else if (!room) back()
     })
 
     grown.observe(box)

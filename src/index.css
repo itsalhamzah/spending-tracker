@@ -141,8 +141,9 @@ body {
   max-height: calc(var(--in-sight) - env(safe-area-inset-top) - 8px);
   padding-bottom: 8px;
 }
+/* Enough to scroll the box up for its first item when Home has nothing below it. */
 .keyboard-up .app-main {
-  padding-bottom: calc(var(--keyboard) + 88px);
+  padding-bottom: calc(var(--keyboard) + 168px);
 }
 .keyboard-up .toast {
   bottom: calc(var(--keyboard) + 72px);

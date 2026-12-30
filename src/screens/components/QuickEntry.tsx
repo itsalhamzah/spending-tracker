@@ -28,7 +28,7 @@ import { DebtEntry } from './DebtEntry'
 import { type EntryDraft, entryDay, entryDraft, meantPrices, payFrom, pickCategory, pickDay, pickedCategory, putBack, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { takeToReview } from './entry-review'
 import { useGuardedSave } from './guarded-save'
-import { useKeyboardRoom } from './keyboard-room'
+import { fitText, useKeyboardRoom } from './keyboard-room'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
 import { OddPrice } from './OddPrice'
 import { PaidFromLine } from './PaidFrom'
@@ -166,10 +166,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }, [autoFocus])
   // One line that grows with the text.
   useLayoutEffect(() => {
-    const el = box.current
-    if (!el) return
-    el.style.height = 'auto'
-    if (el.scrollHeight) el.style.height = `${el.scrollHeight + 2}px` // its borders aren't in scrollHeight
+    if (box.current) fitText(box.current)
   }, [draft.text])
 
   const rested = useRested(draft.text)

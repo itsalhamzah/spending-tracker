@@ -1,6 +1,7 @@
 import { localDate } from './domain/dates'
 import type { Currency, PaymentMethod } from './domain/types'
 import type { SheetTrouble } from './sync/missing'
+import type { SyncFailing } from './sync/stopped'
 
 export interface Settings {
   apiUrl: string
@@ -13,6 +14,8 @@ export interface Settings {
   defaultCurrency: Currency
   defaultPayment: PaymentMethod
   lastSyncAt: string | null
+  /** Since when and why syncing fails; missing while it works. Being offline doesn't count. */
+  syncFailing?: SyncFailing
   sheetUrl: string | null
   sheetId: string | null
   skippedRows: number
@@ -20,6 +23,8 @@ export interface Settings {
   sheetTrouble: SheetTrouble | null
   /** The newest monthly copy of the Sheet in Drive; null before the first one, undefined until a Google script that makes them has said. */
   lastBackup?: { date: string; url: string } | null
+  /** The day a script that makes monthly copies first said that there is none yet. */
+  noCopySince?: string
   /** The day a copy was last saved outside Google, and until when the reminder to do so stays away. */
   copySavedOn?: string
   copyLater?: string

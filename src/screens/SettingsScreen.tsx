@@ -1,5 +1,5 @@
 import { CircleCheck, Download, ExternalLink, RefreshCw, Tags } from 'lucide-react'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { ApiError, callApi } from '../api/client'
 import { dayLabel, localDate } from '../domain/dates'
@@ -38,12 +38,16 @@ export function SettingsScreen() {
   const [token, setToken] = useState(settings.token)
   const [rate, setRate] = useState(settings.usdToIqd === null ? '' : RATE_FORMAT.format(settings.usdToIqd))
   const rateTyped = useRef(false)
-  const toRate = useLocation().state?.field === 'rate' // came from the line on Money about an old rate
+  const field = useLocation().state?.field // what the line that led here is about: the 'rate' on Money, the 'connection' on Home
+  const connectionFields = useRef<HTMLDivElement>(null)
   const [connection, setConnection] = useState<Message>(null)
   const [rateError, setRateError] = useState<string | null>(null)
   const [dataMessage, setDataMessage] = useState<Message>(null)
   const [busy, setBusy] = useState<'test' | 'sync' | 'restore' | null>(null)
   const [confirmRestore, setConfirmRestore] = useState(false)
+
+  // It is at the bottom, and every screen opens at its top.
+  useEffect(() => { if (field === 'connection') connectionFields.current?.scrollIntoView() }, [field])
 
   const saveConnection = () => saveSettings({ apiUrl: url.trim(), token: token.trim() })
 
@@ -116,7 +120,7 @@ export function SettingsScreen() {
       <SectionTitle>Money</SectionTitle>
       <div className="space-y-3">
         <Field label="USD → IQD rate">
-          <input className={`${inputClass} tabular-nums`} inputMode="decimal" placeholder="e.g. 1,310" value={rate} autoFocus={toRate}
+          <input className={`${inputClass} tabular-nums`} inputMode="decimal" placeholder="e.g. 1,310" value={rate} autoFocus={field === 'rate'}
             onChange={(e) => { rateTyped.current = true; setRate(e.target.value) }} onBlur={commitRate} />
         </Field>
         <p className="-mt-1 text-xs text-muted">IQD for 1 USD. Needed before you can save a USD entry.</p>
@@ -183,7 +187,7 @@ export function SettingsScreen() {
       <BackupSection />
 
       <SectionTitle>Connection</SectionTitle>
-      <div className="space-y-3">
+      <div ref={connectionFields} className="scroll-mt-28 space-y-3">
         <Field label="Apps Script URL">
           <input type="url" className={inputClass} placeholder="https://script.google.com/macros/s/…/exec" autoComplete="off"
             autoCapitalize="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} onBlur={saveConnection} />

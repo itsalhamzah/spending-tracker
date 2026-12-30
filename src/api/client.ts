@@ -15,7 +15,10 @@ export class ApiError extends Error {
   }
 }
 
-const UNEXPECTED = 'Unexpected response. Check the web app deployment is set to "Anyone".'
+/** What a web app that is gone or not open to everyone gives: a page of Google's instead of an answer. */
+export const UNEXPECTED = 'Unexpected response. Check the web app deployment is set to "Anyone".'
+
+export const TIMED_OUT = 'The request timed out. It will be tried again.'
 
 /**
  * Calls the Apps Script web app. The body is sent as text/plain so the browser skips the CORS
@@ -42,7 +45,7 @@ export async function callApi<T>(action: string, data?: unknown, opts: { timeout
   } catch {
     throw new ApiError(
       'NETWORK',
-      controller.signal.aborted ? 'The request timed out. It will be tried again.' : 'No connection. It will be tried again.',
+      controller.signal.aborted ? TIMED_OUT : 'No connection. It will be tried again.',
     )
   } finally {
     clearTimeout(timer)

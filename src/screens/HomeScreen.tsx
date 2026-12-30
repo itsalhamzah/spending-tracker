@@ -21,6 +21,7 @@ import { QuietReminder } from './components/QuietReminder'
 import { Recent } from './components/Recent'
 import { Screen } from './components/Screen'
 import { SheetWarning } from './components/SheetWarning'
+import { StoppedWarning } from './components/StoppedWarning'
 import { showToast, type ToastMessage } from './components/toast-store'
 
 const iconButton = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted active:bg-line'
@@ -64,6 +65,7 @@ export function HomeScreen() {
         {balances && (balances.moneyEntered ? <BalanceHeader balances={balances} /> : <StartingMoney everyday={balances.everyday} />)}
       </div>
       <QuickEntry ref={entry} autoFocus={location.pathname === '/add'} />
+      <StoppedWarning />
       <SheetWarning />
       {balances && quiet && <QuietReminder quiet={quiet} everyday={balances.moneyEntered ? balances.everyday : null} onDay={(day) => entry.current?.startOn(day)} />}
       {balances?.moneyEntered && <CountReminder everyday={balances.everyday} />}

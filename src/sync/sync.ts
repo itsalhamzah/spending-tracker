@@ -2,6 +2,7 @@ import { blobToBase64 } from '../api/base64'
 import { ApiError, callApi } from '../api/client'
 import { db } from '../db/db'
 import type { RecordOf, RecordTable } from '../db/records'
+import { localDate } from '../domain/dates'
 import { toIqd } from '../domain/money'
 import { type Budget, EVERY_MONTHS, type Item, type Receipt } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
@@ -9,6 +10,7 @@ import { whenIdle } from '../idle'
 import { loadSettings, saveSettings, type Settings } from '../settings'
 import { sendable, waitsForCategories } from './own-categories'
 import { losingItems, type Lost, type Missing, type Plan, planMissing, type UnreadableRow } from './missing'
+import { appLeft, noteFailure, noteSuccess, type Outcome, startTry } from './stopped'
 
 // What the Sheet stores: the phone's records without their phone-only fields (spec §7.3).
 export type ReceiptRecord = Omit<Receipt, 'sync_status' | 'deleted' | 'local_image'>
@@ -150,6 +152,9 @@ async function send<T>(action: string, data: unknown): Promise<T> {
   return reply
 }
 
+// Why the last push that couldn't send everything stopped.
+let pushStopped: ApiError | null = null
+
 async function pushOnce(): Promise<PushResult> {
   const pending = await sendable(await db.receipts.where('sync_status').equals('pending').toArray())
   const deletions = pending.filter((r) => r.deleted)
@@ -162,14 +167,17 @@ async function pushOnce(): Promise<PushResult> {
   const recordCount = recordWork.reduce((n, w) => n + w.deletions.length + w.saves.length, 0)
   let pushed = 0
   // When a request fails, the rest would fail the same way (no connection, wrong token): stop and count it.
-  const stop = (remaining: number) => ({ pushed, failed: remaining })
+  const stop = (why: ApiError, remaining: number) => {
+    pushStopped = why
+    return { pushed, failed: remaining }
+  }
 
   if (deletions.length) {
     try {
       await send('deleteReceipts', { ids: deletions.map((r) => r.id) })
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      return stop(deletions.length + batches.flat().length + budgets.length + recordCount)
+      return stop(e, deletions.length + batches.flat().length + budgets.length + recordCount)
     }
     await db.transaction('rw', db.receipts, async () => {
       for (const r of deletions) {
@@ -187,7 +195,7 @@ async function pushOnce(): Promise<PushResult> {
       saved = (await send<{ saved: typeof saved }>('upsertReceipts', { receipts })).saved
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      return stop(batches.slice(b).flat().length + budgets.length + recordCount)
+      return stop(e, batches.slice(b).flat().length + budgets.length + recordCount)
     }
     pushed += await markReceiptsSynced(batches[b], saved)
   }
@@ -197,7 +205,7 @@ async function pushOnce(): Promise<PushResult> {
       await send('saveBudgets', { budgets: budgets.map(toBudgetRecord) })
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      return stop(budgets.length + recordCount)
+      return stop(e, budgets.length + recordCount)
     }
     await db.transaction('rw', db.budgets, async () => {
       for (const b of budgets) {
@@ -228,7 +236,7 @@ async function pushOnce(): Promise<PushResult> {
           setScriptOutdated(true)
           break
         }
-        return stop(recordCount - sent)
+        return stop(e, recordCount - sent)
       }
       sent += rows.length
       if (table === 'debts') setScriptOutdated(false)
@@ -373,7 +381,8 @@ export async function pullAll(missing: Missing = { do: 'ask' }): Promise<{ skipp
     if (loadSettings().nothingUntil !== nothingUntil) continue // said while this waited: the script should know as well
     const plan = await applyPull(data, missing, () => sheetChanges === asked)
     if (!plan) continue
-    saveChanged({ skippedRows: data.skipped, sheetTrouble: plan.send ? null : plan.trouble, lastBackup: data.backup, ownCategories: !!data.categories })
+    const noCopySince = data.backup === null ? loadSettings().noCopySince ?? localDate() : undefined
+    saveChanged({ skippedRows: data.skipped, sheetTrouble: plan.send ? null : plan.trouble, lastBackup: data.backup, noCopySince, ownCategories: !!data.categories })
     if (data.debts) setScriptOutdated(false)
     const paymentDetails = data.payment_details === true
     if (loadSettings().paymentDetails !== paymentDetails) saveSettings({ paymentDetails })
@@ -458,10 +467,12 @@ async function applyPull(data: PullData, missing: Missing, current: () => boolea
 }
 
 let syncRun: Promise<SyncResult> | null = null
+let noted: Promise<Outcome> = Promise.resolve('waits')
 
-/** Push, then pull. Only one runs at a time; overlapping calls share it. lastSyncAt is saved when both succeed. */
+/** Push, then pull. Only one runs at a time; overlapping calls share it. lastSyncAt is saved when both succeed. How it ended is noted after it. */
 export function syncNow(): Promise<SyncResult> {
   if (syncRun) return syncRun
+  const attempt = startTry()
   syncRun = (async () => {
     try {
       const push = await pushPending()
@@ -474,24 +485,36 @@ export function syncNow(): Promise<SyncResult> {
         push.pushed += pushed
         push.failed += failed
       }
-      if (push.failed === 0) saveSettings({ lastSyncAt: new Date().toISOString() })
+      if (push.failed === 0) saveSettings({ lastSyncAt: new Date().toISOString(), syncFailing: undefined })
       return { ...push, skipped }
     } finally {
       syncRun = null
     }
   })()
+  noted = syncRun.then(({ failed }) => (failed > 0 ? noteFailure(attempt, pushStopped, true) : noteSuccess()), (e: unknown) => noteFailure(attempt, e))
   return syncRun
+}
+
+/** Syncs and says how it ended, once that is noted. */
+export async function trySync(): Promise<Outcome> {
+  await syncNow().catch(() => {}) // the note says why
+  for (;;) {
+    const note = noted
+    const outcome = await note
+    if (note === noted) return outcome
+  }
 }
 
 /** Syncs once the app has started and its first screen stands, when the phone is back online and when the app returns to the foreground. */
 export function installSyncTriggers(): () => void {
   const run = () => {
     syncNow().catch(() => {
-      // Offline or not set up yet: the next trigger tries again, and Settings shows what is waiting.
+      // The next trigger tries again. A failure that goes on for days is said on Home (sync/stopped.ts).
     })
   }
   const onVisibility = () => {
     if (document.visibilityState === 'visible') run()
+    else appLeft()
   }
   // Straight away it would hold up the first screen, which reads the same database.
   const cancelFirst = whenIdle(run)

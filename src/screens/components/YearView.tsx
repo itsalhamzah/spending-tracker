@@ -252,25 +252,27 @@ function ByCategory({ spending, today }: { spending: YearSpending; today: string
       <SectionTitle>By category</SectionTitle>
       <ul aria-label="Spending by category" className={`${cardClass} divide-y divide-line overflow-hidden`}>
         {byCategory.map((c) => (
-          <li key={c.category} className="flex min-h-[60px] items-center gap-3 px-3 py-2">
-            <CategoryDisc category={c.category} />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-baseline gap-2">
-                <span className="min-w-0 flex-1 truncate font-medium">{categories.of(c.category).name}</span>
-                <span className="font-medium"><Plain value={c.total_iqd} /></span>
-                <span className="w-10 text-right text-sm tabular-nums text-muted">{c.total_iqd > 0 && percent(c.total_iqd / whole)}</span>
-              </div>
-              <div className="mt-1 flex items-center gap-2">
-                <span aria-hidden="true" className="h-2 flex-1 overflow-hidden rounded-full bg-line">
-                  {c.total_iqd > 0 && <span className="block h-full min-w-1 rounded-full" style={{ width: `${(c.total_iqd / longest) * 100}%`, background: categories.of(c.category).color }} />}
+          <li key={c.category}>
+            <Link to={`/history?category=${encodeURIComponent(c.category)}&year=${year}`} className="flex min-h-[60px] items-center gap-3 px-3 py-2 active:bg-line">
+              <CategoryDisc category={c.category} />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-2">
+                  <span className="min-w-0 flex-1 truncate font-medium">{categories.of(c.category).name}</span>
+                  <span className="font-medium"><Plain value={c.total_iqd} /></span>
+                  <span className="w-10 text-right text-sm tabular-nums text-muted">{c.total_iqd > 0 && percent(c.total_iqd / whole)}</span>
                 </span>
-                {compared && <Change now={c.total_iqd} before={c.before_iqd} against={comparedYear(year, today)} />}
-              </div>
-            </div>
+                <span className="mt-1 flex items-center gap-2">
+                  <span aria-hidden="true" className="h-2 flex-1 overflow-hidden rounded-full bg-line">
+                    {c.total_iqd > 0 && <span className="block h-full min-w-1 rounded-full" style={{ width: `${(c.total_iqd / longest) * 100}%`, background: categories.of(c.category).color }} />}
+                  </span>
+                  {compared && <Change now={c.total_iqd} before={c.before_iqd} against={comparedYear(year, today)} />}
+                </span>
+              </span>
+            </Link>
           </li>
         ))}
       </ul>
-      {compared && <p className="mt-2 px-1 text-xs text-muted">Against {comparedYear(year, today)}.</p>}
+      <p className="mt-2 px-1 text-xs text-muted">{compared && `Against ${comparedYear(year, today)}. `}Tap a category to see its purchases.</p>
     </>
   )
 }

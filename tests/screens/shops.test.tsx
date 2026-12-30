@@ -127,6 +127,16 @@ test('every shop has the same total in History as in Insights, also with signs i
   }
 })
 
+test('a category of a year opens in History with the same total', async () => {
+  await someYear()
+  start('/insights?year=2026')
+  const row = within(await screen.findByRole('list', { name: 'Spending by category' })).getByRole('link', { name: /^Groceries/ })
+  const total = /[\d,]+/.exec(row.textContent!)![0]
+  await userEvent.click(row)
+  expect(address()).toBe('/history?category=Groceries&year=2026')
+  expect(await filtered()).toHaveTextContent(`${total} IQD`)
+})
+
 test('with more than five shops the rest open with a tap, and are still open after Back', async () => {
   for (let n = 1; n <= 7; n++) await buy('2026-11-05', `Shop ${n}`, [n * 1000])
   start('/insights')

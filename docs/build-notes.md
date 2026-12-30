@@ -467,3 +467,50 @@ The year (`src/insights/year.ts`, `YearView.tsx`)
 The age of the dollar rate (`src/money/rate-age.ts`)
 - `saveSettings` keeps the day with every saved rate. A rate from before that gets the day it was noticed, and is old more than 30 days after it. Only typing, or "It's still …", counts as setting it.
 - Money mentions it only for a dollar place, payment or open debt, or dollars spent or received in the last 60 days.
+
+## Watching over the record (30 December 2026)
+
+**Update the Google script** (push it and update the deployment) for the email about days without an entry, and for "Nothing spent" to quiet it. It needs no new permission. Everything else here works with the script before it.
+
+Reminders on Home (`OneReminder.tsx`)
+- One quiet reminder at a time: days without an entry, then a copy outside Google, then the monthly count. The copy comes before the count because one tap settles it for three months; a count nobody wants to do would keep it away for good — cost if wrong: the count waits until the copy is saved or put off.
+- Real warnings (`StoppedWarning.tsx`, `SheetWarning.tsx`) always show, and can't be put away.
+
+Protection that stopped (`src/sync/stopped.ts`)
+- Home says when syncing has failed and last worked two or more days ago, or when the newest monthly copy is more than 40 days old (none at all: more than 3 days after the script first said so). While syncing fails nothing is said about copies, because their date is only as new as the last sync.
+- Days count up to the newest failed try, or for copies up to the last sync, not up to today. Until the first try since opening has ended, nothing is said about syncing — cost if wrong: the line comes one try later.
+- A browser reports a web app that is gone just like a missing connection. So after a network error the app asks its own website and the script's URL whether anything answers. Nothing answers: offline, not a failure — cost if wrong: such a failure stays silent. Settings asks the same before it says "No connection".
+- An iPhone cuts off requests when the app is left. That, and a connection that breaks off while sending, may be chance, so they count from their own first day — cost if wrong: two days.
+- `setup` puts the daily check back only when its trigger is gone. One that Google switched off must be deleted first, which the sheet says.
+- Every sync downloads everything. Once that takes over 30 seconds it fails each time; the app now says so, but the cure is a change to the app.
+
+A copy outside Google (`src/backup/copy-due.ts`, `useSaveCopy.ts`)
+- Asked for 90 days after the last one, or when there never was one and the oldest entry is 30 days old. The X waits 30 days.
+- The day is kept when the share sheet reports success, or when the file was downloaded. Where it went isn't known — cost if wrong: a copy sent to Google Drive counts too.
+- It is kept on the phone only: a new phone says "Never saved" and asks once.
+
+Nothing added for a while (`apps-script/Quiet.js`, `src/entry/quiet.ts`)
+- Notes go out 3, 10 and 30 days after the last entry, then none until something is added. `QUIET_NOTE_SENT` keeps which one went out for which day, so a missed check only delays a note and a second check doesn't repeat it — cost if wrong: one note too many or a day late.
+- What counts is the day something was added (`created_at`, in Baghdad), not the day it was for. A row without a readable one counts by its date. A moment still to come never counts, or one wrong clock would silence the notes for years.
+- The email about payments stays as it is; the note stands below it. An email about a failed copy or calendar takes the note along too — cost if wrong: its own subject isn't seen that day.
+- "Nothing spent" holds up to and including today. The phone sends the day with every pull as `nothingUntil`; an older script ignores it. The script keeps the latest in `NOTHING_UNTIL` and refuses a day later than tomorrow.
+- `created_at` has no index on the phone. The rows of the last 3 days are read by date first, and everything only when those settle nothing. With 20,000 receipts the line came together with the balance.
+- A day chosen before typing shows under the empty box and stays when the box is cleared; a debt typed then gets that day too — cost if wrong: an entry on that day, which is shown before Add.
+- Focus in the entry box is set inside the tap (`EntryBox.startOn`, with `flushSync` when Received or Move is open). Tried in Chromium, not on an iPhone.
+
+Dollars bought and sold (`src/money/exchange.ts`, `exchange-form.ts`, `ExchangeFields.tsx`)
+- A move to or from a dollar place took amount × the rate in Settings from everyday money. That rate is often the official one, so buying $500 at the market price left everyday money tens of thousands too high until the next count. Now the dinars that changed hands are typed beside the dollars and saved in `amount_iqd`, with the rate they imply in `fx_rate`. No new column.
+- That rate is kept unrounded, as for a dollar debt paid in dinars: a pull works `amount_iqd` out again and gets the same dinars. Left alone, or typed the same, it is the rate in Settings, exactly as before. Older moves keep what they were saved with.
+- More than a quarter away from the rate in Settings a price is asked about before Add. The market is some 10% off, a wrong zero ten times — cost if wrong: a smaller slip shows only in "… IQD for $100", and with a very old rate every purchase of dollars is asked about.
+- Without a rate in Settings the typed dinars are enough, and only a price below 100 dinars for a dollar is asked about — cost if wrong: the first such move can have a wrong zero.
+- "Use 1,680 as the rate from now on" is offered from 1% difference, off by default. Another price needs another tick. Undo of the move leaves the rate.
+- An emptied field follows the dollars again 300 ms after it is left, not at once: the tap that leaves it would otherwise add a figure he hasn't seen.
+- What was paid above the rate in Settings isn't spending and isn't Unexplained: total money is lower by it, because dollars count at the rate in Settings.
+
+Shops and biggest purchases (`src/insights/shops.ts`, `WhereItWent.tsx`)
+- A shop is the same without regard to capitals and to spaces at the ends (`shopKey`, which History asks too). It is shown as it is written most in that month or year, the newest on a tie — cost if wrong: "KFC" and "KFC Mansour" are two shops, and a name can be spelled differently in two months.
+- Regular payments aren't shops: their "store" is only their own name. The line under the list says how much they took and how much has no shop, so that all of it adds up to the total at the top.
+- "8 times" counts receipts, without refunds. A shop with everything refunded is left out, and one with more refunded than spent comes last — cost if wrong: History shows one more entry for such a shop.
+- The biggest purchases are lines of receipts, compared in dinars. A refund isn't matched with what it was for, so something returned can still be in the list. With fewer than five purchases there is no list.
+- Both sections follow "By category" in the month and in the year — cost if wrong: "By day" is one flick further down.
+- History takes `shop` and `year` in its address. A shop there is exact, not a search, so its total is the one in Insights. The categories of a year open there too.

@@ -37,7 +37,12 @@ describe('setAsideFor', () => {
   const today = '2026-12-01'
   test('rules', () => {
     expect(setAsideFor(rec({ amount: 25000, next_due: '2026-12-03', every_months: 1 }), today, null)).toBe(25000)
-    expect(setAsideFor(rec({ amount: 25000, next_due: '2026-11-20', every_months: 1 }), today, null)).toBe(25000)
+    // A late one is held back for each time it fell due, and for the next one when that is within 30 days.
+    expect(setAsideFor(rec({ amount: 25000, next_due: '2026-11-20', every_months: 1, due_day: 20 }), today, null)).toBe(50000)
+    expect(setAsideFor(rec({ amount: 25000, next_due: '2026-11-20', every_months: 1 }), today, null)).toBe(50000) // and on the 1st
+    expect(setAsideFor(rec({ amount: 25000, next_due: '2026-11-20', every_months: 0 }), today, null)).toBe(25000)
+    expect(setAsideFor(rec({ amount: 450000, next_due: '2026-09-01', every_months: 1 }), '2026-12-30', null)).toBe(2250000) // Sep to Jan
+    expect(setAsideFor(rec({ amount: 10.55, currency: 'USD', next_due: '2026-10-05', due_day: 5 }), today, 1310)).toBe(41462) // 3 × 10.55 × 1310
     expect(setAsideFor(rec({ amount: 1500000, next_due: '2027-03-01', every_months: 6, due_day: 1 }), today, null)).toBe(903974)
     expect(setAsideFor(rec({ amount: 600000, next_due: '2027-05-01', every_months: 0, created_at: '2026-11-01T08:00:00.000Z' }), today, null)).toBe(119205)
     expect(setAsideFor(rec({ amount: 10, currency: 'USD', next_due: '2026-12-06' }), today, 1310)).toBe(13100)
@@ -267,7 +272,7 @@ describe('debts', () => {
       debts: [debt('borrowed', 20000), debt('borrowed', 5000), debt('lent', 9000, { person: 'Sara' }), debt('borrowed', 3000, { person: 'Omar', ...old })],
     })
     expect(b.heldBack.map((h) => [h.kind === 'payment' ? h.payment.id : h.person.person, h.amount])).toEqual([
-      ['net', 25000], ['late', 7000], ['usd', 13100], ['far', 903974], ['Ali', 25000], // Omar's undated debt holds nothing back
+      ['net', 25000], ['late', 14000], ['usd', 13100], ['far', 903974], ['Ali', 25000], // Omar's undated debt holds nothing back
     ])
     expect(b.heldBack.reduce((s, h) => s + h.amount, 0)).toBe(b.setAside)
     expect(b.safeToSpend).toBe(b.everyday - b.setAside)

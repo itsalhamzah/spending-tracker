@@ -55,7 +55,7 @@ export function ReceiptRow({ receipt: r, stats, place, link }: { receipt: Receip
   const items = only !== undefined ? (r.store && only !== r.store ? only : '') : r.store || stats.count > 2 ? `${stats.count} items` : ''
   const line: Line = {
     disc: payment ? <Disc color={CATEGORY_COLORS[category]}><Repeat size={ICON} /></Disc> : <CategoryDisc category={category} />,
-    title, sub: [payment ? 'Paid' : '', payment ? r.note : '', category, items, place ? `From ${place}` : ''].filter(Boolean),
+    title, sub: [payment ? 'Paid' : '', r.items_total < 0 ? 'Refund' : '', payment ? r.note : '', category, items, place ? `${r.items_total < 0 ? 'To' : 'From'} ${place}` : ''].filter(Boolean),
     amount: r.items_total, currency: r.currency, amount_iqd: stats.iqd, pending: r.sync_status === 'pending',
   }
   return <a href={link.hrefTo(r.id)} onClick={(e) => link.open(e, r.id)} aria-label={spoken(line)} className={rowClass}><Body line={line} /></a>

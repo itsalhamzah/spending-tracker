@@ -1,3 +1,4 @@
+import { addDays } from '../domain/dates'
 import type { Recurring } from '../domain/types'
 
 const DAY_MS = 86_400_000
@@ -22,6 +23,17 @@ export function addMonthsKeepingDay(date: string, months: number, dueDay: number
 export function nextDueAfter(r: Pick<Recurring, 'next_due' | 'every_months' | 'due_day'>): string | null {
   if (r.every_months === 0) return null
   return addMonthsKeepingDay(r.next_due, r.every_months, r.due_day)
+}
+
+/** How many times a payment falls due by `days` after today: 5 for a monthly one that is four months late. */
+export function duesWithin(r: Pick<Recurring, 'next_due' | 'every_months' | 'due_day'>, today: string, days = 30): number {
+  const until = addDays(today, days)
+  let count = 0
+  for (let due = r.next_due; due <= until; due = addMonthsKeepingDay(r.next_due, count * r.every_months, r.due_day)) {
+    count++
+    if (!(r.every_months > 0)) break // once
+  }
+  return count
 }
 
 /** Whole days from `today` to `date`; negative when `date` is past. */

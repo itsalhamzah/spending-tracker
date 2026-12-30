@@ -23,6 +23,7 @@ import { cardClass, Field, inputClass, secondaryButton, SectionTitle, smallButto
 import { useToday } from '../hooks/useToday'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
+const MOST_DOTS = 24 // more would touch each other and hide the line; a tap still marks a purchase
 const axisTick = { fill: CHART.tick, fontSize: 12 }
 // Whole days since 1970 for a time axis, so ticks land on dates and not between them.
 const dayNumber = (date: string) => Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)) / 86_400_000
@@ -115,8 +116,9 @@ function MonthView({ month, today, items, income, payments, unexplained }: {
     return <><p className="text-muted">Nothing spent in {label}.</p>{inOut}{gap}</>
 
   // Sorted bars rather than a donut: lengths are easier to compare than angles, and every row has room for its label.
-  const ranked = summary.byCategory.filter((c) => c.total_iqd > 0)
-  const whole = ranked.reduce((sum, c) => sum + c.total_iqd, 0)
+  // A category with more refunded than spent comes last, without a bar.
+  const ranked = summary.byCategory
+  const whole = ranked.reduce((sum, c) => sum + Math.max(0, c.total_iqd), 0)
   const longest = ranked[0]?.total_iqd ?? 1
   // Rent on one day would press every other day flat, so recurring payments are left out of the days.
   const days = monthlySummary(items.filter((i) => !payments.has(i.receipt_id)), month).byDay
@@ -144,11 +146,11 @@ function MonthView({ month, today, items, income, payments, unexplained }: {
                   <span className="flex items-baseline gap-2">
                     <span className="min-w-0 flex-1 truncate font-medium">{c.category}</span>
                     <span className="amount font-medium tabular-nums">{formatPlain(c.total_iqd, 'IQD')}<span className="sr-only"> IQD</span></span>
-                    <span className="w-10 text-right text-sm tabular-nums text-muted">{Math.round((c.total_iqd / whole) * 100)}%</span>
+                    <span className="w-10 text-right text-sm tabular-nums text-muted">{c.total_iqd > 0 && `${Math.round((c.total_iqd / whole) * 100)}%`}</span>
                   </span>
                   <span className="mt-1 flex items-center gap-2">
                     <span aria-hidden="true" className="h-2 flex-1 overflow-hidden rounded-full bg-line">
-                      <span className="block h-full min-w-1 rounded-full" style={{ width: `${(c.total_iqd / longest) * 100}%`, background: CATEGORY_COLORS[c.category] }} />
+                      {c.total_iqd > 0 && <span className="block h-full min-w-1 rounded-full" style={{ width: `${(c.total_iqd / longest) * 100}%`, background: CATEGORY_COLORS[c.category] }} />}
                     </span>
                     <Change delta={delta} before={before} against={against} />
                   </span>
@@ -225,7 +227,7 @@ function PriceHistorySection({ today, items }: { today: string; items: Item[] })
                 return active && p ? <TipBox value={`${iqd(p.price)}${per}`} label={`${shortDate(p.date, today)}${at(p.store)}`} /> : null
               }} />
               <Line dataKey="price" stroke={CHART.mark} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" isAnimationActive={false}
-                dot={{ r: 4, fill: CHART.mark, stroke: CHART.surface, strokeWidth: 2 }}
+                dot={history.points.length <= MOST_DOTS && { r: 4, fill: CHART.mark, stroke: CHART.surface, strokeWidth: 2 }}
                 activeDot={{ r: 6, fill: CHART.mark, stroke: CHART.surface, strokeWidth: 2 }} />
             </LineChart>
           </ResponsiveContainer>

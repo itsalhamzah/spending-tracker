@@ -54,6 +54,8 @@ const PAID_BACK = /\b(back|returned|repaid)\b/i
 /** Not a person: a pronoun, a small word that belongs to the sentence, or a word that says it hasn't happened. */
 const NOT_A_NAME = new Set(('i we me us him her them it you he she they someone somebody nobody everyone the a an this that for to from back and or as of on in at with money cash loan debt '
   + 'no not sorry oops wait never didn\'t don\'t won\'t will would should can could did does do if when how what who').split(' '))
+/** "Loan payment 200,000" and "loan bank 200,000" pay off a loan: after a bare "loan" these aren't people. */
+const PAYS_A_LOAN = /^loan (?:.* )?(?:payments?|repayments?|instal?lments?|interest|fees?|bank)\b/i
 const RELATION = /^(?:my|our) (?:friend|brother|sister|cousin|uncle|aunt|neighbou?r|colleague|roommate|boss|dad|mom|father|mother|wife|husband|son|daughter) (?=\S)/i
 
 const capital = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
@@ -156,7 +158,7 @@ export function parseDebtText(text: string, { today }: { today: string }): DebtD
     said.push(w.replace(/[’‘]/g, "'"))
     i++
   }
-  if (!price) return null
+  if (!price || PAYS_A_LOAN.test(said.join(' '))) return null
   while (said.at(-1) === ',') said.pop()
 
   const amount = price.value ?? parseAmount(price.raw, currency)

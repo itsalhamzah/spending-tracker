@@ -7,6 +7,7 @@ import { listRecords } from '../db/records'
 import { deleteReceipt, getReceipt, knownItemNames, knownStores, restoreReceipt, saveReceipt } from '../db/repo'
 import { localDate } from '../domain/dates'
 import { formatAmount, round2, roundMoney } from '../domain/money'
+import { isRefund, turnedRound } from '../domain/refund'
 import {
   CURRENCIES, type Currency, type DraftItem, type Item, type ParsedDraft, PAYMENT_METHOD_LABELS, PAYMENT_METHODS,
   type PaymentMethod, type Receipt, type SavingsPlace, type Source as ReceiptSource,
@@ -35,6 +36,8 @@ interface Form {
   receipt_total: number | null
   items: FormItem[]
   warnings: string[]
+  /** The money came back. Its amounts are typed and checked above zero, and saved below it. */
+  refund: boolean
 }
 
 type Source = { receipt: Receipt } | { receipt?: undefined }
@@ -46,27 +49,31 @@ function emptyItem(currency: Currency): FormItem {
 }
 
 function emptyForm(settings: Settings, today: string, places: SavingsPlace[]): Form {
-  return { store: '', date: today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment, paid_from: placeFor(settings.defaultPayment, places)?.id ?? 'everyday', receipt_total: null, items: [emptyItem(settings.defaultCurrency)], warnings: [] }
+  return { store: '', date: today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment, paid_from: placeFor(settings.defaultPayment, places)?.id ?? 'everyday', receipt_total: null, items: [emptyItem(settings.defaultCurrency)], warnings: [], refund: false }
 }
 
+const asTyped = (amount: number | null, refund: boolean) => (refund && amount !== null ? 0 - amount : amount)
+
 function formFromReceipt(r: Receipt, items: Item[]): Form {
+  const refund = isRefund(items)
   return {
-    store: r.store, date: r.date, currency: r.currency, payment_method: r.payment_method, paid_from: r.paid_from, receipt_total: r.receipt_total, warnings: [],
+    store: r.store, date: r.date, currency: r.currency, payment_method: r.payment_method, paid_from: r.paid_from, receipt_total: asTyped(r.receipt_total, refund), warnings: [], refund,
     items: items.map((i) => ({
       key: i.id, item: i.item, original_text: i.original_text, unit: i.unit, category: i.category,
-      ...lineNumbers({ quantity: i.quantity, unit_price: i.unit_price, line_total: i.line_total }, r.currency),
+      ...lineNumbers({ quantity: i.quantity, unit_price: asTyped(i.unit_price, refund), line_total: asTyped(i.line_total, refund) }, r.currency),
     })),
   }
 }
 
 function formFromDraft(d: ParsedDraft, paid_from: string, today: string, settings: Settings): Form {
   const currency = d.currency ?? settings.defaultCurrency
+  const refund = isRefund(d.items)
   return {
     store: d.store ?? '', date: d.date ?? today, currency, payment_method: d.payment_method ?? settings.defaultPayment, paid_from,
-    receipt_total: d.receipt_total, warnings: d.warnings,
+    receipt_total: asTyped(d.receipt_total, refund), warnings: d.warnings, refund,
     items: d.items.map((i) => ({
       key: newKey(), item: i.item, original_text: i.original_text, unit: i.unit, category: i.category,
-      ...lineNumbers({ quantity: i.quantity ?? 1, unit_price: i.unit_price, line_total: i.line_total }, currency),
+      ...lineNumbers({ quantity: i.quantity ?? 1, unit_price: asTyped(i.unit_price, refund), line_total: asTyped(i.line_total, refund) }, currency),
     })),
   }
 }
@@ -178,7 +185,7 @@ export function ReviewScreen() {
   const update = (patch: Partial<Form>) => { setTouched(true); setForm({ ...form, ...patch }) }
   const updateItem = (index: number, patch: Partial<FormItem>) =>
     update({ items: form.items.map((it, i) => (i === index ? { ...it, ...patch } : it)) })
-  const { paid_from } = form
+  const { paid_from, refund } = form
   const hasPlaces = paid_from !== 'everyday' || places.some((p) => !p.archived)
   /** Paying by Qi Card takes the money from the place of that name, and the other way round. Both can be changed after. */
   const payBy = (payment_method: PaymentMethod) => {
@@ -196,7 +203,7 @@ export function ReviewScreen() {
     setSaving(true)
     setSaveError(null)
     try {
-      await saveReceipt(completed, {
+      await saveReceipt(refund ? turnedRound(completed) : completed, {
         id: existing?.id,
         source: existing?.source ?? startState?.source ?? 'manual',
         fx_rate: currency === 'USD' ? usdRate! : 1,
@@ -283,7 +290,7 @@ export function ReviewScreen() {
               {PAYMENT_METHODS.map((p) => <option key={p} value={p}>{PAYMENT_METHOD_LABELS[p]}</option>)}
             </select>
           </Field>
-          {hasPlaces && <PaidFromField places={places} value={form.paid_from} onChange={payFrom} />}
+          {hasPlaces && <PaidFromField places={places} value={form.paid_from} onChange={payFrom} refund={form.refund} />}
         </div>
       </div>
 
@@ -302,7 +309,7 @@ export function ReviewScreen() {
       </div>
 
       <div className="mt-4 flex items-baseline justify-between gap-3 px-1">
-        <span className="font-medium">Total</span>
+        <span className="font-medium">{form.refund ? 'Money back' : 'Total'}</span>
         <span className="text-xl font-semibold"><Amount value={total} currency={currency} /></span>
       </div>
       {/* When the two differ, the warning below says so. */}
@@ -311,6 +318,11 @@ export function ReviewScreen() {
           <AmountText>{`Items ${formatAmount(total, currency)} · Receipt ${formatAmount(form.receipt_total, currency)} ✓`}</AmountText>
         </p>
       )}
+
+      <label className="mt-1 flex min-h-11 items-center gap-3 px-1 text-sm">
+        <input type="checkbox" className="h-5 w-5 accent-text" checked={form.refund} onChange={(e) => update({ refund: e.target.checked })} />
+        Refund: I got this money back
+      </label>
 
       <Warnings label="Warnings" messages={warnings} className="mt-3" />
       {errors.length > 0 && (touched || !!existing || !!startState?.draft) && (

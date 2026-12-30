@@ -2,7 +2,7 @@ import { addDays } from '../domain/dates'
 import { roundMoney, toIqd } from '../domain/money'
 import type { Debt, Income, Move, Receipt, Recurring, SavingsPlace } from '../domain/types'
 import { DEBT_SIGN, type OpenDebt, type PersonBalance, personBalances } from './debts'
-import { addMonthsKeepingDay, daysUntil } from './schedule'
+import { addMonthsKeepingDay, daysUntil, duesWithin } from './schedule'
 
 export interface SavingsBalance {
   place: SavingsPlace
@@ -35,7 +35,9 @@ export function setAsideFor(r: Recurring, today: string, usdToIqd: number | null
   else if (usdToIqd) amountIqd = r.amount * usdToIqd
   else return 0
 
-  if (daysUntil(r.next_due, today) <= 30) return Math.round(amountIqd)
+  // Every one that is late or due within 30 days: paying one of them then leaves Safe to spend as it was.
+  const dues = duesWithin(r, today)
+  if (dues > 0) return Math.round(amountIqd * dues)
 
   const start = r.every_months === 0
     ? r.created_at.slice(0, 10)

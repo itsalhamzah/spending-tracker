@@ -6,10 +6,12 @@ import { listRecords } from '../../db/records'
 import { categoryHistory, deleteReceipt, itemsBetween, paymentsBetween, saveReceipt } from '../../db/repo'
 import { addDays, dayLabel } from '../../domain/dates'
 import { formatAmount } from '../../domain/money'
+import { turnedRound } from '../../domain/refund'
 import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS, type SavingsPlace } from '../../domain/types'
 import { completeDraft, draftErrors, inThousands, isOddPrice, tooSmall, withPrices } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { asLoan, parseDebtText } from '../../entry/parseDebt'
+import { readRefund } from '../../entry/refund'
 import { type Bought, boughtBefore, suggest, type Suggestion } from '../../entry/suggest'
 import { readKeepingNames } from '../../entry/usualNames'
 import { useIdle } from '../../hooks/useIdle'
@@ -70,9 +72,12 @@ const recall = () => memory().catch(() => NO_MEMORY)
 /** What the text says as spending, and whether it can be added like that. */
 function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string) {
   const said = takePlace(draft.text, places)
-  const entry = readKeepingNames(said.text, {
+  const read = (text: string) => readKeepingNames(text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores,
   }, draft.tapped)
+  const asSpent = read(said.text)
+  const refunded = asSpent.isDebt ? null : readRefund(said.text, read) // "I returned Ali 20,000" is a debt paid back
+  const entry = refunded ?? asSpent
   const place = paidFromPlace(draft, said.place ?? placeFor(entry.draft.payment_method ?? settings.defaultPayment, places), places)
   const payment_method = (place && methodOf(place)) ?? settings.defaultPayment
   const asTyped = completeDraft(entry.draft, { today, currency: settings.defaultCurrency, payment_method })
@@ -82,14 +87,15 @@ function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory,
   // Only cash has to be paid in notes. A price that was worked out, or is the same as the last time, isn't a slip.
   const odd = asking || sized.payment_method !== 'cash' ? [] : sized.items.filter((i, n) => isOddPrice(i.line_total, sized.currency)
     && entry.draft.items[n].line_total !== null && !draft.prices.has(i.line_total!) && last.get(i.item.trim().toLowerCase())?.unit_price !== i.unit_price)
-  const completed = withPrices(sized, draft.prices)
+  const priced = withPrices(sized, draft.prices)
+  const completed = refunded ? turnedRound(priced) : priced
   const currency: Currency = completed.currency ?? settings.defaultCurrency
   // A place that counts dollars needs the rate too, to know how many the dinars were.
   const needsRate = completed.items.length > 0 && place?.currency === 'USD' && currency !== 'USD' && !(settings.usdToIqd !== null && settings.usdToIqd > 0)
   const errors = [...draftErrors(completed, { usdRateSet: settings.usdToIqd !== null && settings.usdToIqd > 0 }), ...(needsRate ? [RATE_MESSAGE] : [])]
   const hasItems = completed.items.length > 0
   const canAdd = !asking && odd.length === 0 && entry.problems.length === 0 && hasItems && errors.length === 0
-  return { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd, place }
+  return { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd, place, refund: refunded !== null }
 }
 
 /** The place the money comes from: the one he picked, or else the one he said. Null is everyday money. */
@@ -153,7 +159,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
 
   const rested = useRested(draft.text)
   const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today)
-  const { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd, place } = read(draft)
+  const { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd, place, refund } = read(draft)
   const places = known?.places ?? []
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
   const debt = typed && entry.isDebt ? parseDebtText(draft.text, { today }) : null
@@ -162,6 +168,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const others = usual.filter((u) => !suggested.some((s) => s.tapped?.item === u.item))
   // The place, day and payment read from the text, so a wrong guess shows before Add.
   const readToo = [
+    refund && 'Refund',
     entry.draft.store && `at ${entry.draft.store}`,
     entry.draft.date && dayLabel(entry.draft.date, today),
     // Not "Qi Card" beside "From QI Card".
@@ -246,7 +253,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
       )}
       {!debt && hasItems && (readToo || places.length > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-x-3">
-          {places.length > 0 && <PaidFromLine places={places} value={place?.id ?? 'everyday'} onChange={payFrom} />}
+          {places.length > 0 && <PaidFromLine places={places} value={place?.id ?? 'everyday'} onChange={payFrom} refund={refund} />}
           {readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
         </div>
       )}

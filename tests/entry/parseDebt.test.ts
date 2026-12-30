@@ -130,6 +130,7 @@ describe('left alone: not a debt, or not clear enough', () => {
     'I lent Ali', 'I lent 20,000', 'Ali owes me', 'Ali owes me money', 'I lent him 20,000', 'He owes me 20,000', 'I lent Ali 20,000 and Sara 10,000', 'I will lend Ali 20,000', "I didn't lend Ali 20,000",
     'I lent Ali 20,000 and bought lunch for 5,000', 'Ali owes Sara 20,000', 'I returned the jacket, 65,000', 'I returned the shoes for 45,000', 'I got 20,000 back from the shop', 'Did I lend Ali 20,000', 'Ali lent me a book',
     'I borrowed a book from Ali', 'loan 20,000', '', 'back rent 20,000', 'I lent Ali 0', 'I paid back rent 300,000', 'I returned jacket 65,000', 'Ali paid for lunch, 8,000',
+    'Loan payment 200,000', 'loan installment 200,000', 'loan bank 200,000', 'Loan 200,000 to Rafidain Bank', 'loan interest 5,000', 'loan monthly payment 200,000', 'loan fees 5,000',
   ])('%s', (text) => { expect(read(text)).toBe('no') })
 })
 

@@ -141,11 +141,11 @@ function spentIn(e: Entry, lookup: Lookup, category: Category | null): number {
   return category ? (s.byCategory.get(category) ?? 0) : s.iqd
 }
 
-/** What a list adds up to: "56,000 IQD spent", "50,000 IQD received", both or neither. */
+/** What a list adds up to: "56,000 IQD spent", "50,000 IQD received", both or neither. Refunds can bring spending below zero. */
 function totals(list: Entry[], lookup: Lookup, category: Category | null) {
   const spent = list.reduce((n, e) => n + spentIn(e, lookup, category), 0)
   const received = list.reduce((n, e) => n + (e.kind === 'income' ? e.income.amount_iqd : 0), 0)
-  return ([[spent, 'spent'], [received, 'received']] as const).filter(([n]) => n > 0)
+  return ([[spent, 'spent'], [received, 'received']] as const).filter(([n]) => n !== 0)
     .map(([n, word]) => <span key={word}><span className="amount">{formatAmount(n, 'IQD')}</span> {word}</span>)
 }
 
@@ -327,7 +327,7 @@ const Day = memo(function Day({ date, entries, today, link, lookup, category, on
     <div className="mb-5">
       <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
         <h3 className="text-sm font-medium text-muted">{dayLabel(date, today)}</h3>
-        {entries.some((e) => spentIn(e, lookup, category) > 0) && <span aria-label="Spent this day" className="text-sm tabular-nums text-muted">{firstTotal(entries, lookup, category)}</span>}
+        {entries.some((e) => spentIn(e, lookup, category) !== 0) && <span aria-label="Spent this day" className="text-sm tabular-nums text-muted">{firstTotal(entries, lookup, category)}</span>}
       </div>
       <ul className={`${cardClass} divide-y divide-line overflow-hidden`}>
         {entries.map((e) => <li key={e.id}><EntryRow entry={e} lookup={lookup} link={link} onOpen={onOpen} /></li>)}

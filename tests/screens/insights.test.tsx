@@ -120,3 +120,18 @@ test('the month shown is in the address, so coming back from History keeps it', 
   expect(await screen.findByText(/^Against Sep 2026\./)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Next month' })).toBeEnabled()
 })
+
+test('the price chart marks a few purchases with dots, and leaves the line alone when there are many', async () => {
+  const dots = async () => {
+    const view = renderAt('/insights')
+    await userEvent.type(await screen.findByLabelText('Item'), 'tomato')
+    await screen.findByText(/^Last paid/)
+    const count = view.container.querySelectorAll('.recharts-line-dot').length
+    expect(view.container.querySelector('.recharts-line-curve')).not.toBeNull()
+    view.unmount()
+    return count
+  }
+  expect(await dots()).toBe(3)
+  for (let i = 0; i < 30; i++) await save({ date: '2026-09-09' }, [{ item: 'Tomato', quantity: 1, unit: 'kg', line_total: 1000 + i, category: 'Groceries' }])
+  expect(await dots()).toBe(0)
+})

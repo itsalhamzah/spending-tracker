@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { addMonthsKeepingDay, daysUntil, dueLabel, dueSoon, nextDueAfter, scheduleLabel } from '../../src/money/schedule'
+import { addMonthsKeepingDay, daysUntil, dueLabel, duesWithin, dueSoon, nextDueAfter, scheduleLabel } from '../../src/money/schedule'
 import { EVERY_MONTHS, type Recurring } from '../../src/domain/types'
 
 function rec(over: Partial<Recurring> = {}): Recurring {
@@ -34,6 +34,16 @@ describe('schedule', () => {
     expect(daysUntil('2027-03-29', '2027-03-26')).toBe(3)
   })
 
+  test('duesWithin counts the late ones and those of the next 30 days', () => {
+    const dues = (next_due: string, every_months: number, today: string) => duesWithin({ next_due, every_months, due_day: Number(next_due.slice(8)) }, today)
+    expect(dues('2026-09-01', 1, '2026-12-30')).toBe(5)
+    expect(dues('2027-01-29', 1, '2026-12-30')).toBe(1)
+    expect(dues('2027-01-30', 1, '2026-12-30')).toBe(0)
+    expect(dues('2026-08-31', 1, '2026-12-30')).toBe(5) // the 30th of September counts, the 31st of January doesn't
+    expect(dues('2026-12-30', 1, '2026-12-30')).toBe(1)
+    expect(dues('2020-01-01', 0, '2026-12-30')).toBe(1) // once
+    expect(dues('2024-12-15', 12, '2026-12-30')).toBe(3)
+  })
   test('nextDueAfter and labels', () => {
     expect(nextDueAfter({ next_due: '2026-12-15', every_months: 3, due_day: 15 })).toBe('2027-03-15')
     expect(nextDueAfter({ next_due: '2026-12-15', every_months: 0, due_day: 15 })).toBeNull()

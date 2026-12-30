@@ -286,6 +286,16 @@ test('how Safe to spend is worked out: everyday, less each payment and debt held
   expect(sheet.getByText('· late', { exact: false })).toBeInTheDocument()
 })
 
+test('a late payment is held back as many times as it fell due', async () => {
+  await seed()
+  await db.recurring.toCollection().modify({ next_due: '2026-09-03' })
+  renderAt('/')
+  await userEvent.click(await screen.findByRole('button', { name: /How this is worked out/ }))
+  const sheet = within(await screen.findByRole('dialog', { name: 'How this is worked out' }))
+  expect(sheet.getByText('4 × 25,000 IQD')).toBeInTheDocument()
+  expect(screen.getByLabelText('Safe to spend amount')).toHaveTextContent('320,000 IQD')
+})
+
 test('what is owed either way is one line to Debts, and only when there is any', async () => {
   await seed()
   renderAt('/')

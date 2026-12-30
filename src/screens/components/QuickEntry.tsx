@@ -24,7 +24,8 @@ import { methodOf, placeFor, takePlace } from '../../money/paid-from'
 import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
 import { DebtEntry } from './DebtEntry'
-import { clearEntry, type EntryDraft, entryDraft, meantPrices, payFrom, pickCategory, pickedCategory, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { type EntryDraft, entryDraft, meantPrices, payFrom, pickCategory, pickedCategory, putBack, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { takeToReview } from './entry-review'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
 import { OddPrice } from './OddPrice'
@@ -201,22 +202,21 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     if (text !== draft.text || !canAdd || pricesOf(bought) !== shown) throw new Error('Not added yet. Check the text and tap Add again.')
     const rate = settings.usdToIqd
     if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
+    const taken = entryDraft()
     const receipt = await savingEntry(() => saveReceipt(bought, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday' }))
     const count = bought.items.length
     showToast(savedWithUndo(
       `${count === 1 ? bought.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
-      () => deleteReceipt(receipt.id),
+      async () => { await deleteReceipt(receipt.id); putBack(taken) },
+      plain ? 'Removed. The text is back under +' : undefined,
     ))
   })
 
-  /** Hands what was read over to Review, naming the parts it couldn't read. With nothing read, the text stays here. */
+  /** Hands the text over to Review, with what was read and the parts that couldn't be. Left without saving, Review gives it back. */
   async function edit() {
-    const { text, entry, completed, hasItems, place } = await readKnowing()
+    const { text, entry, completed, place } = await readKnowing()
     if (!here.current || !text.trim()) return // while it waited he left, or another tap was quicker
-    if (hasItems) {
-      navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text', paid_from: place?.id ?? 'everyday' } })
-      clearEntry()
-    } else navigate('/review')
+    navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text', paid_from: place?.id ?? 'everyday', entry: takeToReview() } })
     onDone?.()
   }
 

@@ -64,6 +64,18 @@ export const meantPrices = (answers: [number, number][]) => set({ ...current, pr
 export const payFrom = (paidFrom: string) => set({ ...current, paidFrom })
 export const fixDebt = (fixes: DebtFixes) => set({ ...current, fixes })
 export const clearEntry = () => set(EMPTY)
+export const setEntry = set
+
+/** Puts what was taken out of the box back into it, before what was typed since: neither is lost, and the preview shows both. */
+export function putBack(taken: EntryDraft) {
+  const { text, picked, tapped, prices, paidFrom } = current
+  set(text.trim()
+    ? {
+        ...taken, text: `${taken.text}, ${text}`, picked: new Map([...taken.picked, ...picked]), tapped: [...taken.tapped, ...tapped],
+        prices: new Map([...taken.prices, ...prices]), paidFrom: taken.paidFrom ?? paidFrom,
+      }
+    : taken)
+}
 
 /**
  * Takes what is in the box out of it while `save` runs, so it can't be added again, on Home as well as in the sheet, or
@@ -75,10 +87,7 @@ export async function savingEntry<T>(save: () => Promise<T>): Promise<T> {
   try {
     return await save()
   } catch (e) {
-    const { text, picked, tapped, prices } = current
-    set(text.trim()
-      ? { ...taken, text: `${taken.text}, ${text}`, picked: new Map([...taken.picked, ...picked]), tapped: [...taken.tapped, ...tapped], prices: new Map([...taken.prices, ...prices]) }
-      : taken)
+    putBack(taken)
     throw e
   }
 }

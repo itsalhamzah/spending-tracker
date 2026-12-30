@@ -8,8 +8,8 @@ import { type ToastMessage, showToast } from './toast-store'
 export const signedAmount = (value: number, currency: Currency) =>
   `${value < 0 ? '-' : '+'}${formatAmount(Math.abs(value), currency)}`
 
-/** The "Saved · <detail>" message with Undo. Undo runs `undo`, starts a sync so the Sheet follows, and says Removed. */
-export function savedWithUndo(detail: string, undo: () => Promise<void>): ToastMessage {
+/** The "Saved · <detail>" message with Undo. Undo runs `undo`, starts a sync so the Sheet follows, and says Removed, or `undone`. */
+export function savedWithUndo(detail: string, undo: () => Promise<void>, undone = 'Removed'): ToastMessage {
   return {
     text: 'Saved',
     detail,
@@ -18,7 +18,7 @@ export function savedWithUndo(detail: string, undo: () => Promise<void>): ToastM
       run: async () => {
         await undo()
         pushPending().catch(() => {})
-        showToast('Removed')
+        showToast(undone)
       },
     },
   }

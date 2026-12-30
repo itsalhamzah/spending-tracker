@@ -2,8 +2,8 @@ import { type RefObject, useEffect } from 'react'
 
 /*
  * An iPhone lays its keyboard over the page without telling the page: what is at the bottom, like Add, is then behind it.
- * Only `visualViewport` says how much is still in sight. While the entry box is typed in, this passes that on to index.css
- * (`keyboard-up`), which keeps the buttons right above the keyboard. Where it can't be measured, nothing changes.
+ * Only `visualViewport` says how much is still in sight. While the entry box or Received is typed in, this passes that on to
+ * index.css (`keyboard-up`), which keeps the buttons right above the keyboard. Where it can't be measured, nothing changes.
  */
 
 export interface Sizes {
@@ -39,8 +39,10 @@ const LAST_LINES = 56 // the line being typed, and most of the one above it
 const FIRST_ROW = 148 // what the first item adds to the box: its row, the day, and higher buttons
 const CLOSING_MS = 300
 
+type Typed = HTMLTextAreaElement | HTMLFormElement
+
 /** Home and the add sheet both have an entry box: the one that was typed in last. */
-let inUse: HTMLTextAreaElement | null = null
+let inUse: Typed | null = null
 
 /** One line that grows with the text. Measuring it makes it small for a moment: what is around it may not follow, or the page loses its place. */
 export function fitText(text: HTMLTextAreaElement) {
@@ -51,11 +53,14 @@ export function fitText(text: HTMLTextAreaElement) {
   box.style.minHeight = ''
 }
 
-/** Keeps the end of the box that `field` is in above the keyboard, for as long as `field` is typed in. */
-export function useKeyboardRoom(field: RefObject<HTMLTextAreaElement | null>) {
+/**
+ * Keeps the end of the box that `field` is in above the keyboard, for as long as `field` is typed in. A small form can be given
+ * instead: then its own end stays there while any of its fields is typed in.
+ */
+export function useKeyboardRoom(field: RefObject<Typed | null>) {
   useEffect(() => {
     const viewport = window.visualViewport
-    const text = field.current, box = text?.parentElement
+    const text = field.current, form = text instanceof HTMLFormElement, box = form ? text : text?.parentElement
     if (!viewport || !text || !box || typeof ResizeObserver === 'undefined') return
     const page = document.documentElement
     // As high as the clock, at the very bottom: it measures both edges the way the browser itself sees them.
@@ -66,8 +71,15 @@ export function useKeyboardRoom(field: RefObject<HTMLTextAreaElement | null>) {
     let scrolled = 0 // how far the page was moved here, to move it back
     let closing: ReturnType<typeof setTimeout> | undefined
 
+    /** The field that is typed in now. */
+    const typedIn = () => {
+      const at = document.activeElement
+      return at === text || (form && at instanceof HTMLInputElement && text!.contains(at)) ? (at as HTMLTextAreaElement | HTMLInputElement) : null
+    }
+    const empty = () => (form ? [...text!.querySelectorAll('input')] : [text as HTMLTextAreaElement]).every((f) => !f.value || f.type === 'checkbox' || f.type === 'radio')
+
     function measure() {
-      if (document.activeElement !== text) { stop(); back(); return }
+      if (!typedIn()) { stop(); back(); return }
       clearTimeout(closing)
       inUse = text
       if (!edge.isConnected) document.body.append(edge)
@@ -90,16 +102,17 @@ export function useKeyboardRoom(field: RefObject<HTMLTextAreaElement | null>) {
     }
     /** After Add the box is small again, and would be left above what is in sight. */
     function back() {
-      if (scrolled && !text!.value) { window.scrollBy(0, -scrolled); scrolled = 0 }
+      if (scrolled && empty()) { window.scrollBy(0, -scrolled); scrolled = 0 }
     }
     // A tap on something else takes the focus first and is a tap only after that: until then nothing may move under the finger.
     const left = () => { closing = setTimeout(measure, CLOSING_MS) }
     function scroll(more = 0) {
-      if (!room) return
+      const now = form ? typedIn() : (text as HTMLTextAreaElement)
+      if (!room || !now) return
       const sheet = box!.closest('.sheet')
       const inSheet = sheet?.getBoundingClientRect()
-      const { top, bottom } = text!.getBoundingClientRect()
-      const atEnd = text!.value.slice(text!.selectionEnd).trim() === ''
+      const { top, bottom } = now.getBoundingClientRect()
+      const atEnd = !form && now.value.slice(now.selectionEnd ?? 0).trim() === ''
       const by = scrollToEnd({
         end: box!.getBoundingClientRect().bottom + GAP + more,
         edge: inSheet?.bottom ?? viewport!.offsetTop + room.visible,
@@ -113,7 +126,7 @@ export function useKeyboardRoom(field: RefObject<HTMLTextAreaElement | null>) {
       scrolled += window.scrollY - before
     }
     // The page moves as the keyboard comes, so that it needn't while the first item is being typed.
-    const opened = () => { measure(); scroll(text.value ? 0 : FIRST_ROW) }
+    const opened = () => { measure(); scroll(form || !empty() ? 0 : FIRST_ROW) }
     // Only when a row, a question or a line was added: scrolling back by hand isn't undone by the next letter.
     const grown = new ResizeObserver(() => {
       const before = height
@@ -125,14 +138,14 @@ export function useKeyboardRoom(field: RefObject<HTMLTextAreaElement | null>) {
     grown.observe(box)
     viewport.addEventListener('resize', opened)
     viewport.addEventListener('scroll', measure)
-    text.addEventListener('focus', opened)
-    text.addEventListener('blur', left)
+    text.addEventListener('focus', opened, true) // on their way down, so that a form hears of its fields
+    text.addEventListener('blur', left, true)
     return () => {
       grown.disconnect()
       viewport.removeEventListener('resize', opened)
       viewport.removeEventListener('scroll', measure)
-      text.removeEventListener('focus', opened)
-      text.removeEventListener('blur', left)
+      text.removeEventListener('focus', opened, true)
+      text.removeEventListener('blur', left, true)
       stop()
     }
   }, [field])

@@ -28,6 +28,9 @@ const InsightsScreen = lazy(screenFrom(() => import('./screens/InsightsScreen').
 const TripsScreen = lazy(screenFrom(() => import('./screens/TripsScreen').then((m) => ({ default: m.TripsScreen }))))
 const TripScreen = lazy(screenFrom(() => import('./screens/TripScreen').then((m) => ({ default: m.TripScreen }))))
 
+// Rarely opened, so it needn't be read with Home.
+const IncomeScreen = lazy(screenFrom(() => import('./screens/IncomeScreen').then((m) => ({ default: m.IncomeScreen }))))
+
 // Opening the database takes a moment, and that passes while the first screen is being drawn.
 db.open().catch(() => {}) // the first read says what is wrong
 
@@ -45,6 +48,7 @@ export function AppRoutes() {
         <Route path="/savings" element={<SavingsScreen />} />
         <Route path="/debts" element={<DebtsScreen />} />
         <Route path="/debts/:key" element={<DebtPersonScreen />} />
+        <Route path="/income" element={<ScreenFiles><IncomeScreen /></ScreenFiles>} />
         <Route path="/payments" element={<PaymentsScreen />} />
         <Route path="/payments/:id" element={<PastPaymentsScreen />} />
         <Route path="/trips" element={<ScreenFiles><TripsScreen /></ScreenFiles>} />

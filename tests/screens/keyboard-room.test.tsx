@@ -118,3 +118,22 @@ test('without visualViewport the box works as before', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Add' }))
   await screen.findByText('Saved')
 })
+
+test('Received makes room too, whichever of its fields is typed in, and lets the keyboard go once it is saved', async () => {
+  renderAt('/')
+  await userEvent.click(await screen.findByRole('button', { name: 'Received' }))
+  await userEvent.type(screen.getByLabelText('Amount'), '5000')
+  viewport.show(430)
+  expect(page).toHaveClass('keyboard-up')
+  await userEvent.click(screen.getByLabelText('Note'))
+  await aMoment()
+  expect(page).toHaveClass('keyboard-up')
+  // What it was for is a tap in between: it leaves the field in use, so nothing moves.
+  await userEvent.click(screen.getByRole('button', { name: 'Gift' }))
+  expect(screen.getByLabelText('Note')).toHaveFocus()
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await screen.findByText('Saved')
+  expect(screen.getByLabelText('Note')).not.toHaveFocus()
+  await aMoment()
+  expect(page).not.toHaveClass('keyboard-up')
+})

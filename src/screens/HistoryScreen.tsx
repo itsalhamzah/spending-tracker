@@ -55,7 +55,7 @@ function wordsOf(e: Entry, lookup: Lookup): { words: string[]; price: Priced } {
       const { items_total: amount, currency, note } = e.receipt
       return { words: [receiptTitle(e.receipt, stats), ...stats.names, note, lookup.places.get(e.receipt.paid_from) ?? '', tripName(e.receipt.trip, lookup) ?? ''], price: { amount, currency, amount_iqd: stats.iqd } }
     }
-    case 'income': return { words: [incomeTitle(e.income)], price: e.income }
+    case 'income': return { words: [incomeTitle(e.income), e.income.kind ?? ''], price: e.income }
     case 'move': {
       const place = placeOf(e.move, lookup)
       return { words: [moveTitle(e.move, place), ...moveDetails(e.move, place)], price: e.move }

@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { CalendarClock, ChevronRight, Gauge, HandCoins, Luggage, PiggyBank, Settings } from 'lucide-react'
+import { ArrowDownLeft, CalendarClock, ChevronRight, Gauge, HandCoins, Luggage, PiggyBank, Settings } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { listRecords } from '../db/records'
@@ -11,6 +11,7 @@ import { useOldRate } from '../hooks/useRateAge'
 import { useScriptWaits } from '../hooks/useScriptWaits'
 import { useToday } from '../hooks/useToday'
 import { monthBudgets } from '../insights/budgets'
+import { paydaysDue } from '../money/paydays'
 import { daysUntil } from '../money/schedule'
 import { Amount, BigAmount } from './components/Amount'
 import { Disc } from './components/discs'
@@ -45,12 +46,13 @@ export function MoneyScreen() {
   const oldRate = useOldRate()
   const plans = useLiveQuery(async () => {
     const month = today.slice(0, 7)
-    const [recurring, limits, items] = await Promise.all([listRecords('recurring'), listBudgets(), itemsBetween(`${month}-01`, `${month}-31`)])
+    const [recurring, limits, items, paydays] = await Promise.all([listRecords('recurring'), listBudgets(), itemsBetween(`${month}-01`, `${month}-31`), listRecords('paydays')])
     const payments = recurring.filter((p) => p.active)
     const budgets = monthBudgets(items, limits, month, today)
     return {
       payments: payments.length, overdue: payments.filter((p) => daysUntil(p.next_due, today) < 0).length,
       budgets: budgets.length, over: budgets.filter((b) => b.level === 'over').length,
+      income: paydays.filter((p) => p.active).map((p) => p.name).join(', '), expected: paydaysDue(paydays, today).length,
     }
   }, [today])
   const trips = useLiveQuery(() => listRecords('trips'), [])
@@ -84,6 +86,8 @@ export function MoneyScreen() {
           sub={savings.length ? savings.map((s) => s.place.name).join(', ') : 'Put money aside for something'} />
         <Row to="/debts" icon={<HandCoins size={18} />} color="#e24d8b" title="Debts"
           alert={late > 0 && `${late} late`} sub={open.length ? count(peopleOf(open), 'person', 'people') : debts.people.length ? 'Everyone is settled' : 'Money you lent or borrowed'} />
+        <Row to="/income" icon={<ArrowDownLeft size={18} />} color="var(--color-good)" title="Income"
+          sub={plans.expected > 0 ? `${plans.expected} expected` : plans.income || 'A salary, a rent you get, and what came in'} />
         <Row to="/payments" icon={<CalendarClock size={18} />} color="#9887ef" title="Payments"
           alert={plans.overdue > 0 && `${plans.overdue} late`} sub={plans.payments ? count(plans.payments, 'payment', 'payments') : 'Bills, rent and subscriptions'} />
         <Row to="/budgets" icon={<Gauge size={18} />} color="#338ced" title="Budgets"

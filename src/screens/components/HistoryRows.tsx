@@ -4,7 +4,7 @@ import { formatAmount, formatPlain } from '../../domain/money'
 import type { Currency, Income, Move, Receipt } from '../../domain/types'
 import { useCategories } from '../../hooks/useCategories'
 import { CategoryDisc, Disc } from './discs'
-import { incomeTitle, mainCategory, moveDetails, moveTitle, receiptTitle, type Stats } from './history-entry'
+import { incomeDetails, incomeTitle, mainCategory, moveDetails, moveTitle, receiptTitle, type Stats } from './history-entry'
 import type { ReceiptLink } from './receipt-link'
 import { Parts, RowBody, rowClass } from './Row'
 
@@ -64,7 +64,7 @@ export function ReceiptRow({ receipt: r, stats, place, trip, link }: { receipt: 
 export function IncomeRow({ income: i, onOpen }: { income: Income; onOpen: () => void }) {
   const line: Line = {
     disc: <Disc color="var(--color-good)"><ArrowDownLeft size={ICON} /></Disc>,
-    title: incomeTitle(i), sub: i.note ? ['Received'] : [], sign: '+',
+    title: incomeTitle(i), sub: incomeDetails(i), sign: '+',
     amount: i.amount, currency: i.currency, amount_iqd: i.amount_iqd, pending: i.sync_status === 'pending',
   }
   return <button type="button" onClick={onOpen} aria-label={spoken(line)} className={rowClass}><Body line={line} good /></button>

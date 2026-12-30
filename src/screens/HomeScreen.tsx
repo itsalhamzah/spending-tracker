@@ -13,6 +13,7 @@ import { DueSoon } from './components/DueSoon'
 import { StartingMoney } from './components/EverydayMoney'
 import { MonthPace } from './components/MonthPace'
 import { OneReminder } from './components/OneReminder'
+import { PaydaysDue } from './components/PaydaysDue'
 import { type EntryBox, QuickEntry } from './components/QuickEntry'
 import { Recent } from './components/Recent'
 import { Screen } from './components/Screen'
@@ -63,6 +64,7 @@ export function HomeScreen() {
       <SheetWarning />
       {balances && <OneReminder everyday={balances.moneyEntered ? balances.everyday : null} onDay={(day) => entry.current?.startOn(day)} />}
       <BudgetBanner />
+      <PaydaysDue />
       <DueSoon />
       <Recent><MonthPace /></Recent>
     </Screen>

@@ -3,19 +3,20 @@ import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { db } from '../../db/db'
 import { deleteRecord, listRecords, restoreRecord, saveRecord } from '../../db/records'
-import { formatForInput, parseAmount, westernDigits } from '../../domain/money'
-import { type Category, type Currency, EVERY_MONTHS, MAX_MONTHS, type Recurring } from '../../domain/types'
+import { formatForInput, parseAmount } from '../../domain/money'
+import { type Category, type Currency, EVERY_MONTHS, type Recurring } from '../../domain/types'
 import { endRecurring, skipRecurring } from '../../money/payments'
-import { scheduleLabel } from '../../money/schedule'
 import { useCategories } from '../../hooks/useCategories'
 import { useSettings } from '../../hooks/useSettings'
 import { pushPending } from '../../sync/sync'
 import { AmountInput } from './AmountInput'
+import { useEvery } from './every-form'
+import { EveryField, MonthsField } from './EveryFields'
 import { PastPaymentsButton } from './PastPaymentsButton'
 import { deletedWithUndo } from './saved-toast'
 import { Sheet } from './Sheet'
 import { showToast, type ToastMessage } from './toast-store'
-import { inCurrency, useSelectOnFocus } from './typing'
+import { inCurrency } from './typing'
 import { dangerButton, Field, inputClass, primaryButton, secondaryButton, selectClass } from './ui'
 
 /** Add or edit a recurring payment. Skipping, ending and deleting happen at once, with Undo. */
@@ -29,10 +30,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
   const [amountText, setAmountText] = useState(existing ? formatForInput(existing.amount, existing.currency) : '')
   const [varies, setVaries] = useState(existing?.varies ?? false)
   const [category, setCategory] = useState<Category>(existing?.category ?? 'Bills')
-  const [custom, setCustom] = useState(!!existing && !EVERY_MONTHS.includes(existing.every_months))
-  const [listed, setListed] = useState(existing?.every_months ?? 1)
-  const [monthsText, setMonthsText] = useState(custom ? String(listed) : '2')
-  const selectOnFocus = useSelectOnFocus()
+  const schedule = useEvery(existing?.every_months ?? 1, EVERY_MONTHS)
   const [nextDue, setNextDue] = useState(existing?.next_due ?? '')
   const [payFrom, setPayFrom] = useState(existing?.pay_from ?? 'everyday')
   const [moreOpen, setMoreOpen] = useState(existing?.currency === 'USD')
@@ -42,11 +40,10 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
   const [touched, setTouched] = useState(false)
 
   const amount = parseAmount(amountText, currency)
-  const every = custom ? Number(/^\d+$/.exec(westernDigits(monthsText).trim())?.[0]) : listed
   const errors: string[] = []
   if (!name.trim()) errors.push('Enter a name')
   if (amount === null || amount <= 0) errors.push('Enter an amount above 0')
-  if (!(every >= (custom ? 1 : 0) && every <= MAX_MONTHS)) errors.push(`Enter the months as a whole number from 1 to ${MAX_MONTHS}`)
+  if (schedule.error) errors.push(schedule.error)
   if (!nextDue) errors.push('Pick the next due date')
   if (currency === 'USD' && !(settings.usdToIqd !== null && settings.usdToIqd > 0)) errors.push('Set the USD → IQD rate in Settings first')
 
@@ -68,7 +65,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
 
   const save = () => run(async () => {
     await saveRecord('recurring', {
-      id: existing?.id, name: name.trim(), category, amount: amount!, varies, currency, every_months: every,
+      id: existing?.id, name: name.trim(), category, amount: amount!, varies, currency, every_months: schedule.every,
       // The due day is kept unless the date was changed here (a "31st" payment due 28 Feb is still a 31st payment).
       due_day: existing && nextDue === existing.next_due ? existing.due_day : Number(nextDue.slice(8, 10)), next_due: nextDue, pay_from: payFrom, active: existing?.active ?? true, note: note.trim(),
     })
@@ -100,21 +97,11 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
           </label>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Schedule">
-            <select className={selectClass} value={custom ? 'custom' : listed}
-              onChange={(e) => { setCustom(e.target.value === 'custom'); if (e.target.value !== 'custom') setListed(Number(e.target.value)) }}>
-              {EVERY_MONTHS.map((s) => <option key={s} value={s}>{scheduleLabel(s)}</option>)}
-              <option value="custom">Custom</option>
-            </select>
-          </Field>
+          <EveryField label="Schedule" schedule={schedule} />
           <Field label="Next due">
             <input type="date" className={inputClass} value={nextDue} min={existing ? undefined : today} onChange={(e) => setNextDue(e.target.value)} />
           </Field>
-          {custom && (
-            <Field label="Every how many months?" className="col-span-2">
-              <input className={`${inputClass} tabular-nums`} inputMode="numeric" autoComplete="off" value={monthsText} {...selectOnFocus} onChange={(e) => setMonthsText(e.target.value)} />
-            </Field>
-          )}
+          <MonthsField schedule={schedule} />
           <Field label="Category">
             <select className={selectClass} value={category} onChange={(e) => setCategory(e.target.value)}>
               {categories.choices(category).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

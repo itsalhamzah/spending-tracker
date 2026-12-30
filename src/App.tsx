@@ -14,6 +14,7 @@ import { DebtsScreen } from './screens/DebtsScreen'
 import { HistoryScreen } from './screens/HistoryScreen'
 import { HomeScreen } from './screens/HomeScreen'
 import { MoneyScreen } from './screens/MoneyScreen'
+import { PastPaymentsScreen } from './screens/PastPaymentsScreen'
 import { PaymentsScreen } from './screens/PaymentsScreen'
 import { ReviewScreen } from './screens/ReviewScreen'
 import { SavingsScreen } from './screens/SavingsScreen'
@@ -41,6 +42,7 @@ export function AppRoutes() {
         <Route path="/debts" element={<DebtsScreen />} />
         <Route path="/debts/:key" element={<DebtPersonScreen />} />
         <Route path="/payments" element={<PaymentsScreen />} />
+        <Route path="/payments/:id" element={<PastPaymentsScreen />} />
         <Route path="/settings" element={<SettingsScreen />} />
         <Route path="/review" element={<ReviewScreen />} />
         <Route path="*" element={<Navigate to="/" replace />} />

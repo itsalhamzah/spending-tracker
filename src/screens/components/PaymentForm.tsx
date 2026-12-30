@@ -10,6 +10,7 @@ import { scheduleLabel } from '../../money/schedule'
 import { useSettings } from '../../hooks/useSettings'
 import { pushPending } from '../../sync/sync'
 import { AmountInput } from './AmountInput'
+import { PastPaymentsButton } from './PastPaymentsButton'
 import { deletedWithUndo } from './saved-toast'
 import { Sheet } from './Sheet'
 import { showToast, type ToastMessage } from './toast-store'
@@ -84,6 +85,7 @@ export function PaymentForm({ existing, today, onClose }: { existing?: Recurring
 
   return (
     <Sheet title={existing ? 'Edit payment' : 'Add payment'} typed={touched} onClose={onClose}>
+      {existing && <PastPaymentsButton paymentId={existing.id} today={today} disabled={touched} />}
       {/* noValidate: `min` is only what the calendar offers. */}
       <form className="space-y-4" noValidate onChange={() => setTouched(true)} onSubmit={(e) => { e.preventDefault(); if (errors.length === 0 && !busy) void save() }}>
         <Field label="Name"><input className={inputClass} placeholder={existing ? undefined : 'Internet, rent…'} value={name} onChange={(e) => setName(e.target.value)} /></Field>

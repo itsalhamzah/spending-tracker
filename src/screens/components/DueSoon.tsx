@@ -10,9 +10,11 @@ import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { type DebtDue, debtsDueSoon } from '../../money/debt-actions'
 import { RATE_MESSAGE } from '../../money/moves'
+import { lastPaid } from '../../money/past-payments'
 import { payRecurring, skipRecurring, undoPayment } from '../../money/payments'
 import { dueLabel, dueSoon, nextDueAfter } from '../../money/schedule'
 import { pushPending } from '../../sync/sync'
+import { AmountText } from './Amount'
 import { AmountInput } from './AmountInput'
 import { DebtDueRow } from './DebtRows'
 import { CategoryDisc } from './discs'
@@ -24,13 +26,15 @@ import { cardClass, primaryButton, secondaryButton, SectionTitle } from './ui'
 const SHOWN = 2 // the rest wait behind "2 more", so the list never pushes the page down
 const SETTLE_MS = 400
 
+type Last = Awaited<ReturnType<typeof lastPaid>>
+
 type Due = { days: number } & ({ recurring: Recurring } | { debt: DebtDue })
 
 /** The payments and debts due next, late ones first. Paid and Skip act at once; Undo in the message takes them back. */
 export function DueSoon() {
   const { usdToIqd } = useSettings()
   const recurring = useLiveQuery(() => listRecords('recurring'), [])
-  const [asking, setAsking] = useState<Recurring | null>(null)
+  const [asking, setAsking] = useState<{ payment: Recurring; last: Last } | null>(null)
   const [open, setOpen] = useState(false)
   const [busyIds, setBusyIds] = useState<string[]>([])
   const inFlight = useRef(new Set<string>())
@@ -83,6 +87,9 @@ export function DueSoon() {
       `${r.name} paid`, formatAmount(amount, r.currency))
   }
 
+  /** Without the last amount the form still opens, with the planned one. */
+  const ask = async (r: Recurring) => setAsking({ payment: r, last: await lastPaid(r).catch(() => null) })
+
   function skip(r: Recurring) {
     const next = nextDueAfter(r)
     return act(r, async () => { await skipRecurring(r.id); return undefined }, `${r.name} skipped`, next ? `next due ${shortDate(next, today)}` : 'it was due once, so it has ended')
@@ -109,7 +116,7 @@ export function DueSoon() {
               <button type="button" className="min-h-11 min-w-11 rounded-xl px-2.5 text-sm font-medium text-muted active:bg-line disabled:opacity-50"
                 aria-label={`Skip ${[r.name, r.note].filter(Boolean).join(', ')}`} disabled={busyIds.includes(r.id)} onClick={() => void skip(r)}>Skip</button>
               <button type="button" className="min-h-11 rounded-xl bg-line px-3.5 text-sm font-medium active:opacity-70 disabled:opacity-50" disabled={busyIds.includes(r.id)}
-                onClick={() => (r.varies ? setAsking(r) : void pay(r, r.amount))}>Paid</button>
+                onClick={() => void (r.varies ? ask(r) : pay(r, r.amount))}>Paid</button>
             </span>
           </li>
         })}
@@ -122,15 +129,15 @@ export function DueSoon() {
           </li>
         )}
       </ul>
-      {asking && <PayAmount payment={asking} onClose={() => setAsking(null)} onPay={(amount) => pay(asking, amount)} />}
+      {asking && <PayAmount {...asking} today={today} onClose={() => setAsking(null)} onPay={(amount) => pay(asking.payment, amount)} />}
     </section>
   )
 }
 
-/** A bill that varies asks what it came to this time, starting from last time's amount. */
-function PayAmount({ payment, onClose, onPay }: { payment: Recurring; onClose: () => void; onPay: (amount: number) => Promise<boolean> }) {
+/** A bill that varies asks what it came to this time, starting from last time's amount, or the planned one the first time. */
+function PayAmount({ payment, last, today, onClose, onPay }: { payment: Recurring; last: Last; today: string; onClose: () => void; onPay: (amount: number) => Promise<boolean> }) {
   const { usdToIqd } = useSettings()
-  const [text, setText] = useState(formatForInput(payment.amount, payment.currency))
+  const [text, setText] = useState(formatForInput(last?.amount ?? payment.amount, payment.currency))
   const [busy, setBusy] = useState(false)
   const amount = parseAmount(text, payment.currency)
   const needsRate = payment.currency === 'USD' && !(usdToIqd !== null && usdToIqd > 0)
@@ -151,6 +158,7 @@ function PayAmount({ payment, onClose, onPay }: { payment: Recurring; onClose: (
     <Sheet title={`Pay ${payment.name}`} onClose={onClose}>
       <form className="space-y-4" onSubmit={(e) => void save(e)}>
         <AmountInput label="Amount this time" value={text} currency={payment.currency} onChange={setText} />
+        {last && <p className="text-sm text-muted"><AmountText>{`Last time: ${formatAmount(last.amount, payment.currency)} on ${shortDate(last.date, today)}`}</AmountText></p>}
         {needsRate && <p role="alert" className="text-sm text-warn">{RATE_MESSAGE}</p>}
         <div className="flex gap-2">
           <button type="button" className={`${secondaryButton} flex-1`} onClick={onClose}>Cancel</button>

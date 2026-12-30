@@ -271,7 +271,7 @@ export function ReviewScreen() {
   const named = (text: string) => text.replace(/^Line (\d+)/, (line, n) => completed.items[Number(n) - 1]?.item.trim() || line)
 
   return (
-    <Screen title={existing ? 'Edit receipt' : 'Review'} back={existing && { to: from, label: from.startsWith('/history') ? 'History' : 'Home', go: leave }}>
+    <Screen title={existing ? 'Edit receipt' : 'Review'} back={existing && { to: from, label: from.startsWith('/history') ? 'History' : from.startsWith('/payments') ? 'Payments' : 'Home', go: leave }}>
       {/* What the entry box couldn't read comes first: below the items it would be out of sight while Save works. */}
       <Warnings label="Not read" messages={form.warnings} className="mb-4" />
       <Attachment receipt={existing} attached={attached} />

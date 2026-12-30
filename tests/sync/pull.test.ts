@@ -129,11 +129,12 @@ test('a rate edited by hand on a receipt changes its items too', async () => {
 
 test('rows no longer in the Sheet go from the phone, a receipt with its items', async () => {
   await pull(sheet())
-  const gone = edited((s) => { s.receipts.shift(); s.items.splice(0, 3); for (const t of TABLES.slice(2)) s[t] = [] })
+  const gone = edited((s) => { s.receipts.shift(); s.items.splice(0, 3); for (const t of ['budgets', 'income', 'moves']) s[t] = [] })
   expect(await writes(() => pull(gone))).toEqual([
-    'delete budgets Food', 'delete debts D1', 'delete income I1', 'delete items a', 'delete items b', 'delete items c',
-    'delete moves M1', 'delete receipts R1', 'delete recurring P1', 'delete savings S1',
+    'delete budgets Food', 'delete income I1', 'delete items a', 'delete items b', 'delete items c', 'delete moves M1', 'delete receipts R1',
   ])
+  for (const t of ['savings', 'recurring', 'debts']) (gone as any)[t] = []
+  expect(await writes(() => pull(gone))).toEqual(['delete debts D1', 'delete recurring P1', 'delete savings S1'])
   expect((await db.receipts.toArray()).map((r) => r.id)).toEqual(['R2'])
   expect((await db.items.toArray()).map((i) => i.id)).toEqual(['d'])
 })
@@ -194,12 +195,13 @@ test('what waits to be sent stays as it is on the phone, edits and deletions ali
   expect(await db.budgets.get('Food')).toMatchObject({ monthly_limit_iqd: 1 })
 })
 
-test('with an id twice in the Sheet the last row counts, and the phone settles on it', async () => {
+test('with an id twice in the Sheet the first row counts, the one that an edit here changes, and the phone settles on it', async () => {
   await pull(sheet())
   const twice = edited((s) => { s.income.push({ ...s.income[0], note: 'second' }); s.items.push(item('a', 'R1', { line_total: 7000 })) })
   await pull(twice)
-  expect((await db.income.toArray()).map((i) => i.note)).toEqual(['second'])
-  expect(await db.items.get('a')).toMatchObject({ line_total: 7000, line: 3 })
+  expect((await db.income.toArray()).map((i) => i.note)).toEqual(['Salary'])
+  expect(await db.items.get('a')).toMatchObject({ line_total: 1000, line: 0 })
+  expect(await db.receipts.get('R1')).toMatchObject({ items_total: 3000 })
   expect(await writes(() => pull(twice))).toEqual([])
 })
 
@@ -226,7 +228,7 @@ test.each(TABLES)('a write to %s that fails in the middle of a pull leaves every
     s.receipts.splice(1, 1)
     s.items = [item('a', 'R1', { line_total: 9000 }), item('new', 'R1')]
     s.budgets = [{ category: 'Food', monthly_limit_iqd: 1, updated_at: AT }, { category: 'Bills', monthly_limit_iqd: 2, updated_at: AT }]
-    s.skipped = 5
+    s.skipped = 0
   })
   const store = IDBObjectStore.prototype
   const { put } = store

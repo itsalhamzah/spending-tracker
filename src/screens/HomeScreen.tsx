@@ -15,6 +15,7 @@ import { MonthPace } from './components/MonthPace'
 import { QuickEntry } from './components/QuickEntry'
 import { Recent } from './components/Recent'
 import { Screen } from './components/Screen'
+import { SheetWarning } from './components/SheetWarning'
 import { showToast } from './components/toast-store'
 
 const iconButton = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted active:bg-line'
@@ -55,6 +56,7 @@ export function HomeScreen() {
         {balances && (balances.moneyEntered ? <BalanceHeader balances={balances} /> : <StartingMoney everyday={balances.everyday} />)}
       </div>
       <QuickEntry autoFocus={location.pathname === '/add'} />
+      <SheetWarning />
       <BudgetBanner />
       <DueSoon />
       <Recent><MonthPace /></Recent>

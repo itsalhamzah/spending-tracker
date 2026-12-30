@@ -7,6 +7,7 @@ import { type Budget, EVERY_MONTHS, type Item, type Receipt } from '../domain/ty
 import { itemsTotal } from '../domain/validate'
 import { whenIdle } from '../idle'
 import { loadSettings, saveSettings } from '../settings'
+import { losingItems, type Lost, type Missing, type Plan, planMissing, type SheetTrouble, type UnreadableRow } from './missing'
 
 // What the Sheet stores: the phone's records without their phone-only fields (spec §7.3).
 export type ReceiptRecord = Omit<Receipt, 'sync_status' | 'deleted' | 'local_image'>
@@ -46,6 +47,7 @@ interface PullData {
   debts?: SheetRecord<'debts'>[]
   payment_details?: boolean // missing from a script that doesn't know notes of payments, or schedules outside EVERY_MONTHS
   skipped: number
+  unreadable?: UnreadableRow[] // which rows were skipped; missing from a script that only counts them
 }
 interface Bundle {
   receipt: ReceiptRecord
@@ -298,24 +300,31 @@ type KeyOf<T> = (r: T) => string
 const idOf = (r: { id: string }) => r.id
 const categoryOf = (b: { category: string }) => b.category
 
-/** The phone's rows a pull leaves alone, because they wait to be sent, and the synced ones it drops, because the Sheet no longer has them. */
-function sortLocal<T extends Row>(local: T[], onServer: string[], keyOf: KeyOf<T>): { pending: Set<string>; gone: string[] } {
+/** The synced rows of a table that the Sheet didn't return. */
+function lostRows<T extends Row>(tab: string, local: T[], onServer: string[], keyOf: KeyOf<T>): Lost {
   const server = new Set(onServer)
+  const synced = local.filter((r) => r.sync_status === 'synced')
+  return { tab, synced: synced.length, entries: new Map(synced.filter((r) => !server.has(keyOf(r))).map((r) => [keyOf(r), [keyOf(r)]])) }
+}
+
+/** The phone's rows a pull leaves alone, because they wait to be sent, and the synced ones it drops, because the Sheet no longer has them. */
+function sortLocal<T extends Row>(local: T[], lost: Lost, stay: Set<string>, keyOf: KeyOf<T>): { pending: Set<string>; gone: string[] } {
   return {
     pending: new Set(local.filter((r) => r.sync_status === 'pending').map(keyOf)),
-    gone: local.filter((r) => r.sync_status === 'synced' && !server.has(keyOf(r))).map(keyOf),
+    gone: [...lost.entries.keys()].filter((id) => !stay.has(id)),
   }
 }
 
 /**
  * Makes a table hold the `wanted` rows and drops the `gone` ones, writing only rows that really differ: a pull usually brings
  * nothing new, and every write makes the open screens read and draw everything again. Whole rows are compared, never just
- * updated_at, because a cell edited by hand in the Sheet leaves that as it was. A key that comes twice counts once, the last time.
+ * updated_at, because a cell edited by hand in the Sheet leaves that as it was. A key that comes twice counts once, the first
+ * time: that is the row the Google script changes when the entry is edited here.
  */
 async function writeChanges<T extends object>(name: string, local: T[], gone: string[], wanted: T[], keyOf: KeyOf<T>): Promise<void> {
   const table = db.table<T, string>(name)
   const have = new Map(local.map((r) => [keyOf(r), r]))
-  const want = new Map(wanted.map((r) => [keyOf(r), r]))
+  const want = new Map([...wanted].reverse().map((r) => [keyOf(r), r]))
   const changed = [...want].filter(([key, r]) => !same(have.get(key), r)).map(([, r]) => r)
   if (gone.length) await table.bulkDelete(gone)
   if (changed.length) await table.bulkPut(changed)
@@ -331,10 +340,8 @@ function withNote(r: SheetRecord<'recurring'>, mine: string | undefined): Partia
 }
 
 /** Same rules as receipts: pending records stay, synced ones the Sheet no longer has go, the rest is as the Sheet has it. */
-async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[] | undefined): Promise<void> {
-  if (!server) return
-  const local = await recordTable(table).toArray()
-  const { pending, gone } = sortLocal(local, server.map(idOf), idOf)
+async function pullRecords(table: RecordTable, local: AnyRecord[], server: SheetRecord<RecordTable>[], lost: Lost, plan: Plan): Promise<void> {
+  const { pending, gone } = sortLocal(local, lost, plan.stay.get(lost.tab)!, idOf)
   // Money in, moves and debts: amount_iqd is recalculated from the amount the Sheet holds (the owner may have edited it).
   // A dollar debt paid in dinars keeps the dinars that moved, because recordDebt saves the exact rate they imply.
   const fresh = (r: SheetRecord<RecordTable>) => {
@@ -351,15 +358,17 @@ async function pullRecords(table: RecordTable, server: SheetRecord<RecordTable>[
  * Copies the Sheet over the phone's synced records (spec §7.6): pending records stay, synced records the
  * Sheet no longer has are removed, and amount_iqd (items, income, moves, debts) and each receipt's items_total are
  * recalculated from what the Sheet holds. An answer from before something this phone has sent meanwhile would undo that,
- * so then the Sheet is asked again.
+ * so then the Sheet is asked again. `missing` says what happens to synced records the Sheet no longer has (sync/missing.ts).
  */
-export async function pullAll(): Promise<{ skipped: number }> {
+export async function pullAll(missing: Missing = { do: 'ask' }): Promise<{ skipped: number }> {
   for (;;) {
     while (pushRun) await pushRun.catch(() => {}) // it is about to change the Sheet
     const asked = sheetChanges
     const data = await callApi<PullData>('pull')
-    if (!(await applyPull(data, () => sheetChanges === asked))) continue
+    const plan = await applyPull(data, missing, () => sheetChanges === asked)
+    if (!plan) continue
     if (loadSettings().skippedRows !== data.skipped) saveSettings({ skippedRows: data.skipped })
+    setTrouble(plan.send ? null : plan.trouble)
     if (data.debts) setScriptOutdated(false)
     const paymentDetails = data.payment_details === true
     if (loadSettings().paymentDetails !== paymentDetails) saveSettings({ paymentDetails })
@@ -367,21 +376,52 @@ export async function pullAll(): Promise<{ skipped: number }> {
   }
 }
 
-/** Puts what the Sheet holds on the phone, in one transaction, or does nothing and returns false when it isn't `current`. */
-async function applyPull(data: PullData, current: () => boolean): Promise<boolean> {
+/** Saved only when it changes, because every save refreshes the open screens. */
+function setTrouble(sheetTrouble: SheetTrouble | null) {
+  if (JSON.stringify(loadSettings().sheetTrouble) !== JSON.stringify(sheetTrouble)) saveSettings({ sheetTrouble })
+}
+
+/** His answer when entries are missing from the Sheet: they go there again, from the phone. Whatever is wrong after that is said anew. */
+export async function sendMissing(): Promise<PushResult> {
+  await pullAll({ do: 'send' })
+  const result = await pushPending()
+  if (result.failed === 0) await pullAll()
+  return result
+}
+
+/** His other answer: they go from the phone too, unless more are missing by now than he was told. */
+export const removeMissing = () => pullAll({ do: 'remove', upTo: loadSettings().sheetTrouble?.held ?? 0 })
+
+/** Puts what the Sheet holds on the phone, in one transaction, or does nothing and returns null when it isn't `current`. */
+async function applyPull(data: PullData, missing: Missing, current: () => boolean): Promise<Plan | null> {
   const itemsByReceipt = new Map<string, ItemRecord[]>()
+  const seen = new Set<string>()
   for (const item of data.items) {
+    if (seen.has(item.id)) continue // a copy of a row: it would count twice in the receipt's total
+    seen.add(item.id)
     const list = itemsByReceipt.get(item.receipt_id)
     if (list) list.push(item)
     else itemsByReceipt.set(item.receipt_id, [item])
   }
 
   return db.transaction('rw', [db.receipts, db.items, db.budgets, db.income, db.savings, db.moves, db.recurring, db.debts], async () => {
-    const [local, localItems, localBudgets] = await Promise.all([db.receipts.toArray(), db.items.toArray(), db.budgets.toArray()])
+    const [local, localItems, localBudgets, records] = await Promise.all([
+      db.receipts.toArray(), db.items.toArray(), db.budgets.toArray(),
+      Promise.all(RECORD_TABLES.map(async ({ table, tab }) => ({ table, tab, server: data[table], local: await recordTable(table).toArray() }))),
+    ])
     // Asked after reading: from here on, rows being sent can't be noted as sent until this is done, and waiting rows are kept.
-    if (!current()) return false
-    const { pending, gone } = sortLocal(local, data.receipts.map(idOf), idOf)
-    const incoming = data.receipts.filter((r) => !pending.has(r.id)).map((r) => {
+    if (!current()) return null
+    const lost = {
+      receipts: lostRows('Receipts', local, data.receipts.map(idOf), idOf),
+      items: losingItems(local, localItems, { receipts: data.receipts.map(idOf), items: data.items.map(idOf) }),
+      budgets: lostRows('Budgets', localBudgets, data.budgets.map(categoryOf), categoryOf),
+    }
+    const tabs = records.flatMap((r) => (r.server ? [{ ...r, server: r.server, lost: lostRows(r.tab, r.local, r.server.map(idOf), idOf) }] : []))
+    const plan = planMissing([...Object.values(lost), ...tabs.map((t) => t.lost)], missing, data.skipped, data.unreadable)
+
+    const { pending, gone } = sortLocal(local, lost.receipts, plan.stay.get('Receipts')!, idOf)
+    const whole = plan.stay.get('Items')! // these stay as they are on the phone, with all their items
+    const incoming = data.receipts.filter((r) => !pending.has(r.id) && !whole.has(r.id)).map((r) => {
       const receipt = receiptFromRecord(r)
       // The Sheet's items_total may be stale after an Items edit: balances use the total of the pulled items.
       return { ...receipt, items_total: itemsTotal(itemsByReceipt.get(r.id) ?? [], r.currency) }
@@ -394,14 +434,20 @@ async function applyPull(data: PullData, current: () => boolean): Promise<boolea
     await writeChanges<Receipt>('receipts', local, gone, incoming, idOf)
     await writeChanges<Item>('items', localItems, goneItems, items, idOf)
 
-    const budgets = sortLocal(localBudgets, data.budgets.map(categoryOf), categoryOf)
+    const budgets = sortLocal(localBudgets, lost.budgets, plan.stay.get('Budgets')!, categoryOf)
     const limits = data.budgets.filter((b) => !budgets.pending.has(b.category)).map((b): Budget => ({
       category: b.category, monthly_limit_iqd: b.monthly_limit_iqd, updated_at: b.updated_at, sync_status: 'synced',
     }))
     await writeChanges<Budget>('budgets', localBudgets, budgets.gone, limits, categoryOf)
 
-    for (const { table } of RECORD_TABLES) await pullRecords(table, data[table])
-    return true
+    for (const { table, local, server, lost } of tabs) await pullRecords(table, local, server, lost, plan)
+    if (plan.send) {
+      const again = { sync_status: 'pending' } as const
+      await db.receipts.where('id').anyOf([...plan.stay.get('Receipts')!, ...whole]).modify(again)
+      await db.budgets.where('category').anyOf([...plan.stay.get('Budgets')!]).modify(again)
+      for (const { table, tab } of tabs) await db.table(table).where('id').anyOf([...plan.stay.get(tab)!]).modify(again)
+    }
+    return plan
   })
 }
 

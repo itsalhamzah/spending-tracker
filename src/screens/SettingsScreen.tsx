@@ -7,10 +7,11 @@ import { CURRENCIES, type Currency, PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type
 import { usePendingCount } from '../hooks/usePendingCount'
 import { useScriptWaits } from '../hooks/useScriptWaits'
 import { useSettings } from '../hooks/useSettings'
-import { saveSettings } from '../settings'
+import { loadSettings, saveSettings } from '../settings'
 import { pullAll, syncNow } from '../sync/sync'
 import { Screen } from './components/Screen'
 import { Sheet } from './components/Sheet'
+import { SheetWarning } from './components/SheetWarning'
 import { cardClass, dangerButton, Field, inputClass, SectionTitle, secondaryButton, selectClass } from './components/ui'
 
 type Message = { kind: 'ok' | 'error'; text: string } | null
@@ -93,7 +94,8 @@ export function SettingsScreen() {
     setDataMessage(null)
     try {
       await pullAll()
-      setDataMessage({ kind: 'ok', text: 'Restored from the Sheet.' })
+      // Many missing entries aren't removed before he says so: the line above asks.
+      if (!loadSettings().sheetTrouble?.held) setDataMessage({ kind: 'ok', text: 'Restored from the Sheet.' })
     } catch (e) {
       setDataMessage({ kind: 'error', text: e instanceof ApiError || e instanceof Error ? e.message : String(e) })
     } finally {
@@ -135,11 +137,7 @@ export function SettingsScreen() {
       {scriptWaits && (
         <p className="mt-3 text-sm text-warn">{`Your Google script needs an update before ${scriptWaits} reach the Sheet. Everything else is synced.`}</p>
       )}
-      {settings.skippedRows > 0 && (
-        <p className="mt-3 text-sm text-warn">
-          {`${settings.skippedRows} ${settings.skippedRows === 1 ? 'row' : 'rows'} in the Sheet couldn't be read`}
-        </p>
-      )}
+      <SheetWarning />
       <button type="button" className={`${secondaryButton} mt-3 w-full`} disabled={busy !== null} onClick={() => void runSync()}>
         <RefreshCw size={16} className={busy === 'sync' ? 'animate-spin' : ''} aria-hidden="true" />Sync now
       </button>

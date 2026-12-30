@@ -122,17 +122,48 @@ function rowFromRecord(tab, record) {
   })
 }
 
-/** A row back to a record, or null when a cell can't be read (the row is then skipped and counted). */
-function recordFromRow(tab, row, formatDate) {
+/** A row back to { record }, or to { column } when that cell can't be read. */
+function readRow_(tab, row, formatDate) {
   const headers = HEADERS[tab]
   const own = TAB_FIELD_TYPES[tab] || {}
   const record = {}
   for (let c = 0; c < headers.length; c++) {
     const value = readCell_(own[headers[c]] || FIELD_TYPES[headers[c]], row[c], formatDate)
-    if (value === INVALID) return null
+    if (value === INVALID) return { column: headers[c] }
     record[headers[c]] = value
   }
-  return record
+  return { record: record }
+}
+
+/** A row back to a record, or null when a cell can't be read (the row is then skipped and counted). */
+function recordFromRow(tab, row, formatDate) {
+  return readRow_(tab, row, formatDate).record || null
+}
+
+/**
+ * One tab's rows as records, and the ones left out: { tab, row, id, column }, where `row` is the number the Sheet shows. The app
+ * keeps its own copy of those by id. Of two rows with one id the first counts, as in planUpsert, or an edit in the app would
+ * change a row that isn't the one it gets back. Blank rows are ignored.
+ */
+function readRows(tab, rows, formatDate) {
+  const records = []
+  const unreadable = []
+  const seen = new Set()
+  rows.forEach(function (row, i) {
+    if (row.every(isEmptyCell_)) return
+    const read = readRow_(tab, row, formatDate)
+    const id = String(row[0]).trim() // the first column is the key of every tab
+    const twice = !!read.record && seen.has(id)
+    if (read.record && !twice) {
+      seen.add(id)
+      records.push(read.record)
+      return
+    }
+    const left = { tab: tab, row: i + 2, id: id, column: twice ? HEADERS[tab][0] : read.column }
+    if (twice) left.twice = true
+    unreadable.push(left)
+  })
+  return { records: records, unreadable: unreadable }
 }
 
 /** Which records update an existing row (rowIndex counts data rows from 0) and which are appended. */
@@ -363,20 +394,15 @@ function upsertBudgets(budgets) {
   return budgets.length
 }
 
-/** Everything in the Sheet. Rows that can't be read are skipped and counted; blank rows are ignored. */
+/** Everything in the Sheet. Rows that can't be read are skipped, counted and named; blank rows are ignored. */
 function readAll() {
   const tz = Session.getScriptTimeZone()
   const formatDate = function (d) { return Utilities.formatDate(d, tz, 'yyyy-MM-dd') }
-  let skipped = 0
+  let unreadable = []
   const read = function (tab) {
-    const out = []
-    dataRows_(sheet_(tab), HEADERS[tab].length).forEach(function (row) {
-      if (row.every(isEmptyCell_)) return
-      const record = recordFromRow(tab, row, formatDate)
-      if (record) out.push(record)
-      else skipped++
-    })
-    return out
+    const found = readRows(tab, dataRows_(sheet_(tab), HEADERS[tab].length), formatDate)
+    unreadable = unreadable.concat(found.unreadable)
+    return found.records
   }
   const receipts = read('Receipts')
   const items = read('Items')
@@ -387,7 +413,7 @@ function readAll() {
   const recurring = read('Recurring')
   const debts = read('Debts')
   // payment_details tells the app that payments may have a note and repeat after any number of months: until then it keeps both on the phone.
-  return { payment_details: true, receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, skipped: skipped }
+  return { payment_details: true, receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, skipped: unreadable.length, unreadable: unreadable }
 }
 
-if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, DEBT_TYPE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan, readAll }
+if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, DEBT_TYPE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, readRows, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan, readAll }

@@ -1,4 +1,5 @@
 import type { Currency, PaymentMethod } from './domain/types'
+import type { SheetTrouble } from './sync/missing'
 
 export interface Settings {
   apiUrl: string
@@ -10,6 +11,8 @@ export interface Settings {
   sheetUrl: string | null
   sheetId: string | null
   skippedRows: number
+  /** Entries that are missing from the Sheet and rows in it that can't be read, as the last pull found them. */
+  sheetTrouble: SheetTrouble | null
   /** Blurs every amount, for when someone else can see the screen. */
   hideAmounts: boolean
   scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated
@@ -31,6 +34,7 @@ const DEFAULTS: Settings = {
   sheetUrl: null,
   sheetId: null,
   skippedRows: 0,
+  sheetTrouble: null,
   hideAmounts: false,
   scriptOutdated: false,
   paymentDetails: null,

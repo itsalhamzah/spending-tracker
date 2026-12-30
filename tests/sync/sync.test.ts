@@ -246,6 +246,7 @@ test('pullAll merges and reports skipped', async () => {
             item('x1', 'missing', 'Orphan', 1)],
     budgets: [{ category: 'Café', monthly_limit_iqd: 50000, updated_at: '2026-11-29T11:00:00.000Z' }],
     skipped: 3,
+    unreadable: [3, 4, 5].map((row) => ({ tab: 'Income', row, id: `mine ${row}`, column: 'date' })), // none of them on this phone
   })
   await expect(pullAll()).resolves.toEqual({ skipped: 3 })
 

@@ -206,3 +206,16 @@ test('receiptImagePlan uploads a newly attached image even when the Sheet alread
   expect(S.receiptImagePlan('https://drive/new', 'https://drive/old', false)).toEqual({ url: 'https://drive/new', upload: false })
   expect(S.receiptImagePlan(null, null, false)).toEqual({ url: null, upload: false })
 })
+
+test('readRows names the rows it leaves out by their number in the Sheet, and of two with one id keeps the first', () => {
+  const [A, B] = [row, withCol(row, 'id', 'b')]
+  expect(S.readRows('Items', [A, [], withCol(B, 'category', 'Meat'), withCol(A, 'line_total', 9), withCol(A, 'id', ''), B], fmt)).toEqual({
+    records: [item, { ...item, id: 'b' }],
+    unreadable: [
+      { tab: 'Items', row: 4, id: 'b', column: 'category' }, { tab: 'Items', row: 5, id: item.id, column: 'id', twice: true }, { tab: 'Items', row: 6, id: '', column: 'id' },
+    ],
+  })
+  expect(S.readRows('Budgets', [['Food', 'much', ''], ['Food', 5, '']], fmt)).toEqual({
+    records: [{ category: 'Food', monthly_limit_iqd: 5, updated_at: '' }], unreadable: [{ tab: 'Budgets', row: 2, id: 'Food', column: 'monthly_limit_iqd' }],
+  })
+})

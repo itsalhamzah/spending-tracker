@@ -98,8 +98,9 @@ export const NEVER_OPENING = ['next week|month|year', 'delete|undo|remove|cancel
  */
 export const NOT_SPENT = /(?:^|\s)(?:income|wage|allowance|bonus|profit|stipend|scholarship|pension|revenue|earning|saving|save|due)$/i
 export const MONEY_FROM = /\bpocket money\b|\b(?:income|profits?|wages?|bonus|allowance) (?:from|of|for|on)\b/i
-/** What an amount can be called without being a purchase: "change 750", "discount 500". */
-export const NO_ITEM = /^(?:(?:sub)?total|change|discount|money)$/i
+const MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?'
+/** What a number can stand after without being a purchase: "change 750", "discount 500", "taxi 5 correction 6", "December 25". */
+export const NO_ITEM = new RegExp(`^(?:(?:sub)?total|change|discount|money|correction|rather|actually|${MONTHS})$`, 'i')
 /** "50000 from dad" and "gift from dad 50000" are money coming in, unlike "5000 from KFC". */
 const RELATION = '(?:my |the |a )?(?:dad|mom|mum|father|mother|brother|sister|uncle|aunt|cousin|friend|boss|company|work|job|client|customer)'
 export const GIVER = new RegExp(`^(?:gift|${RELATION})$`, 'i')
@@ -113,6 +114,9 @@ export const PLANS = /^(?:to (?:buy|pay|get)|(?:i )?need|wish ?list|(?:shopping|
 export const CARD_KINDS = new Set(['phone', 'sim', 'gift', 'recharge', 'memory', 'sd', 'asiacell', 'korek', 'zain', 'id', 'business', 'birthday', 'greeting', 'game', 'bus', 'graphics', 'scratch', 'internet', 'balance', 'bonus', 'discount', 'loyalty', 'membership'])
 /** Words that take a number into their name ("iPhone 15"). */
 export const NUMBERED = new Set(['iphone', 'ipad', 'samsung', 'galaxy', 'playstation', 'ps', 'xbox', 'windows', 'redmi', 'pixel', 'fifa', 'size', 'number', 'airpods', 'cafe', 'level', 'room'])
+/** Words that a number before them belongs to: "generator 10 amp 80", "internet 30 days 35", "water 12 bottles 3". */
+export const MEASURES = new Set(('amp amps ampere amperes watt watts gb mb inch inches cm mm mg hour hours day days week weeks month months year years minute minutes min mins '
+  + 'person people persons guys friends kids times tickets bags bottles boxes cans cups plates rolls sheets rooms nights trips').split(' '))
 export const RIDES = new Set(['taxi', 'careem', 'uber', 'bus', 'car', 'train', 'cab'])
 /** Places known by name from the start; the places in his own history are added to these. */
 export const PLACES = ['kfc', "mcdonald's", 'mcdonalds', 'burger king', 'pizza hut', "hardee's", 'hardees', 'starbucks', 'carrefour', 'talabat', 'subway']

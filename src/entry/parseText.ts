@@ -3,7 +3,7 @@ import type { Category, Currency, DraftItem, ParsedDraft, Unit } from '../domain
 import { cardPurchase, isBankMessage, plainTotals, type SummaryLine, summaryLines, withoutLines } from './pasted'
 import { withoutPauses } from './speech'
 import { type NumTok, type Tok, tokenize, type VerbTok } from './tokenize'
-import { FILLERS, FROM_SOMEONE, GIVER, MONEY_FROM, niceName, NO_ITEM, NOT_SHOPS, NOT_SPENT, NUMBERED, PLACES, PLANS, RIDES, VERB_NOUNS, type VerbKind } from './words'
+import { FILLERS, FROM_SOMEONE, GIVER, MEASURES, MONEY_FROM, niceName, NO_ITEM, NOT_SHOPS, NOT_SPENT, NUMBERED, PLACES, PLANS, RIDES, VERB_NOUNS, type VerbKind } from './words'
 
 export interface TextEntry { draft: ParsedDraft; problems: string[] } // problems: the segments it couldn't read, as typed
 
@@ -187,6 +187,7 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
     })
   }
 
+  const before = (t: Tok): Tok | undefined => toks[toks.indexOf(t) - 1]
   const reported: { start: number; end: number }[] = []
   const used = new Set<NumTok>()
   const report = (p: { start: number; end: number }, note = '') => { reported.push(p); problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + note }) }
@@ -206,11 +207,24 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
     if (marked && p.price.cur !== 'USD') report(p, ' (add dollars and dinars separately)')
     // "KFC 9000, burger 6000, pepsi 3000": what he spent there, or something more?
     else if (lines.length > 2 && isPlaceName(p.read.item) && totalOf(lines) === 2 * totalOf([p.read])) report(p, ' (is this the total of the others?)')
+    // "iPhone 15", "shoes size 42"
+    else if (isShort(p.price) && inSet(before(p.price), NUMBERED)) report(p, ' (how much was it?)')
     else { items.push(p); used.add(p.price) }
+  }
+  /** "KFC 9 taxi 4", "taxi 7 milk 3000", "3 on a taxi": a small number that doesn't look like how many there are of something. */
+  const inThousands = items.some((p) => isShort(p.price))
+  const mayBePrice = (i: number) => {
+    const last = toks[i - 1], next = toks[i + 1]
+    if (next?.k === 'unit' || next?.k === 'x' || isNum(next) || inSet(last, NUMBERED) || inSet(next, MEASURES)) return false
+    if (isWord(next, 'at') && isNum(toks[i + 2])) return false // "eggs 30 at 200 each"
+    const named = last?.k === 'word' && !inSet(last, FILLERS) && !isWord(last, 'on', 'at', 'with', 'in', 'to', 'by')
+    if (inThousands) return named || isWord(last, 'at') || isWord(next, 'on', 'for') // also "eggs 30 at 6"
+    return named && next?.k === 'word' && !isWord(next, 'on', 'at', 'with', 'in', 'to', 'by') && known(capital(last.w))
   }
   // Every price said must be the price of something here, their total, or reported: none may vanish into a shop's name.
   const isPrice = (t: Tok, i: number) => isNum(t) && toks[i + 1]?.k !== 'unit' && (currency === 'USD' ? t.cur !== null : !numbers.isCount(t) && (amount(t) ?? 0) >= SMALLEST_IQD_NOTE)
   const prices = toks.filter(isPrice) as NumTok[]
+  prices.push(...toks.filter((t, i) => isShort(t) && mayBePrice(i)) as NumTok[])
   for (const p of pieces) if (p.k === 'amount') used.add(p.price) // joined to a thing, reported, or the total of the other lines
   for (const t of prices) {
     if (used.has(t) || reported.some((p) => p.start <= t.start && t.end <= p.end)) continue
@@ -250,7 +264,7 @@ function sameShop(a: string, b: string): boolean {
  */
 function shortThousands(toks: Tok[]) {
   toks.forEach((t, i) => {
-    if (!isNum(t) || t.value != null || !/^\D*\d+[.,٫٬]\d{1,2}$/.test(westernDigits(t.raw))) return
+    if (!isNum(t) || t.value != null || !isDecimal(t)) return
     const next = toks[i + 1]
     const name = toks.slice(toks.slice(0, i).findLastIndex((b) => b.k !== 'word' && b.k !== 'unit') + 1, i)
     const beforeName = next?.k === 'word' && !isWord(next, 'for', 'on', 'at', 'from', 'in', 'to', 'with')
@@ -428,6 +442,8 @@ function readSegment(seg: Tok[], { store, mentioned }: Taken, places: string[][]
     carry = []
     const leads = out.length === place.length
     const where = range(leads && verb ? [seg[0], ...toks] : toks)
+    const short = readShortRun(toks, numbers, kind)
+    if (short) { out.push(...short); return }
     const part = readPart(toks, numbers, kind)
     if (part === 'nothing') return
     // "I got 50000 from dad" is money in.
@@ -451,8 +467,11 @@ function readSegment(seg: Tok[], { store, mentioned }: Taken, places: string[][]
   return out
 }
 
+/** An item read from a part of the text, and where it stands. */
+type ItemRead = { k: 'item'; led: boolean; forAll: boolean; start: number; end: number } & Priced
+
 /** Several items with nothing between them: "bread 500 milk 1000", "5000 on taxi 3000 on coffee". */
-function readRunOn(toks: Tok[], numbers: Numbers, kind: VerbKind | null): ({ k: 'item'; led: boolean; forAll: boolean; start: number; end: number } & Priced)[] | null {
+function readRunOn(toks: Tok[], numbers: Numbers, kind: VerbKind | null): ItemRead[] | null {
   const isPrice = (t: Tok) => isNum(t) && !numbers.isCount(t)
   if (toks.filter(isPrice).length < 2) return null
   const led = isPrice(toks[0])
@@ -465,6 +484,38 @@ function readRunOn(toks: Tok[], numbers: Numbers, kind: VerbKind | null): ({ k: 
   const read = groups.filter((g) => g.length > 0).map((g) => ({ g, part: readPart(g, numbers, kind) }))
   const out = read.flatMap(({ g, part }) => (part !== 'nothing' && part?.k === 'item' ? [{ ...part, start: g[0].start, end: g[g.length - 1].end }] : []))
   return out.length === read.length ? out : null
+}
+
+/** "7", which is a price in thousands or says how many. */
+const isShort = (t: Tok | undefined): t is NumTok => isNum(t) && !t.cur && t.value == null && /^[\d٠-٩۰-۹]{1,3}$/.test(t.raw) && (parseQuantity(t.raw) ?? SMALLEST_IQD_NOTE) < SMALLEST_IQD_NOTE
+const isDecimal = (t: NumTok) => /^\D*\d+[.,٫٬]\d{1,2}$/.test(westernDigits(t.raw))
+
+/**
+ * Several items with some prices in thousands and nothing between them: "taxi 7 milk 3", "30 eggs 6 bread 1". Null when a number
+ * may say how many of the next thing: "burger 2 pepsi 8000".
+ */
+function readShortRun(toks: Tok[], numbers: Numbers, kind: VerbKind | null): ItemRead[] | null {
+  if (toks.some((t) => t.k === 'x' || t.k === 'each')) return null
+  const groups: Tok[][] = [[]], prices: NumTok[] = []
+  toks.forEach((t, i) => {
+    const group = groups[groups.length - 1]
+    const named = group.some((g) => g.k === 'word' && !FILLERS.has(g.w.toLowerCase()))
+    group.push(t)
+    if (!named || !isNum(t) || toks[i + 1]?.k === 'unit' || (numbers.isCount(t) && !isShort(t)) || inSet(toks[i - 1], NUMBERED)) return
+    if (isShort(t) && inSet(toks[i + 1], MEASURES)) return
+    if (isShort(t) && inSet(toks[i - 1], FILLERS) && !isWord(toks[i - 1], 'for')) return // "a box of 30 eggs 6"
+    prices.push(t)
+    groups.push([])
+  })
+  if (groups.pop()!.length > 0 || prices.length < 2 || !prices.some(isShort)) return null
+  const inThousands = (t: NumTok) => isShort(t) || isDecimal(t)
+  if (prices.some((t, i) => i > 0 && inThousands(prices[i - 1]) && !inThousands(t))) return null
+  if (prices.some((t) => !inThousands(t) && numbers.amount(t)! % SMALLEST_IQD_NOTE !== 0)) return null // "taxi 5003 coffees 6"
+  const read = groups.flatMap((g) => {
+    const part = readPart(g, numbers, kind)
+    return part !== 'nothing' && part?.k === 'item' ? [{ ...part, start: g[0].start, end: g[g.length - 1].end }] : []
+  })
+  return read.length === groups.length ? read : null
 }
 
 /** Reads the words between two "and"s: an item with its price, only a price, or only a thing. */

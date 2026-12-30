@@ -137,7 +137,13 @@ export function parseDebtText(text: string, { today }: { today: string }): DebtD
     const back = price && dueAt(ws, i, today)
     if (back) { due = back.due; i = back.next; if (said.at(-1) === ',') said.pop(); continue }
     const day = dayAt(ws, i, today)
-    if (day) { date = addDays(today, day.back); i = day.next; continue }
+    if (day) {
+      const at = day.back === null ? null : addDays(today, day.back)
+      if (!at || (date && date !== at)) return null // not clear which day, or two of them
+      date = at
+      i = day.next
+      continue
+    }
     if (isStop(ws[i])) { if (said.length) said.push(','); i++; continue }
     const empty = firstPhrase(ws, i, EMPTY_PHRASES.filter((p) => !p.startsWith('from me')))
     if (empty) { i = empty; continue }

@@ -140,7 +140,7 @@ function readTyped(text: string, opts: ReadOptions, typed = text): TextEntry {
 }
 
 function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
-  const { toks, payment, date, dollarSign, twoDays } = tokenize(text, opts.today)
+  const { toks, payment, date, dollarSign, twoDays, dated } = tokenize(text, opts.today)
   const marked = toks.some((t) => isNum(t) && t.cur === 'USD')
   const currency: Currency = marked || dollarSign ? 'USD' : 'IQD'
   // In "2,50 kg" the comma can only be a decimal one.
@@ -220,7 +220,8 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
   const used = new Set<NumTok>()
   const report = (p: { start: number; end: number }, note = '') => {
     reported.push(p)
-    if (![...slips.keys()].some((t) => p.start <= t.start && t.end <= p.end)) problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + note })
+    const within = (t: Tok) => p.start <= t.start && t.end <= p.end
+    if (![...slips.keys()].some(within)) problems.push({ start: p.start, text: typed.slice(p.start, p.end).trim() + (toks.some((t) => t.k === 'day' && within(t)) ? ' (which day?)' : note) })
   }
   for (const [t, note] of slips) problems.push({ start: t.start, text: /[\d٠-٩۰-۹][\d٠-٩۰-۹.,٬٫]*/.exec(typed.slice(t.start, t.end))?.[0] + note })
   const items: ItemPiece[] = []
@@ -298,6 +299,7 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
   // The last one said, by its fullest name: "at Family Mall ... at the mall".
   const last = shops.at(-1)
   if (last) draft.store = shops.filter((m) => sameShop(m.name, last.name)).reduce((a, b) => (shopWords(b.name).length > shopWords(a.name).length ? b : a)).name
+  if (dated && toks.every((t) => t.k === 'break')) problems.push({ start: 0, text: typed.trim() }) // "December 25" and nothing else
   if (twoDays) problems.push({ start: text.length, text: 'two days (add each day separately)' })
   draft.items = items.sort((a, b) => a.start - b.start).map(({ read }) => ({ ...read, original_text: null, category: opts.categoryFor(read.item) }))
   return { draft, problems: problems.sort((a, b) => a.start - b.start).map((p) => p.text) }
@@ -398,7 +400,7 @@ function takeStore(seg: Tok[], places: string[][], numbers: Numbers): Taken {
     for (; to < rest.length; to++) {
       const t = rest[to]
       if (to > from && opensStore(to)) break
-      if (t.k === 'bad' || t.k === 'link') break
+      if (t.k === 'bad' || t.k === 'link' || t.k === 'day') break
       if (t.k === 'and' && (hasNum(rest.slice(to + 1)) || to === rest.length - 1 || knownPlaceAt(rest, to + 1, places) > 0)) break
       if (isWord(t, 'called')) { from = to + 1; continue }
       if (finished && isKnown && to === from + isKnown && hasNum(rest.slice(to))) break // "coffee 2500 at Starbucks taxi 5000"
@@ -461,7 +463,7 @@ function readSegment(seg: Tok[], { store, mentioned }: Taken, places: string[][]
   const kind: VerbKind | null = verb?.verb ?? null
   let body = verb ? seg.slice(1) : seg
   const range = (t: Tok[]) => ({ start: t[0].start, end: t[t.length - 1].end })
-  if (seg.some((t) => t.k === 'bad')) return [{ ...range(seg), k: 'unread' }]
+  if (seg.some((t) => t.k === 'bad' || t.k === 'day')) return [{ ...range(seg), k: 'unread' }]
   const place: LoosePiece[] = store && (kind === 'go' || kind === 'do' || (verb && body.length === 0)) ? [{ ...range(seg), k: 'place', name: store }] : []
   if (kind === 'do') return hasNum(body) ? [{ ...range(seg), k: 'unread' }] : place // "I woke up", "I met Ali"
   if (body.length === 0) return place

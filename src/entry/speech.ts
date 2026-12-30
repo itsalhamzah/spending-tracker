@@ -1,4 +1,5 @@
 import { parseAmount, parseQuantity } from '../domain/money'
+import { monthOf } from './calendar'
 import { guessCategory } from './categories'
 import { dayAt, firstPhrase, isCurrency, isNameWord, isStop, numberAt, phraseAt, split, type Word } from './tokenize'
 import { DOLLAR_WORDS, FILLERS, NEVER_OPENING, NOISE, NOT_SPENDING, PAST_VERBS, PLACES, ROUGHLY, SMALL_NUMBERS, SPEAKER, TENS, UNIT_WORDS } from './words'
@@ -160,7 +161,7 @@ function mergedNumbers(ws: Word[]): Word[] {
     const n = digits(w), count = n % SMALLEST_NOTE, next = ws[i + 1]
     const follows = (isUnit(next) && !says(next, 'g|gram|grams|ml')) || isNameWord(next) // "cheese 525 grams"
     const priced = ws.slice(i + 2).some((x) => digits(x) >= SMALLEST_NOTE)
-    const named = isNameWord(ws[says(ws[i - 1], 'for') ? i - 2 : i - 1]) // "a shirt for 25,002 pairs of socks for 4000"
+    const named = isNameWord(ws[says(ws[i - 1], 'for') ? i - 2 : i - 1]) && !monthOf(ws[i - 1].lw) // "a shirt for 25,002 pairs of socks for 4000", not "25 Dec 2025 taxi 5000"
     return n > SMALLEST_NOTE && count > 0 && count < 50 && named && follows && priced ? [as(w, String(n - count)), as(w, String(count))] : [w]
   })
 }

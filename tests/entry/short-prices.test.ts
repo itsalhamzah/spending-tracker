@@ -68,8 +68,8 @@ test.each([
   ['30 eggs 6 bread 500', `6 ${LINE}`],
   ['dinner 2 burgers 14', `2 ${LINE}`],
   ['taxi 7/milk 3', `taxi 7/milk 3 ${LINE}`],
-  ['25 dec taxi 5', '25 dec taxi 5 (which day?)'],
-  ['25/12 taxi 5000', `25/12 taxi 5000 ${LINE}`],
+  ['taxi 25 dec 5', 'taxi 25 dec 5 (which day?)'], // 25,000 on the 5th, or 5,000 on the 25th?
+  ['eggs 6/12 5000', `eggs 6/12 5000 ${LINE}`],
   ['taxi 7 at Mazi burger 3000', `7 ${LINE}`],
   ['burger 2 pepsi 8000', `2 ${LINE}`],
   ['KFC 9 taxi 4', `9 ${LINE}`],

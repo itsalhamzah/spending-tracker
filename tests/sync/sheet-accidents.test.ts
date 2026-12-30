@@ -205,3 +205,13 @@ test('a new phone takes over what can be read and says what couldn\'t', async ()
   expect(await db.receipts.count()).toBe(2)
   expect(trouble()).toMatchObject({ held: 0, kept: 0, rows: [{ tab: 'Debts' }] })
 })
+
+test('dates that Google turned into real dates are read like the ones it kept as text', async () => {
+  await syncNow()
+  for (const tab of ['Receipts', 'Items', 'Income', 'Moves', 'Debts']) for (const row of google.tab(tab).rows.slice(1)) row[google.tab(tab).rows[0].indexOf('date')] = new Date(2026, 11, 10)
+  const before = await phone()
+  await syncNow()
+  expect(await phone()).toEqual(before)
+  expect(trouble()).toBeNull()
+  expect(google.log.at(-1)).toBe('pull')
+})

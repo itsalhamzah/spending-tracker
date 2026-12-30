@@ -64,7 +64,8 @@ export class Google {
     }
     this.#context = vm.createContext({
       console: { log() {}, error() {} }, JSON,
-      Date: class extends Date { constructor(...a: []) { super(...(a.length ? a : ([now()] as unknown as []))) } static now() { return now().getTime() } },
+      // A date cell comes from outside the script, so `instanceof Date` has to know those too.
+      Date: class extends Date { constructor(...a: []) { super(...(a.length ? a : ([now()] as unknown as []))) } static now() { return now().getTime() } static [Symbol.hasInstance](d: unknown) { return Object.prototype.toString.call(d) === '[object Date]' } },
       PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => this.props[k] ?? null, setProperty: (k: string, v: string) => { this.props[k] = v } }) },
       SpreadsheetApp: { openById: () => book, flush() {} },
       LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },

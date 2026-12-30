@@ -9,6 +9,7 @@ import { useScriptWaits } from '../hooks/useScriptWaits'
 import { useSettings } from '../hooks/useSettings'
 import { loadSettings, saveSettings } from '../settings'
 import { pullAll, syncNow } from '../sync/sync'
+import { BackupSection } from './components/BackupSection'
 import { Screen } from './components/Screen'
 import { Sheet } from './components/Sheet'
 import { SheetWarning } from './components/SheetWarning'
@@ -132,6 +133,13 @@ export function SettingsScreen() {
       <SectionTitle>Sync</SectionTitle>
       <dl className={`${cardClass} divide-y divide-line px-3 text-sm`}>
         <StatusRow label="Last sync">{lastSyncText(settings.lastSyncAt)}</StatusRow>
+        {settings.lastBackup !== undefined && (
+          <StatusRow label="Monthly copy in Drive">
+            {settings.lastBackup
+              ? <a href={settings.lastBackup.url} target="_blank" rel="noreferrer" className="-my-3 inline-block py-3 underline underline-offset-2">{dayLabel(settings.lastBackup.date, localDate())}</a>
+              : 'None yet'}
+          </StatusRow>
+        )}
         <StatusRow label="Waiting to sync">{pending === 0 ? 'Nothing waiting' : `${pending} ${pending === 1 ? 'entry' : 'entries'}`}</StatusRow>
       </dl>
       {scriptWaits && (
@@ -160,6 +168,8 @@ export function SettingsScreen() {
         )}
         <button type="button" className={`${secondaryButton} w-full`} disabled={busy !== null} onClick={() => setConfirmRestore(true)}>Restore from Sheet</button>
       </div>
+
+      <BackupSection />
 
       <SectionTitle>Connection</SectionTitle>
       <div className="space-y-3">

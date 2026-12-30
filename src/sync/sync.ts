@@ -6,8 +6,8 @@ import { toIqd } from '../domain/money'
 import { type Budget, EVERY_MONTHS, type Item, type Receipt } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
 import { whenIdle } from '../idle'
-import { loadSettings, saveSettings } from '../settings'
-import { losingItems, type Lost, type Missing, type Plan, planMissing, type SheetTrouble, type UnreadableRow } from './missing'
+import { loadSettings, saveSettings, type Settings } from '../settings'
+import { losingItems, type Lost, type Missing, type Plan, planMissing, type UnreadableRow } from './missing'
 
 // What the Sheet stores: the phone's records without their phone-only fields (spec §7.3).
 export type ReceiptRecord = Omit<Receipt, 'sync_status' | 'deleted' | 'local_image'>
@@ -48,6 +48,7 @@ interface PullData {
   payment_details?: boolean // missing from a script that doesn't know notes of payments, or schedules outside EVERY_MONTHS
   skipped: number
   unreadable?: UnreadableRow[] // which rows were skipped; missing from a script that only counts them
+  backup?: { date: string; url: string } | null // missing from a script that makes no monthly copies
 }
 interface Bundle {
   receipt: ReceiptRecord
@@ -367,8 +368,7 @@ export async function pullAll(missing: Missing = { do: 'ask' }): Promise<{ skipp
     const data = await callApi<PullData>('pull')
     const plan = await applyPull(data, missing, () => sheetChanges === asked)
     if (!plan) continue
-    if (loadSettings().skippedRows !== data.skipped) saveSettings({ skippedRows: data.skipped })
-    setTrouble(plan.send ? null : plan.trouble)
+    saveChanged({ skippedRows: data.skipped, sheetTrouble: plan.send ? null : plan.trouble, lastBackup: data.backup })
     if (data.debts) setScriptOutdated(false)
     const paymentDetails = data.payment_details === true
     if (loadSettings().paymentDetails !== paymentDetails) saveSettings({ paymentDetails })
@@ -376,9 +376,10 @@ export async function pullAll(missing: Missing = { do: 'ask' }): Promise<{ skipp
   }
 }
 
-/** Saved only when it changes, because every save refreshes the open screens. */
-function setTrouble(sheetTrouble: SheetTrouble | null) {
-  if (JSON.stringify(loadSettings().sheetTrouble) !== JSON.stringify(sheetTrouble)) saveSettings({ sheetTrouble })
+/** Saved only when something in it is new, because every save refreshes the open screens. */
+function saveChanged(found: Partial<Settings>) {
+  const now = loadSettings()
+  if (Object.entries(found).some(([key, value]) => JSON.stringify(now[key as keyof Settings]) !== JSON.stringify(value))) saveSettings(found)
 }
 
 /** His answer when entries are missing from the Sheet: they go there again, from the phone. Whatever is wrong after that is said anew. */

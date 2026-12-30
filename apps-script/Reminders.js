@@ -1,4 +1,4 @@
-/* Calendar reminders and the daily email backup for the Recurring tab. */
+/* Calendar reminders and the daily email for the Recurring tab. The daily check also makes the monthly copy (Backup.js). */
 
 const REMINDER_APP_LINK = 'https://itsalhamzah.github.io/spending-tracker/'
 const REMINDER_MINUTES = [4320, 0] // 3 days before, and at the time of the event
@@ -73,14 +73,14 @@ function dueDigest(recurringRecords, today) {
   return { subject: subject, body: lines.join('\n') + '\n\n' + REMINDER_APP_LINK }
 }
 
-/** Runs fn and never throws, so a calendar problem cannot fail a save. Failures are logged (log defaults to console.error). */
-function withoutBlocking(fn, log) {
+/** Runs fn and never throws, so a calendar problem cannot fail a save, nor a failed copy the email. Failures are logged (log defaults to console.error). */
+function withoutBlocking(fn, log, what) {
   try {
     fn()
     return { ok: true }
   } catch (e) {
     const message = e && e.message ? e.message : String(e)
-    try { (log || console.error)('Reminder sync failed: ' + message) } catch (ignored) { /* logging must not throw */ }
+    try { (log || console.error)((what || 'Reminder sync') + ' failed: ' + message) } catch (ignored) { /* logging must not throw */ }
     return { ok: false, message: message }
   }
 }
@@ -111,11 +111,15 @@ function reminderNeedsRewrite_(actual, wanted) {
   return a.length !== w.length || a.some(function (m, i) { return m !== w[i] })
 }
 
-/** The daily email: the digest, plus a line when the calendar could not be updated; null when there is nothing to say. */
-function reminderEmail_(digest, syncResult) {
-  const failure = syncResult && !syncResult.ok ? 'Calendar reminders could not be updated: ' + syncResult.message : null
+/** The daily email: the digest, plus a line for the calendar and the monthly copy when they failed; null when there is nothing to say. */
+function reminderEmail_(digest, syncResult, backupResult) {
+  const failed = function (result) { return result && !result.ok }
+  const failure = [
+    failed(syncResult) && 'Calendar reminders could not be updated: ' + syncResult.message,
+    failed(backupResult) && 'The monthly copy of your Sheet could not be made: ' + backupResult.message + '\nIt will be tried again tomorrow.',
+  ].filter(Boolean).join('\n\n')
   if (!digest && !failure) return null
-  if (!digest) return { subject: 'Money reminders: calendar problem', body: failure }
+  if (!digest) return { subject: failed(syncResult) ? 'Money reminders: calendar problem' : 'Spending Tracker: no monthly copy', body: failure }
   return { subject: digest.subject, body: failure ? failure + '\n\n' + digest.body : digest.body }
 }
 
@@ -191,10 +195,11 @@ function syncReminders_() {
   })
 }
 
-/** Daily trigger target: sync the calendar, then email the digest when something is due. */
+/** Daily trigger target: the monthly copy, the calendar, then the email when something is due or failed. */
 function dailyCheck() {
+  const copied = withoutBlocking(monthlyBackup_, null, 'Monthly copy')
   const synced = withoutBlocking(syncReminders_)
-  const email = reminderEmail_(dueDigest(reminderRecurring_().records, reminderToday_()), synced)
+  const email = reminderEmail_(dueDigest(reminderRecurring_().records, reminderToday_()), synced, copied)
   if (email) MailApp.sendEmail(Session.getEffectiveUser().getEmail(), email.subject, email.body)
 }
 

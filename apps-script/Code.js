@@ -94,7 +94,7 @@ function apiActions_() {
     saveRecords: recordAction('save', function (tab, records) { return afterRecurringChange_(tab, upsertRecords(tab, records)) }),
     deleteRecords: recordAction('delete', function (tab, ids) { return afterRecurringChange_(tab, deleteRecordsById(tab, ids)) }),
     // Reads take the lock too, so a pull never sees a receipt whose items are halfway through being replaced.
-    pull: { lock: true, run: function () { return readAll() } },
+    pull: { lock: true, run: function () { return Object.assign(readAll(), { backup: lastBackup_() }) } },
   }
 }
 

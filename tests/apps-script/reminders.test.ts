@@ -83,6 +83,14 @@ test('reminderEmail reports a calendar failure', () => {
   expect(R.reminderEmail_(digest, { ok: true })).toEqual(digest)
   expect(R.reminderEmail_(digest, { ok: false, message: 'denied' }).body).toBe('Calendar reminders could not be updated: denied\n\nlines')
   expect(R.reminderEmail_(null, { ok: false, message: 'denied' }).body).toBe('Calendar reminders could not be updated: denied')
+  // The monthly copy says so too when it fails.
+  const noCopy = { ok: false, message: 'Drive is full' }
+  expect(R.reminderEmail_(null, { ok: true }, { ok: true })).toBeNull()
+  expect(R.reminderEmail_(null, { ok: true }, noCopy)).toEqual({
+    subject: 'Spending Tracker: no monthly copy', body: 'The monthly copy of your Sheet could not be made: Drive is full\nIt will be tried again tomorrow.',
+  })
+  expect(R.reminderEmail_(digest, { ok: false, message: 'denied' }, noCopy).body)
+    .toBe('Calendar reminders could not be updated: denied\n\nThe monthly copy of your Sheet could not be made: Drive is full\nIt will be tried again tomorrow.\n\nlines')
 })
 
 test('setupReminders_ installs the daily trigger even when the calendar fails', () => {

@@ -80,7 +80,7 @@ export class Google {
 
   /** Every request is a new run of the script, so what it remembers between its functions starts empty. */
   #run(code: string, more: object = {}): unknown {
-    const source = ['Sheet.js', 'Drive.js', 'Reminders.js', 'Code.js'].map((f) => readFileSync(`apps-script/${f}`, 'utf8')).join('\n')
+    const source = ['Sheet.js', 'Drive.js', 'Reminders.js', 'Backup.js', 'Code.js'].map((f) => readFileSync(`apps-script/${f}`, 'utf8')).join('\n')
     return vm.runInContext(`(function () { ${source}\n return ${code} })()`, Object.assign(this.#context, more))
   }
   dailyCheck() { this.#run('dailyCheck()') }

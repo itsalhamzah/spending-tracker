@@ -13,6 +13,8 @@ export interface Settings {
   skippedRows: number
   /** Entries that are missing from the Sheet and rows in it that can't be read, as the last pull found them. */
   sheetTrouble: SheetTrouble | null
+  /** The newest monthly copy of the Sheet in Drive; null before the first one, undefined until a Google script that makes them has said. */
+  lastBackup?: { date: string; url: string } | null
   /** Blurs every amount, for when someone else can see the screen. */
   hideAmounts: boolean
   scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated

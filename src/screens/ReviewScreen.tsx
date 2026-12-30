@@ -14,6 +14,7 @@ import {
 } from '../domain/types'
 import { completeDraft, draftErrors, draftWarnings, itemsTotal, totalsMatch } from '../domain/validate'
 import { useObjectUrl } from '../hooks/useObjectUrl'
+import { whyItStays } from '../money/counts'
 import { RATE_MESSAGE } from '../money/moves'
 import { methodOf, placeFor } from '../money/paid-from'
 import { loadSettings, type Settings } from '../settings'
@@ -203,7 +204,7 @@ export function ReviewScreen() {
     setSaving(true)
     setSaveError(null)
     try {
-      await saveReceipt(refund ? turnedRound(completed) : completed, {
+      const saved = await saveReceipt(refund ? turnedRound(completed) : completed, {
         id: existing?.id,
         source: existing?.source ?? startState?.source ?? 'manual',
         fx_rate: currency === 'USD' ? usdRate! : 1,
@@ -212,10 +213,12 @@ export function ReviewScreen() {
         local_image: attached ?? (existing ? undefined : null),
       })
       pushPending().catch(() => {})
+      const note = await whyItStays({ before: existing && { table: 'receipts', row: existing }, after: { table: 'receipts', row: saved } })
+      const toast = note ? { text: 'Saved', note } : 'Saved'
       if (existing) {
-        toastOnNextScreen('Saved')
+        toastOnNextScreen(toast)
         leave()
-      } else navigate('/', { state: { toast: 'Saved' } })
+      } else navigate('/', { state: { toast } })
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
       setSaving(false)
@@ -246,7 +249,8 @@ export function ReviewScreen() {
       const { receipt, items } = before
       await deleteReceipt(receipt.id)
       pushPending().catch(() => {})
-      toastOnNextScreen(deletedWithUndo(`${receipt.store || items[0]?.item || 'Receipt'} · ${formatAmount(receipt.items_total, receipt.currency)}`, () => restoreReceipt(before)))
+      const note = await whyItStays({ before: { table: 'receipts', row: receipt } })
+      toastOnNextScreen({ ...deletedWithUndo(`${receipt.store || items[0]?.item || 'Receipt'} · ${formatAmount(receipt.items_total, receipt.currency)}`, () => restoreReceipt(before)), note })
       leave()
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))

@@ -1,8 +1,10 @@
 import { shortDate } from '../domain/dates'
 import { formatAmount, formatPlain, toIqd } from '../domain/money'
-import type { Currency, Debt, DebtType, SavingsPlace } from '../domain/types'
+import type { Currency, Debt, DebtType, Move, SavingsPlace } from '../domain/types'
+import { type CountPlan, planCounts, whyStays } from './counts'
 import { convert, type PaybackAnswer, type PaybackQuestion, planDebt } from './debt-actions'
 import { DEBT_SIGN, type DebtInput, debtRate, type PersonBalance } from './debts'
+import { EVERYDAY } from './pots'
 import { daysUntil } from './schedule'
 
 /**
@@ -51,7 +53,6 @@ export function personRowTitle(d: Direction): Words {
   }
 }
 
-const EVERYDAY = 'everyday'
 const placeName = (id: string, places: SavingsPlace[]) => places.find((p) => p.id === id)?.name ?? 'savings'
 
 /** How the money moved: "From everyday", "To Travel", "Already counted". */
@@ -107,6 +108,9 @@ export interface DebtPreview {
   after: number
   open?: boolean // a question decides the result, so it isn't said yet
   old?: Debt // the row being edited
+  date?: string
+  counts?: Move[] // the balances he counted, which an edit of something from before them leaves alone
+  today?: string
   places: SavingsPlace[]
   usdToIqd: number | null
 }
@@ -123,30 +127,26 @@ function happened({ type, person, amount, currency, paid_from, let_go, handed }:
   }
 }
 
-interface Change { place: string; value: number; currency: Currency }
-
-/** What a row does to the money he holds: above 0 the place goes up. Counted as computeBalances does. */
-function changeOf(d: Pick<Debt, 'type' | 'amount' | 'currency' | 'amount_iqd' | 'paid_from'>, places: SavingsPlace[], usdToIqd: number | null): Change[] {
-  if (d.paid_from === '') return []
-  const sign = -DEBT_SIGN[d.type]
-  if (places.find((p) => p.id === d.paid_from)?.currency !== 'USD') return [{ place: d.paid_from, value: sign * d.amount_iqd, currency: 'IQD' }]
-  return [{ place: d.paid_from, value: sign * (d.currency === 'USD' ? d.amount : convert(d.amount_iqd, 'IQD', usdToIqd) ?? 0), currency: 'USD' }]
+/** What a row does to the money he holds. For an edit, only the difference it makes; one that is new moves money now, so no count had it. */
+function changesOf({ old, type, amount, currency, amount_iqd, paid_from, date = old?.date ?? '', counts = [], places, usdToIqd }: DebtPreview): CountPlan {
+  const row = { ...old, type, amount, currency, amount_iqd, paid_from, date, fx_rate: 1, created_at: old?.created_at ?? '', deleted: false } as Debt
+  return planCounts([{ before: old && { table: 'debts', row: old }, after: { table: 'debts', row } }], old ? counts : [], places, usdToIqd)
 }
 
 /** "Everyday money goes down by 20,000." For an edit, only the difference it makes. */
 function moneyWords(p: DebtPreview): Words {
   if (p.let_go) return p.old ? [] : [' No money moves.']
-  const changes = new Map<string, Change>()
-  const undone = p.old ? changeOf(p.old, p.places, p.usdToIqd).map((c) => ({ ...c, value: -c.value })) : []
-  for (const c of [...undone, ...changeOf(p, p.places, p.usdToIqd)]) changes.set(c.place, { ...c, value: c.value + (changes.get(c.place)?.value ?? 0) })
-  const moved = [...changes.values()].filter((c) => Math.abs(c.value) >= 0.005)
-  if (moved.length === 0) return p.old ? [] : [" Everyday money doesn't change."]
+  const plan = changesOf(p)
+  const moved = [...plan.net].filter(([, value]) => value !== 0)
+  const stays = whyStays(plan, p.places, p.today ?? '').flatMap(({ place, why }) => words` ${place === null ? 'Everyday money' : named(place)} ${why}.`)
+  if (moved.length === 0) return p.old ? stays : [" Everyday money doesn't change."]
   // Borrowed money isn't his to spend, except where it pays back what they owe him.
   const heldBack = p.type === 'borrowed' && p.paid_from === EVERYDAY && !p.old && p.before <= 0
-  return moved.flatMap(({ place, value, currency }) => {
+  return [...moved.flatMap(([place, value]) => {
+    const currency = p.places.find((x) => x.id === place)?.currency ?? 'IQD'
     const much = (currency === p.currency && !p.handed ? plainMoney : money)(Math.abs(value), currency)
     return words` ${place === EVERYDAY ? 'Everyday money' : named(placeName(place, p.places))} goes ${value > 0 ? 'up' : 'down'} by ${much}${heldBack ? ', which is held back from Safe to spend' : ''}.`
-  })
+  }), ...stays]
 }
 
 function resultWords({ type, person, paid_from, let_go, before, after, currency }: DebtPreview): Words {
@@ -198,16 +198,16 @@ export interface DebtDescription {
 }
 
 /** What the form or the entry box is about to save: the sentence, and the question to answer first. Null when it needs the dollar rate. */
-export function describeDebt(data: { debts: Debt[]; places: SavingsPlace[]; usdToIqd: number | null }, input: DebtInput, handed?: DebtPreview['handed']): DebtDescription | null {
+export function describeDebt(data: { debts: Debt[]; places: SavingsPlace[]; usdToIqd: number | null; counts?: Move[]; today?: string }, input: DebtInput, handed?: DebtPreview['handed']): DebtDescription | null {
   const { existing, type, amount, currency, paid_from, let_go = false } = input
-  const { places, usdToIqd } = data
+  const { places, usdToIqd, counts, today } = data
   const rate = debtRate(input)
   const dollarPlace = places.find((p) => p.id === paid_from)?.currency === 'USD'
   if (rate === null || (dollarPlace && currency === 'IQD' && convert(1, 'USD', usdToIqd) === null)) return null
   const { before, after, question } = planDebt(data.debts, input)
   const person = input.person.trim()
   return {
-    words: previewWords({ type, person, amount, currency, paid_from, let_go, amount_iqd: toIqd(amount, currency, rate), handed, before, after, open: !!question, old: existing, places, usdToIqd }),
+    words: previewWords({ type, person, amount, currency, paid_from, let_go, amount_iqd: toIqd(amount, currency, rate), handed, before, after, open: !!question, old: existing, date: input.date, counts, today, places, usdToIqd }),
     ask: question && askWords({ type, person, currency, amount, question }),
   }
 }

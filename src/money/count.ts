@@ -6,7 +6,7 @@ const EVERY_DAYS = 30
 
 /**
  * Whether it is time to compare everyday money with what he really has, and how many days ago he last did (null: never).
- * `countedOn` is the last time on this phone, also when it matched, which leaves no entry. Null when it isn't time yet.
+ * `countedOn` is the last time on this phone; a count that matched before it left an entry of 0 is only there. Null when it isn't time yet.
  */
 export function countDue(moves: Move[], income: Income[], countedOn: string | null, today: string): { days: number | null } | null {
   const last = [lastCorrection(moves), countedOn].reduce((a, b) => (a && b ? (a > b ? a : b) : a ?? b))

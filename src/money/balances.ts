@@ -2,6 +2,7 @@ import { addDays } from '../domain/dates'
 import { roundMoney, toIqd } from '../domain/money'
 import type { Debt, Income, Move, Receipt, Recurring, SavingsPlace } from '../domain/types'
 import { DEBT_SIGN, type OpenDebt, type PersonBalance, personBalances } from './debts'
+import { inPot } from './pots'
 import { addMonthsKeepingDay, daysUntil, duesWithin } from './schedule'
 
 export interface SavingsBalance {
@@ -88,8 +89,6 @@ export function computeBalances(input: {
 
   const savings: SavingsBalance[] = places.map((place) => {
     let balance = 0
-    // Dinars as this place counts them: a dollar place at the current rate, and not at all without one.
-    const inPlace = (iqd: number) => (place.currency === 'IQD' ? iqd : usdToIqd ? iqd / usdToIqd : 0)
     for (const m of moves) {
       if (m.savings_id !== place.id) continue
       if (m.type === 'update' || m.type === 'to_savings') balance += m.amount
@@ -97,12 +96,11 @@ export function computeBalances(input: {
     }
     for (const r of receipts) {
       if (r.paid_from !== place.id) continue
-      balance -= inPlace(toIqd(r.items_total, r.currency, r.fx_rate))
+      balance -= inPot({ ...r, amount: r.items_total, amount_iqd: toIqd(r.items_total, r.currency, r.fx_rate) }, place.currency, usdToIqd)
     }
-    // Dollars lent from a dollar place and paid back into it are the same dollars, whatever the rate did in between.
     for (const d of debts) {
       if (d.paid_from !== place.id) continue
-      balance -= DEBT_SIGN[d.type] * (d.currency === 'USD' && place.currency === 'USD' ? d.amount : inPlace(d.amount_iqd))
+      balance -= DEBT_SIGN[d.type] * inPot(d, place.currency, usdToIqd)
     }
     balance = roundMoney(balance, place.currency) // whole dinars or cents, so the IQD figure matches what is shown
     const balance_iqd = place.currency === 'IQD' ? balance : usdToIqd ? Math.round(balance * usdToIqd) : 0

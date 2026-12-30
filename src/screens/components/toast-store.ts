@@ -6,6 +6,8 @@ export interface ToastMessage {
   detail?: string
   /** An amount after the detail, blurred while amounts are hidden. */
   amount?: string
+  /** A line of its own below: why a balance stays the same. */
+  note?: string
   /** One action, such as Undo. */
   action?: { label: string; run: () => void | Promise<void> }
 }

@@ -2,6 +2,7 @@ import { toIqd } from '../domain/money'
 import type { Budget, Category, Item, ParsedDraft, Receipt, Source } from '../domain/types'
 import { itemsTotal } from '../domain/validate'
 import { isNewer } from '../insights/habits'
+import { COUNT_TABLES, keepCounts } from '../money/counts'
 import { db } from './db'
 
 export interface SaveMeta {
@@ -14,6 +15,11 @@ export interface SaveMeta {
   recurring_id?: string | null
 }
 
+/** What a write to a receipt has open: its items, and the counts that had it in them (money/counts.ts). */
+const RECEIPT_TABLES = ['receipts', 'items', ...COUNT_TABLES]
+const counted = (before: Receipt | undefined, after: Receipt) =>
+  keepCounts([{ before: before && { table: 'receipts', row: before }, after: { table: 'receipts', row: after } }])
+
 /**
  * Creates a receipt, or replaces the one with `meta.id`, in one transaction.
  * The draft must already be completed (see completeDraft). Old item rows are replaced with new ones.
@@ -24,7 +30,7 @@ export async function saveReceipt(draft: ParsedDraft, meta: SaveMeta): Promise<R
       draft.items.some((i) => i.quantity == null || i.unit_price == null || i.line_total == null))
     throw new Error('saveReceipt needs a completed draft')
 
-  return db.transaction('rw', db.receipts, db.items, async () => {
+  return db.transaction('rw', RECEIPT_TABLES, async () => {
     const id = meta.id ?? crypto.randomUUID()
     const existing = meta.id ? await db.receipts.get(meta.id) : undefined
     const now = new Date().toISOString()
@@ -75,32 +81,38 @@ export async function saveReceipt(draft: ParsedDraft, meta: SaveMeta): Promise<R
     await db.items.where('receipt_id').equals(id).delete()
     await db.receipts.put(receipt)
     await db.items.bulkPut(items)
+    await counted(existing, receipt)
     return receipt
   })
 }
 
 /** Removes the items and keeps the receipt as a deletion marker until the Sheet confirms it. */
 export async function deleteReceipt(id: string): Promise<void> {
-  await db.transaction('rw', db.receipts, db.items, async () => {
+  await db.transaction('rw', RECEIPT_TABLES, async () => {
     const receipt = await db.receipts.get(id)
     if (!receipt) return
     await db.items.where('receipt_id').equals(id).delete()
-    await db.receipts.put({
+    const deleted: Receipt = {
       ...receipt,
       deleted: true,
       sync_status: 'pending',
       local_image: null,
       updated_at: new Date().toISOString(),
-    })
+    }
+    await db.receipts.put(deleted)
+    await counted(receipt, deleted)
   })
 }
 
 /** Undo for deleteReceipt: the receipt, its items and its photo go back as they were, also after the Sheet dropped them. */
 export async function restoreReceipt({ receipt, items }: { receipt: Receipt; items: Item[] }): Promise<void> {
-  await db.transaction('rw', db.receipts, db.items, async () => {
+  await db.transaction('rw', RECEIPT_TABLES, async () => {
+    const now = await db.receipts.get(receipt.id)
+    const restored: Receipt = { ...receipt, deleted: false, sync_status: 'pending', updated_at: new Date().toISOString() }
     await db.items.where('receipt_id').equals(receipt.id).delete()
-    await db.receipts.put({ ...receipt, deleted: false, sync_status: 'pending', updated_at: new Date().toISOString() })
+    await db.receipts.put(restored)
     await db.items.bulkPut(items)
+    await counted(now, restored)
   })
 }
 

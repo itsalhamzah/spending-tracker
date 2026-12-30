@@ -130,7 +130,7 @@ test('Home Everyday update offers Undo and Everyday returns', async () => {
   await waitFor(async () => expect(await everyday()).toHaveTextContent('Everyday100,000 IQD'))
 })
 
-test('an Everyday update of 0 saves nothing and says that it matches', async () => {
+test('an Everyday update of 0 says that it matches and keeps the count', async () => {
   await income(100_000)
   renderAt('/')
   await userEvent.click(await screen.findByRole('button', { name: /Everyday 100,000 IQD/ }))
@@ -138,5 +138,5 @@ test('an Everyday update of 0 saves nothing and says that it matches', async () 
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(await screen.findByRole('status')).toHaveTextContent('It matches')
-  expect(await db.moves.count()).toBe(0)
+  expect((await db.moves.toArray()).map((m) => m.amount)).toEqual([0])
 })

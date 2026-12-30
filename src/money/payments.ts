@@ -4,10 +4,11 @@ import { deleteReceipt, saveReceipt } from '../db/repo'
 import type { Receipt, Recurring } from '../domain/types'
 import { completeDraft } from '../domain/validate'
 import { loadSettings } from '../settings'
+import { COUNT_TABLES } from './counts'
 import { RATE_MESSAGE } from './moves'
 import { nextDueAfter } from './schedule'
 
-const tables = () => [db.receipts, db.items, db.recurring]
+const tables = () => ['receipts', 'items', 'recurring', ...COUNT_TABLES]
 
 async function load(id: string): Promise<Recurring> {
   const r = await db.recurring.get(id)

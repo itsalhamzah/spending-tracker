@@ -6,6 +6,7 @@ import { dayLabel } from '../../domain/dates'
 import { formatAmount, formatForInput, parseAmount, toIqd } from '../../domain/money'
 import type { Debt, Income, Move } from '../../domain/types'
 import { useToday } from '../../hooks/useToday'
+import { whyItStays } from '../../money/counts'
 import { pushPending } from '../../sync/sync'
 import { Amount } from './Amount'
 import { AmountInput } from './AmountInput'
@@ -62,14 +63,15 @@ function IncomeSheet({ record: rec, onClose, onMessage }: Props<Income>) {
 
   const save = () => run(async () => {
     const { sync_status: _s, deleted: _d, created_at: _c, updated_at: _u, ...fields } = rec
-    await saveRecord('income', { ...fields, date, amount: amount!, amount_iqd: toIqd(amount!, rec.currency, rec.fx_rate), note: note.trim() })
-    return 'Saved'
+    const saved = await saveRecord('income', { ...fields, date, amount: amount!, amount_iqd: toIqd(amount!, rec.currency, rec.fx_rate), note: note.trim() })
+    return { text: 'Saved', note: await whyItStays({ before: { table: 'income', row: rec }, after: { table: 'income', row: saved } }) }
   })
   const remove = () => run(async () => {
     // Read again, so Undo brings back what was there now and not when the sheet was opened.
     const before = (await db.income.get(rec.id)) ?? rec
     await deleteRecord('income', rec.id)
-    return deletedWithUndo(`${incomeTitle(before)} · +${formatAmount(before.amount, before.currency)}`, () => restoreRecord('income', before))
+    const note = await whyItStays({ before: { table: 'income', row: before } })
+    return { ...deletedWithUndo(`${incomeTitle(before)} · +${formatAmount(before.amount, before.currency)}`, () => restoreRecord('income', before)), note }
   })
 
   return (
@@ -99,7 +101,8 @@ function MoveSheet({ record: rec, onClose, onMessage }: Props<Move>) {
     const before = (await db.moves.get(rec.id)) ?? rec
     await deleteRecord('moves', rec.id)
     const { amount, currency } = before
-    return deletedWithUndo(`${title} · ${rec.type === 'update' ? signedAmount(amount, currency) : formatAmount(amount, currency)}`, () => restoreRecord('moves', before))
+    const note = await whyItStays({ before: { table: 'moves', row: before } })
+    return { ...deletedWithUndo(`${title} · ${rec.type === 'update' ? signedAmount(amount, currency) : formatAmount(amount, currency)}`, () => restoreRecord('moves', before)), note }
   })
 
   return (

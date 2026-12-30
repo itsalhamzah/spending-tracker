@@ -3,10 +3,10 @@ import { saveRecord } from '../db/records'
 import { roundMoney, toIqd } from '../domain/money'
 import { CURRENCIES, type Currency, type Debt, type DebtType } from '../domain/types'
 import { RATE_MESSAGE } from './moves'
+import { DEBT_SIGN } from './pots'
 import { daysUntil } from './schedule'
 
-/** + for money he hands over, which counts toward him; − for money he is given. */
-export const DEBT_SIGN: Record<DebtType, 1 | -1> = { lent: 1, paid_back: 1, borrowed: -1, got_back: -1 }
+export { DEBT_SIGN }
 
 export interface OpenDebt {
   debt: Debt

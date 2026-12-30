@@ -1,4 +1,6 @@
 import type { Debt, Income, Move, Recurring, SavingsPlace } from '../domain/types'
+import { type Change, COUNT_TABLES, keepCounts } from '../money/counts'
+import type { Entry } from '../money/pots'
 import { db } from './db'
 
 export type RecordTable = 'income' | 'savings' | 'moves' | 'recurring' | 'debts'
@@ -19,10 +21,18 @@ export type NewRecord<T extends RecordTable> = Omit<
 type AnyRecord = RecordOf<RecordTable>
 const tableOf = (table: RecordTable) => db.table<AnyRecord, string>(table)
 
+/** Writes a record in one transaction with the counts that had it in them (money/counts.ts). */
+function write<R>(table: RecordTable, action: (counted: (before: AnyRecord | undefined, after: AnyRecord) => Promise<void>) => Promise<R>): Promise<R> {
+  const movesMoney = table === 'income' || table === 'moves' || table === 'debts'
+  const entry = (row: AnyRecord | undefined) => row && ({ table, row } as Entry)
+  return db.transaction('rw', movesMoney ? [...new Set([table, ...COUNT_TABLES])] : [table], () =>
+    action(async (before, after) => { if (movesMoney) await keepCounts([{ before: entry(before), after: entry(after) } satisfies Change]) }))
+}
+
 /** Creates a record, or replaces the one with `fields.id` (keeping its created_at). It is pending afterwards. */
 export async function saveRecord<T extends RecordTable>(table: T, fields: NewRecord<T>): Promise<RecordOf<T>> {
   const t = tableOf(table)
-  return db.transaction('rw', t, async () => {
+  return write(table, async (counted) => {
     const id = fields.id ?? crypto.randomUUID()
     const existing = fields.id ? await t.get(fields.id) : undefined
     const now = new Date().toISOString()
@@ -35,6 +45,7 @@ export async function saveRecord<T extends RecordTable>(table: T, fields: NewRec
       deleted: false,
     } as RecordOf<T>
     await t.put(record)
+    await counted(existing, record)
     return record
   })
 }
@@ -42,10 +53,12 @@ export async function saveRecord<T extends RecordTable>(table: T, fields: NewRec
 /** Keeps the record as a deletion marker until the Sheet confirms it. */
 export async function deleteRecord(table: RecordTable, id: string): Promise<void> {
   const t = tableOf(table)
-  await db.transaction('rw', t, async () => {
+  await write(table, async (counted) => {
     const record = await t.get(id)
     if (!record) return
-    await t.put({ ...record, deleted: true, sync_status: 'pending', updated_at: new Date().toISOString() })
+    const deleted = { ...record, deleted: true, sync_status: 'pending' as const, updated_at: new Date().toISOString() }
+    await t.put(deleted)
+    await counted(record, deleted)
   })
 }
 
@@ -54,7 +67,13 @@ export async function deleteRecord(table: RecordTable, id: string): Promise<void
  * has confirmed the deletion too, when the row is gone from the phone; being pending, it is sent to the Sheet again.
  */
 export async function restoreRecord<T extends RecordTable>(table: T, record: RecordOf<T>): Promise<void> {
-  await tableOf(table).put({ ...record, deleted: false, sync_status: 'pending', updated_at: new Date().toISOString() })
+  const t = tableOf(table)
+  await write(table, async (counted) => {
+    const now = await t.get(record.id)
+    const restored = { ...record, deleted: false, sync_status: 'pending' as const, updated_at: new Date().toISOString() }
+    await t.put(restored)
+    await counted(now, restored)
+  })
 }
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)

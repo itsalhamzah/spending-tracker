@@ -109,7 +109,7 @@ test('update balance records the difference', async () => {
   await waitFor(() => expect(amounts('600,000 IQD')).toHaveLength(2))
 })
 
-test('update balance with no difference says No change', async () => {
+test('update balance with no difference says No change and keeps the count', async () => {
   const p = await place()
   await update(p.id, 650000)
   renderAt('/savings')
@@ -117,7 +117,7 @@ test('update balance with no difference says No change', async () => {
   await userEvent.type(screen.getByLabelText('Actual balance'), '650,000')
   await userEvent.click(screen.getByRole('button', { name: 'Save balance' }))
   expect(await screen.findByText('No change')).toBeInTheDocument()
-  expect(await db.moves.count()).toBe(1)
+  expect((await db.moves.toArray()).map((m) => m.amount).sort()).toEqual([0, 650000])
 })
 
 test('move money to savings', async () => {

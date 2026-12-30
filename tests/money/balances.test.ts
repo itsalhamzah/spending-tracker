@@ -107,7 +107,7 @@ describe('computeBalances', () => {
     expect(computeBalances(i).savings[1].balance).toBe(990)
     i.usdToIqd = null
     const b = computeBalances(i)
-    expect(b.savings[1].balance).toBe(1000) // no rate: receipt reduces by 0
+    expect(b.savings[1].balance).toBe(990) // its own dollars, which need no rate
     expect(b.savings[1].balance_iqd).toBe(0)
   })
 

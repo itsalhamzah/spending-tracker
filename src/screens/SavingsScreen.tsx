@@ -65,8 +65,8 @@ export function SavingsScreen() {
     busy,
     updateBalance: (row: SavingsBalance, actual) => guarded(async () => {
       const diff = roundMoney(actual - row.balance, row.place.currency)
-      if (diff === 0) return 'No change'
       const saved = await recordMove({ type: 'update', place: row.place, amount: diff, note: 'Balance update', usdToIqd, date: today })
+      if (diff === 0) return 'No change' // saved all the same: it says what was counted (money/counts.ts)
       return savedRecordWithUndo('moves', saved.id, `${row.place.name} balance · ${signedAmount(diff, row.place.currency)}`)
     }),
     move: (row, type, amount) => guarded(async () => {

@@ -10,19 +10,17 @@ import { Sheet } from './Sheet'
 import { showToast } from './toast-store'
 import { cardClass, primaryButton, secondaryButton } from './ui'
 
-/** Saves what he really has, as the difference from what the app thinks he has. */
+/**
+ * Saves what he really has, as the difference from what the app thinks he has. Also when it matches: the entry of 0 says that
+ * all before it was in what he counted, so correcting an older purchase later doesn't take the money off again.
+ */
 async function saveEveryday(actual: number, everyday: number) {
   const diff = actual - everyday
-  if (diff === 0) {
-    saveSettings({ countedOn: localDate() })
-    showToast('It matches')
-    return
-  }
   const saved = await saveRecord('moves', {
     date: localDate(), type: 'update', savings_id: null, amount: diff, currency: 'IQD', fx_rate: 1, amount_iqd: diff, note: 'Balance update',
   })
   saveSettings({ countedOn: localDate() })
-  showToast(savedRecordWithUndo('moves', saved.id, `Everyday balance · ${signedAmount(diff, 'IQD')}`))
+  showToast(diff === 0 ? 'It matches' : savedRecordWithUndo('moves', saved.id, `Everyday balance · ${signedAmount(diff, 'IQD')}`))
 }
 
 export function UpdateEveryday({ everyday, onClose }: { everyday: number; onClose: () => void }) {

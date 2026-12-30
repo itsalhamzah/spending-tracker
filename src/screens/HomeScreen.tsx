@@ -17,7 +17,7 @@ import { QuickEntry } from './components/QuickEntry'
 import { Recent } from './components/Recent'
 import { Screen } from './components/Screen'
 import { SheetWarning } from './components/SheetWarning'
-import { showToast } from './components/toast-store'
+import { showToast, type ToastMessage } from './components/toast-store'
 
 const iconButton = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted active:bg-line'
 
@@ -26,7 +26,7 @@ export function HomeScreen() {
   const navigate = useNavigate()
   const balances = useBalances()
   const { hideAmounts } = useSettings()
-  const incoming = (location.state as { toast?: string } | null)?.toast
+  const incoming = (location.state as { toast?: string | ToastMessage } | null)?.toast
 
   // The message rides the history entry: show it once, then clear it there, so Back to Home doesn't show it again.
   useEffect(() => {

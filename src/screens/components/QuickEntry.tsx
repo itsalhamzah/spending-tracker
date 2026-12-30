@@ -19,6 +19,7 @@ import { useIdle } from '../../hooks/useIdle'
 import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { type LastPrice, lastPrices, priceChange, USUAL_DAYS, type UsualItem, usualItems } from '../../insights/habits'
+import { whyItStays } from '../../money/counts'
 import { RATE_MESSAGE } from '../../money/moves'
 import { methodOf, placeFor, takePlace } from '../../money/paid-from'
 import type { Settings } from '../../settings'
@@ -203,10 +204,10 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
     const receipt = await savingEntry(() => saveReceipt(bought, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday' }))
     const count = bought.items.length
-    showToast(savedWithUndo(
+    showToast({ ...savedWithUndo(
       `${count === 1 ? bought.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
       () => deleteReceipt(receipt.id),
-    ))
+    ), note: await whyItStays({ after: { table: 'receipts', row: receipt } }) })
   })
 
   /** Hands what was read over to Review, naming the parts it couldn't read. With nothing read, the text stays here. */

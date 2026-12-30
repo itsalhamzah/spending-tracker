@@ -28,6 +28,7 @@ import { DebtEntry } from './DebtEntry'
 import { type EntryDraft, entryDay, entryDraft, meantPrices, payFrom, pickCategory, pickDay, pickedCategory, putBack, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { takeToReview } from './entry-review'
 import { useGuardedSave } from './guarded-save'
+import { useKeyboardRoom } from './keyboard-room'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
 import { OddPrice } from './OddPrice'
 import { PaidFromLine } from './PaidFrom'
@@ -151,6 +152,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const needed = useIdle() || typed
   const known = useLiveQuery(() => (needed ? recall() : undefined), [needed])
   const box = useRef<HTMLTextAreaElement>(null)
+  useKeyboardRoom(box)
   const here = useRef(true)
   useEffect(() => {
     here.current = true
@@ -204,6 +206,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
     const taken = entryDraft()
     const receipt = await savingEntry(() => saveReceipt(bought, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday' }))
+    if (!entryDraft().text) box.current?.blur() // the keyboard gives way to what was saved, unless he types on
     const count = bought.items.length
     showToast(savedWithUndo(
       `${count === 1 ? bought.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
@@ -283,7 +286,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
       {!debt && typed && errors.includes(RATE_MESSAGE) && <p role="alert" className="py-1 text-sm text-warn">{RATE_MESSAGE}</p>}
       {!debt && odd.length > 0 && rested && known && <OddPrice prices={odd.map((i) => i.line_total!)} onAnswer={meantPrices} />}
       {typed ? !debt && (
-        <div className="flex gap-2 pt-1">
+        // A tap here leaves the box in use: closing the keyboard first would move the button away from under the finger.
+        <div className="entry-buttons flex gap-2 pt-1" onMouseDown={(e) => e.preventDefault()}>
           {/* Not over a receipt that is being edited: opening another there would drop it. */}
           {!reviewing && <button type="button" aria-label="Edit before saving" className={`${secondaryButton} flex-1`} onClick={() => void edit()}>Edit</button>}
           <button type="button" className={`${primaryButton} flex-[2]`} disabled={!canAdd || busy} onClick={() => void add()}>Add</button>

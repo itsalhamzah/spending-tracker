@@ -3,6 +3,8 @@ import type { Budget, Category, Item, ParsedDraft, Receipt, Source } from '../do
 import { itemsTotal } from '../domain/validate'
 import { isNewer } from '../insights/habits'
 import { COUNT_TABLES, keepCounts } from '../money/counts'
+import { rateForDinars } from '../money/day-rate'
+import { loadSettings } from '../settings'
 import { db } from './db'
 
 export interface SaveMeta {
@@ -34,7 +36,8 @@ export async function saveReceipt(draft: ParsedDraft, meta: SaveMeta): Promise<R
     const id = meta.id ?? crypto.randomUUID()
     const existing = meta.id ? await db.receipts.get(meta.id) : undefined
     const now = new Date().toISOString()
-    const fx_rate = currency === 'IQD' ? 1 : meta.fx_rate
+    const paid_from = meta.paid_from ?? existing?.paid_from ?? 'everyday'
+    const fx_rate = currency === 'IQD' ? rateForDinars(await db.savings.get(paid_from), existing?.fx_rate, loadSettings().usdToIqd) : meta.fx_rate
 
     const receipt: Receipt = {
       id,
@@ -49,7 +52,7 @@ export async function saveReceipt(draft: ParsedDraft, meta: SaveMeta): Promise<R
       // A newly attached file replaces the Drive image: clear the old link so the upload is not skipped.
       receipt_image: meta.local_image ? null : (existing?.receipt_image ?? null),
       note: meta.note ?? existing?.note ?? '',
-      paid_from: meta.paid_from ?? existing?.paid_from ?? 'everyday',
+      paid_from,
       recurring_id: meta.recurring_id !== undefined ? meta.recurring_id : (existing?.recurring_id ?? null),
       created_at: existing?.created_at ?? now,
       updated_at: now,

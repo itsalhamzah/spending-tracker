@@ -93,12 +93,18 @@ async function play(seed: number) {
   const amountIn = (currency: Currency) => (currency === 'USD' ? (1 + upTo(20_000)) / 100 : 250 * (1 + upTo(400)))
   /** What money of one currency is in a pot, in its smallest unit, at the rate it was written with. */
   const inPot = (pot: string, amount: number, currency: Currency, at: number) =>
-    pot === bank.id ? (currency === 'USD' ? units(amount, 'USD') : Math.round((amount / at) * 100)) : currency === 'USD' ? Math.round(amount * at) : amount
+    pot === bank.id ? (currency === 'USD' ? units(amount, 'USD') : Math.sign(amount) * Math.round((Math.abs(amount) / at) * 100)) : currency === 'USD' ? Math.round(amount * at) : amount
   const write = (id: string, date: string, lines: Line[], debt = false) => {
     ledger.entries.set(id, { made: ledger.entries.get(id)?.made ?? ++ledger.made, date, lines, debt })
   }
   /** Dinars out of the dollar place are worth what they were on the day they were first written down like that. */
-  const rateOf = (r: Receipt | Debt) => (r.currency === 'USD' || r.fx_rate > 1 ? r.fx_rate : rate)
+  const kept = new Map<string, number>()
+  const rateOf = (r: Receipt | Debt) => {
+    if (r.currency === 'USD') return r.fx_rate
+    if (r.paid_from === bank.id) kept.set(r.id, kept.get(r.id) ?? rate)
+    else kept.delete(r.id)
+    return kept.get(r.id) ?? 1
+  }
 
   async function purchase(existing?: Receipt) {
     const keep = existing && chance(0.6)
@@ -108,7 +114,7 @@ async function play(seed: number) {
     const paid_from = existing && chance(0.6) ? existing.paid_from : pick(pots)
     const r = await buy(amount, date, { id: existing?.id, currency, paid_from })
     receipts.set(r.id, r)
-    write(r.id, date, [{ pot: paid_from, amount: -Math.sign(amount) * inPot(paid_from, Math.abs(amount), currency, rateOf(r)) }])
+    write(r.id, date, [{ pot: paid_from, amount: -inPot(paid_from, amount, currency, rateOf(r)) }])
   }
   async function receive(existing?: Income) {
     const amount = amountIn('IQD'), date = existing && chance(0.5) ? existing.date : day()
@@ -131,8 +137,8 @@ async function play(seed: number) {
       paid_from: pick(['', ...pots]),
     })
     debts.set(saved.id, saved)
-    const sign = type === 'lent' ? -1 : 1
-    write(saved.id, saved.date, saved.paid_from === '' ? [] : [{ pot: saved.paid_from, amount: sign * inPot(saved.paid_from, saved.amount, currency, rateOf(saved)) }], true)
+    const sign = type === 'lent' ? -1 : 1, at = rateOf(saved)
+    write(saved.id, saved.date, saved.paid_from === '' ? [] : [{ pot: saved.paid_from, amount: sign * inPot(saved.paid_from, saved.amount, currency, at) }], true)
   }
   async function count() {
     const pot = pick(pots), currency = places[pot]?.currency ?? 'IQD'
@@ -210,6 +216,7 @@ async function play(seed: number) {
 
   for (let step = 0; step < STEPS; step++) {
     later((1 + upTo(chance(0.5) ? 300 : 5000)) * 60_000)
+    if (chance(0.1)) saveSettings({ usdToIqd: rate = 1200 + 5 * upTo(100) })
     await pick(weighted)()
     const pots = await potsNow()
     for (const [pot, balance] of Object.entries(pots)) expect(units(balance, places[pot]?.currency ?? 'IQD'), `seed ${seed}, step ${step}, ${places[pot]?.name ?? pot}`).toBe(ledger.balance(pot))

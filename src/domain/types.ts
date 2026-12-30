@@ -33,7 +33,7 @@ export interface Receipt {
   date: string
   store: string
   currency: Currency
-  fx_rate: number
+  fx_rate: number // dinars for a dollar; 1 for dinars, unless they came out of a dollar place (money/day-rate.ts)
   payment_method: PaymentMethod
   items_total: number
   receipt_total: number | null

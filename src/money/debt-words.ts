@@ -129,7 +129,7 @@ function happened({ type, person, amount, currency, paid_from, let_go, handed }:
 
 /** What a row does to the money he holds. For an edit, only the difference it makes; one that is new moves money now, so no count had it. */
 function changesOf({ old, type, amount, currency, amount_iqd, paid_from, date = old?.date ?? '', counts = [], places, usdToIqd }: DebtPreview): CountPlan {
-  const row = { ...old, type, amount, currency, amount_iqd, paid_from, date, fx_rate: 1, created_at: old?.created_at ?? '', deleted: false } as Debt
+  const row = { ...old, type, amount, currency, amount_iqd, paid_from, date, fx_rate: old?.fx_rate ?? 1, created_at: old?.created_at ?? '', deleted: false } as Debt
   return planCounts([{ before: old && { table: 'debts', row: old }, after: { table: 'debts', row } }], old ? counts : [], places, usdToIqd)
 }
 

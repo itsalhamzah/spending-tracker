@@ -6,7 +6,7 @@ const TABS = [
   { to: '/', label: 'Home', Icon: House, also: ['/add'] },
   { to: '/history', label: 'History', Icon: History, also: [] },
   { to: '/insights', label: 'Insights', Icon: ChartPie, also: [] },
-  { to: '/money', label: 'Money', Icon: Wallet, also: ['/savings', '/debts', '/payments', '/budgets', '/settings', '/categories'] },
+  { to: '/money', label: 'Money', Icon: Wallet, also: ['/savings', '/debts', '/payments', '/budgets', '/trips', '/settings', '/categories'] },
 ]
 
 export function TabBar() {

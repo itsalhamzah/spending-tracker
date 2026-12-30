@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
 import { listRecords } from '../../db/records'
 import { categoryHistory, deleteReceipt, itemsBetween, paymentsBetween, saveReceipt } from '../../db/repo'
-import { addDays } from '../../domain/dates'
+import { addDays, localDate } from '../../domain/dates'
 import { formatAmount, formatPlain } from '../../domain/money'
 import { turnedRound } from '../../domain/refund'
 import { type Category, type Currency, type DraftItem, type ParsedDraft, PAYMENT_METHOD_LABELS, type SavingsPlace } from '../../domain/types'
@@ -28,11 +28,12 @@ import { whyItStays } from '../../money/counts'
 import { RATE_MESSAGE } from '../../money/moves'
 import { methodOf, placeFor, takePlace } from '../../money/paid-from'
 import type { Settings } from '../../settings'
+import { afterTap, stillOffered, tripsFor } from '../../trips/list'
 import { CategoryPicker } from './CategoryPicker'
 import { DayPicker } from './DayPicker'
 import { DebtEntry } from './DebtEntry'
 import { DidYouMean } from './DidYouMean'
-import { type EntryDraft, entryDay, entryDraft, meantPrices, payFrom, pickCategory, pickDay, pickedCategory, putBack, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { type EntryDraft, entryDay, entryDraft, meantPrices, payFrom, pickCategory, pickDay, pickedCategory, putBack, savingEntry, sayTrips, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { takeToReview } from './entry-review'
 import { useGuardedSave } from './guarded-save'
 import { fitText, useKeyboardRoom } from './keyboard-room'
@@ -42,6 +43,7 @@ import { PaidFromLine } from './PaidFrom'
 import { RowAmount } from './RowAmount'
 import { savedWithUndo } from './saved-toast'
 import { showToast } from './toast-store'
+import { TripChips } from './TripChips'
 import { cardClass, primaryButton, secondaryButton } from './ui'
 
 const unread = (part: string) => `Couldn't read: ${part}`
@@ -55,16 +57,16 @@ async function usualPurchases(today: string): Promise<UsualItem[]> {
   return usualItems(items, today, 6, payments)
 }
 
-/** What reading the text needs from everything ever bought: the category and the last price of each item, the shops, what to suggest, and his savings places. */
+/** What reading the text needs from everything ever bought: the category and the last price of each item, the shops, what to suggest, his savings places, and his trips. */
 async function memory() {
-  const [history, items, receipts, places] = await Promise.all([categoryHistory(), db.items.toArray(), db.receipts.toArray(), listRecords('savings')])
+  const [history, items, receipts, places, trips] = await Promise.all([categoryHistory(), db.items.toArray(), db.receipts.toArray(), listRecords('savings'), listRecords('trips')])
   // A regular payment's "store" is its own name ("Internet"), not a place.
   const stores = [...new Set(receipts.filter((r) => !r.deleted && !r.recurring_id).map((r) => r.store.trim()).filter(Boolean))]
-  return { history, last: lastPrices(items), stores, shops: shopsUsed(receipts), bought: boughtBefore(items, receipts), places: places.filter((p) => !p.archived) }
+  return { history, last: lastPrices(items), stores, shops: shopsUsed(receipts), bought: boughtBefore(items, receipts), places: places.filter((p) => !p.archived), trips: stillOffered(trips, receipts, localDate()) }
 }
 type Memory = Awaited<ReturnType<typeof memory>>
 const NOTHING_BOUGHT: Bought = { items: [], places: [] }
-const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], shops: [], bought: NOTHING_BOUGHT, places: [] }
+const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], shops: [], bought: NOTHING_BOUGHT, places: [], trips: [] }
 /** When it can't be read, purchases can still be added, with the category their words suggest. */
 // oxlint-disable-next-line react/only-export-components -- Buy again reads its text as the box does
 export const recall = () => memory().catch(() => NO_MEMORY)
@@ -74,7 +76,7 @@ interface SmallPrice { typed: number; thousands: number; kept: boolean }
 
 /** What the text says as spending, and whether it can be added like that. */
 // oxlint-disable-next-line react/only-export-components
-export function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string, categories: CategoryList) {
+export function readEntry(draft: EntryDraft, { history, last, stores, places, trips }: Memory, settings: Settings, today: string, categories: CategoryList) {
   const said = takePlace(draft.text, places)
   const read = (text: string) => readKeepingNames(text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores, bought: (name) => last.has(name.toLowerCase()),
@@ -105,7 +107,7 @@ export function readEntry(draft: EntryDraft, { history, last, stores, places }: 
   const errors = [...draftErrors(completed, { usdRateSet: settings.usdToIqd !== null && settings.usdToIqd > 0 }), ...(needsRate ? [RATE_MESSAGE] : [])]
   const hasItems = completed.items.length > 0
   const canAdd = odd.length === 0 && entry.problems.length === 0 && hasItems && errors.length === 0
-  return { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, refund: refunded !== null }
+  return { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, trips: tripsFor(completed.date!, trips, draft.trips), refund: refunded !== null }
 }
 
 export type EntryRead = ReturnType<typeof readEntry>
@@ -184,7 +186,7 @@ function SpentEntry({ ref, onDone, autoFocus = false, plain = false, onReceived,
 
   const rested = useRested(draft.text)
   const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today, categories)
-  const { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, refund } = read(draft)
+  const { entry, smallPrices, odd, completed, currency, errors, hasItems, canAdd, place, trips, refund } = read(draft)
   const places = known?.places ?? []
   useImperativeHandle(ref, () => ({ startOn(day) { pickDay(day, entry.draft.date, today); typeOn() } }))
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
@@ -211,14 +213,14 @@ function SpentEntry({ ref, onDone, autoFocus = false, plain = false, onReceived,
 
   const add = () => run(async () => {
     const shown = pricesOf(completed)
-    const { text, completed: bought, currency, canAdd, place } = await readKnowing()
+    const { text, completed: bought, currency, canAdd, place, trips } = await readKnowing()
     if (!text.trim()) return // while it waited, another tap was quicker
     // He went on typing while it waited, or knowing his places reads it differently, or his last price of 100 stays 100 after all.
     if (text !== draft.text || !canAdd || pricesOf(bought) !== shown) throw new Error('Not added yet. Check the text and tap Add again.')
     const rate = settings.usdToIqd
     if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
     const taken = entryDraft()
-    const receipt = await savingEntry(() => saveReceipt(bought, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday' }))
+    const receipt = await savingEntry(() => saveReceipt(bought, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday', trip: trips.trip }))
     if (!entryDraft().text) box.current?.blur() // the keyboard gives way to what was saved, unless he types on
     const count = bought.items.length
     showToast({ ...savedWithUndo(
@@ -230,9 +232,9 @@ function SpentEntry({ ref, onDone, autoFocus = false, plain = false, onReceived,
 
   /** Hands the text over to Review, with what was read and the parts that couldn't be. Left without saving, Review gives it back. */
   async function edit() {
-    const { text, entry, completed, place } = await readKnowing()
+    const { text, entry, completed, place, trips } = await readKnowing()
     if (!here.current || !text.trim()) return // while it waited he left, or another tap was quicker
-    navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text', paid_from: place?.id ?? 'everyday', entry: takeToReview() } })
+    navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text', paid_from: place?.id ?? 'everyday', trip: trips.said ? trips.trip : undefined, entry: takeToReview() } })
     onDone?.()
   }
 
@@ -287,6 +289,7 @@ function SpentEntry({ ref, onDone, autoFocus = false, plain = false, onReceived,
           {hasItems && readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
         </div>
       )}
+      {!debt && hasItems && <TripChips {...trips} onTap={(id) => sayTrips(afterTap(id, trips, draft.trips))} />}
       {!debt && rested && known && <DidYouMean text={draft.text} draft={entry.draft} shops={known.shops} />}
       {!debt && rested && entry.problems.length > 0 && (
         <ul aria-label="Not read" className="space-y-1 py-1 text-sm text-warn">

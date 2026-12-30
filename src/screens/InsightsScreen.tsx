@@ -23,6 +23,7 @@ import { signedAmount } from './components/saved-toast'
 import { MonthOrYear } from './components/MonthOrYear'
 import { Screen } from './components/Screen'
 import { cardClass, Field, inputClass, secondaryButton, SectionTitle, smallButton } from './components/ui'
+import { TripsInPeriod } from './components/TripsInPeriod'
 import { BiggestPurchases, ByShop } from './components/WhereItWent'
 import { YearView } from './components/YearView'
 import { useMonthOrYear } from '../hooks/useMonthOrYear'
@@ -181,6 +182,7 @@ function MonthView({ month, today, items, income, payments, unexplained, where }
 
       <ByShop where={where} period={month} />
       <BiggestPurchases where={where} />
+      <TripsInPeriod period={month} />
 
       <SectionTitle>By day</SectionTitle>
       {paid !== 0 && <p className="-mt-1 mb-2 text-sm text-muted"><AmountText>{`Without recurring payments (${iqd(paid)}).`}</AmountText></p>}

@@ -45,8 +45,8 @@ function Body({ line: { disc, title, sub, sign = '', amount, currency, amount_iq
   )
 }
 
-/** `place`: the savings place it was paid from; nothing for everyday money. */
-export function ReceiptRow({ receipt: r, stats, place, link }: { receipt: Receipt; stats: Stats; place?: string; link: ReceiptLink }) {
+/** `place`: the savings place it was paid from; nothing for everyday money. `trip`: the name of the trip or event it belongs to. */
+export function ReceiptRow({ receipt: r, stats, place, trip, link }: { receipt: Receipt; stats: Stats; place?: string; trip?: string; link: ReceiptLink }) {
   const payment = !!r.recurring_id
   const category = useCategories().of(mainCategory(stats.byCategory))
   const title = receiptTitle(r, stats)
@@ -55,7 +55,7 @@ export function ReceiptRow({ receipt: r, stats, place, link }: { receipt: Receip
   const items = only !== undefined ? (r.store && only !== r.store ? only : '') : r.store || stats.count > 2 ? `${stats.count} items` : ''
   const line: Line = {
     disc: payment ? <Disc color={category.color}><Repeat size={ICON} /></Disc> : <CategoryDisc category={category.id} />,
-    title, sub: [payment ? 'Paid' : '', r.items_total < 0 ? 'Refund' : '', payment ? r.note : '', category.name, items, place ? `${r.items_total < 0 ? 'To' : 'From'} ${place}` : ''].filter(Boolean),
+    title, sub: [payment ? 'Paid' : '', r.items_total < 0 ? 'Refund' : '', payment ? r.note : '', category.name, items, place ? `${r.items_total < 0 ? 'To' : 'From'} ${place}` : '', trip ?? ''].filter(Boolean),
     amount: r.items_total, currency: r.currency, amount_iqd: stats.iqd, pending: r.sync_status === 'pending',
   }
   return <a href={link.hrefTo(r.id)} onClick={(e) => link.open(e, r.id)} aria-label={spoken(line)} className={rowClass}><Body line={line} /></a>

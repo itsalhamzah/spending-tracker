@@ -22,6 +22,7 @@ import { CategoryDisc } from './discs'
 import { signedAmount } from './saved-toast'
 import { cardClass, secondaryButton, SectionTitle } from './ui'
 import { BiggestPurchases, ByShop } from './WhereItWent'
+import { TripsInPeriod } from './TripsInPeriod'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
 const axisTick = { fill: CHART.tick, fontSize: 12 }
@@ -94,6 +95,7 @@ export function YearView() {
       <ByCategory spending={spending} today={today} />
       <ByShop where={where} period={String(spending.year)} />
       <BiggestPurchases where={where} />
+      <TripsInPeriod period={String(spending.year)} />
       {all && <TotalMoney records={all.records} year={spending.year} today={today} />}
       {years.length >= 3 && <EveryYear years={years} thisYear={thisYear} />}
     </>

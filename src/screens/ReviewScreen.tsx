@@ -10,7 +10,7 @@ import { formatAmount, round2, roundMoney } from '../domain/money'
 import { isRefund, turnedRound } from '../domain/refund'
 import {
   CURRENCIES, type Currency, type DraftItem, type Item, type ParsedDraft, PAYMENT_METHOD_LABELS, PAYMENT_METHODS,
-  type PaymentMethod, type Receipt, type SavingsPlace, type Source as ReceiptSource,
+  type PaymentMethod, type Receipt, type SavingsPlace, type Source as ReceiptSource, type Trip,
 } from '../domain/types'
 import { completeDraft, draftErrors, draftWarnings, itemsTotal, totalsMatch } from '../domain/validate'
 import { useObjectUrl } from '../hooks/useObjectUrl'
@@ -21,6 +21,7 @@ import { methodOf, placeFor } from '../money/paid-from'
 import { removeReceipt, undoRemove } from '../money/payments'
 import { loadSettings, type Settings } from '../settings'
 import { pushPending } from '../sync/sync'
+import { chosenFor, tripOf } from '../trips/list'
 import { Amount, AmountText } from './components/Amount'
 import { BuyAgain } from './components/BuyAgain'
 import { deletedPayment } from './components/deleted-payment'
@@ -31,6 +32,7 @@ import { deletedWithUndo } from './components/saved-toast'
 import { PaidFromField } from './components/PaidFrom'
 import { Screen } from './components/Screen'
 import { toastOnNextScreen } from './components/toast-store'
+import { TripField } from './components/TripChips'
 import { lineNumbers } from './components/typing'
 import { dangerButton, Field, inputClass, primaryButton, secondaryButton, selectClass, smallButton } from './components/ui'
 
@@ -118,7 +120,7 @@ export function ReviewScreen() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
-  const startState = location.state as { draft?: ParsedDraft; source?: ReceiptSource; from?: string; paid_from?: string; entry?: ReviewedEntry } | null
+  const startState = location.state as { draft?: ParsedDraft; source?: ReceiptSource; from?: string; paid_from?: string; trip?: string; entry?: ReviewedEntry } | null
   const receiptId = params.get('receipt')
   const settings = useMemo(() => loadSettings(), [])
   const [source, setSource] = useState<Source | 'missing' | null>(null)
@@ -134,24 +136,29 @@ export function ReviewScreen() {
   const itemNames = useLiveQuery(() => knownItemNames(), [], [])
   const stores = useLiveQuery(() => knownStores(), [], [])
   const [places, setPlaces] = useState<SavingsPlace[]>([])
+  const [trips, setTrips] = useState<Trip[]>([])
+  const [chosenTrip, setChosenTrip] = useState<string | null>(null) // null: as its day says
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       const today = localDate()
-      const places = await listRecords('savings')
+      const [places, trips] = await Promise.all([listRecords('savings'), listRecords('trips')])
       let next: Source | 'missing'
       let nextForm: Form | null = null
+      let nextTrip = startState?.trip ?? null
       if (receiptId) {
         const found = await getReceipt(receiptId)
         next = found ? { receipt: found.receipt } : 'missing'
-        if (found) nextForm = formFromReceipt(found.receipt, found.items)
+        if (found) { nextForm = formFromReceipt(found.receipt, found.items); nextTrip = chosenFor(found.receipt, trips) }
       } else {
         next = {}
         nextForm = startState?.draft ? formFromDraft(startState.draft, startState.paid_from ?? 'everyday', today, settings) : emptyForm(settings, today, places)
       }
       if (!cancelled) {
         setPlaces(places)
+        setTrips(trips)
+        setChosenTrip(nextTrip)
         setSource(next)
         setForm(nextForm)
       }
@@ -195,6 +202,7 @@ export function ReviewScreen() {
   const updateItem = (index: number, patch: Partial<FormItem>) =>
     update({ items: form.items.map((it, i) => (i === index ? { ...it, ...patch } : it)) })
   const { paid_from, refund } = form
+  const trip = chosenTrip ?? (existing?.recurring_id ? '' : tripOf(completed.date!, trips))
   const hasPlaces = paid_from !== 'everyday' || places.some((p) => !p.archived)
   /** Paying by Qi Card takes the money from the place of that name, and the other way round. Both can be changed after. */
   const payBy = (payment_method: PaymentMethod) => {
@@ -217,6 +225,7 @@ export function ReviewScreen() {
         source: existing?.source ?? startState?.source ?? 'manual',
         fx_rate: currency === 'USD' ? usdRate! : 1,
         paid_from,
+        trip,
         note: existing?.note,
         local_image: attached ?? (existing ? undefined : null),
       }))
@@ -316,6 +325,7 @@ export function ReviewScreen() {
           </Field>
           {hasPlaces && <PaidFromField places={places} value={form.paid_from} onChange={payFrom} refund={form.refund} />}
         </div>
+        <TripField trips={trips} day={completed.date!} value={trip} onChange={(id) => { setTouched(true); setChosenTrip(id) }} />
       </div>
 
       <datalist id="store-names">{stores.map((s) => <option key={s} value={s} />)}</datalist>

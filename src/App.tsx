@@ -24,6 +24,9 @@ import { screenFrom } from './update'
 
 // Charts are the heaviest part of the app; load them when Insights is opened (the service worker still precaches them).
 const InsightsScreen = lazy(screenFrom(() => import('./screens/InsightsScreen').then((m) => ({ default: m.InsightsScreen }))))
+// Opened a few times a year.
+const TripsScreen = lazy(screenFrom(() => import('./screens/TripsScreen').then((m) => ({ default: m.TripsScreen }))))
+const TripScreen = lazy(screenFrom(() => import('./screens/TripScreen').then((m) => ({ default: m.TripScreen }))))
 
 // Opening the database takes a moment, and that passes while the first screen is being drawn.
 db.open().catch(() => {}) // the first read says what is wrong
@@ -44,6 +47,8 @@ export function AppRoutes() {
         <Route path="/debts/:key" element={<DebtPersonScreen />} />
         <Route path="/payments" element={<PaymentsScreen />} />
         <Route path="/payments/:id" element={<PastPaymentsScreen />} />
+        <Route path="/trips" element={<ScreenFiles><TripsScreen /></ScreenFiles>} />
+        <Route path="/trips/:id" element={<ScreenFiles><TripScreen /></ScreenFiles>} />
         <Route path="/settings" element={<SettingsScreen />} />
         <Route path="/categories" element={<CategoriesScreen />} />
         <Route path="/review" element={<ReviewScreen />} />

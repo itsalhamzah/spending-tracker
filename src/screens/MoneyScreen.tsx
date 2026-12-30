@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { CalendarClock, ChevronRight, Gauge, HandCoins, PiggyBank, Settings } from 'lucide-react'
+import { CalendarClock, ChevronRight, Gauge, HandCoins, Luggage, PiggyBank, Settings } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { listRecords } from '../db/records'
@@ -53,7 +53,8 @@ export function MoneyScreen() {
       budgets: budgets.length, over: budgets.filter((b) => b.level === 'over').length,
     }
   }, [today])
-  if (!balances || !plans || !debts || oldRate === undefined) return <Screen title="Money" />
+  const trips = useLiveQuery(() => listRecords('trips'), [])
+  if (!balances || !plans || !debts || !trips || oldRate === undefined) return <Screen title="Money" />
 
   const { everyday, savings, savingsTotal, total } = balances
   const nothing = everyday === 0 && savings.length === 0
@@ -87,6 +88,8 @@ export function MoneyScreen() {
           alert={plans.overdue > 0 && `${plans.overdue} late`} sub={plans.payments ? count(plans.payments, 'payment', 'payments') : 'Bills, rent and subscriptions'} />
         <Row to="/budgets" icon={<Gauge size={18} />} color="#338ced" title="Budgets"
           alert={plans.over > 0 && `${plans.over} over`} sub={plans.budgets ? count(plans.budgets, 'limit', 'limits') : 'Set a limit for a month'} />
+        <Row to="/trips" icon={<Luggage size={18} />} color="#0488a6" title="Trips and events"
+          sub={trips.length ? trips.slice(0, 3).map((t) => t.name).join(', ') : 'What a trip or a wedding cost altogether'} />
         <Row to="/settings" icon={<Settings size={18} />} title="Settings"
           sub={scriptWaits ? 'Your Google script needs an update' : pending > 0 ? `${pending} waiting to sync` : 'Dollar rate, sync, defaults'} />
       </ul>

@@ -37,8 +37,11 @@ interface Lookup {
   stats: Map<string, Stats>
   places: Map<string, string> // names of the savings places, by id
   allPlaces: SavingsPlace[]
+  trips: Map<string, string> // their names, by id
 }
 const statsOf = (id: string, { stats }: Lookup) => stats.get(id) ?? NO_ITEMS
+/** The name of a trip; one that the list doesn't have, after an edit in the Sheet, goes by its id. */
+const tripName = (id: string | undefined, { trips }: Lookup) => id && (trips.get(id) ?? id)
 function placeOf(m: { type: string; savings_id: string | null }, { places }: Lookup): string {
   if (m.type === 'update' && m.savings_id === null) return 'Everyday'
   return (m.savings_id && places.get(m.savings_id)) || 'Savings'
@@ -50,7 +53,7 @@ function wordsOf(e: Entry, lookup: Lookup): { words: string[]; price: Priced } {
     case 'receipt': {
       const stats = statsOf(e.id, lookup)
       const { items_total: amount, currency, note } = e.receipt
-      return { words: [receiptTitle(e.receipt, stats), ...stats.names, note, lookup.places.get(e.receipt.paid_from) ?? ''], price: { amount, currency, amount_iqd: stats.iqd } }
+      return { words: [receiptTitle(e.receipt, stats), ...stats.names, note, lookup.places.get(e.receipt.paid_from) ?? '', tripName(e.receipt.trip, lookup) ?? ''], price: { amount, currency, amount_iqd: stats.iqd } }
     }
     case 'income': return { words: [incomeTitle(e.income)], price: e.income }
     case 'move': {
@@ -75,7 +78,7 @@ function searchedOf(e: Entry, lookup: Lookup): Searched {
 
 function EntryRow({ entry: e, lookup, link, onOpen }: { entry: Entry; lookup: Lookup; link: ReceiptLink; onOpen: (target: Target) => void }) {
   switch (e.kind) {
-    case 'receipt': return <ReceiptRow receipt={e.receipt} stats={statsOf(e.id, lookup)} place={lookup.places.get(e.receipt.paid_from)} link={link} />
+    case 'receipt': return <ReceiptRow receipt={e.receipt} stats={statsOf(e.id, lookup)} place={lookup.places.get(e.receipt.paid_from)} trip={tripName(e.receipt.trip, lookup)} link={link} />
     case 'income': return <IncomeRow income={e.income} onOpen={() => onOpen({ kind: 'income', income: e.income })} />
     case 'move': return <MoveRow move={e.move} place={placeOf(e.move, lookup)} onOpen={() => onOpen({ kind: 'move', move: e.move })} />
     case 'debt': return <DebtRow debt={e.debt} places={lookup.allPlaces} onOpen={() => onOpen({ kind: 'debt', debt: e.debt })} />
@@ -91,8 +94,8 @@ interface Loaded {
 }
 
 async function loadEntries(): Promise<Loaded> {
-  const [receipts, income, moves, debts, places, items] = await Promise.all([
-    listReceipts(), listRecords('income'), listRecords('moves'), listRecords('debts'), listRecords('savings'), db.items.toArray(),
+  const [receipts, income, moves, debts, places, trips, items] = await Promise.all([
+    listReceipts(), listRecords('income'), listRecords('moves'), listRecords('debts'), listRecords('savings'), listRecords('trips'), db.items.toArray(),
   ])
   const stats = new Map<string, Stats>()
   items.sort((a, b) => a.line - b.line)
@@ -112,7 +115,7 @@ async function loadEntries(): Promise<Loaded> {
   ].sort((a, b) => (a.date === b.date ? (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0) : a.date < b.date ? 1 : -1))
   return {
     entries, kinds: new Set(entries.map((e) => e.kind)), categories: new Set(items.map((i) => i.category)),
-    lookup: { stats, places: new Map(places.map((p) => [p.id, p.name])), allPlaces: places },
+    lookup: { stats, places: new Map(places.map((p) => [p.id, p.name])), allPlaces: places, trips: new Map(trips.map((t) => [t.id, t.name])) },
   }
 }
 
@@ -121,12 +124,14 @@ interface Filter {
   category: Category | null
   /** Exactly this shop, as Insights counts it. A regular payment of the same name isn't one. */
   shop: string | null
+  /** Exactly this trip or event, by its id, also with the regular payments in it. */
+  trip: string | null
   /** A month ('YYYY-MM') or a year ('YYYY'). */
   period: string | null
   query: string
 }
 
-function matching(entries: Entry[], lookup: Lookup, { kind, category, shop, period, query }: Filter): Entry[] {
+function matching(entries: Entry[], lookup: Lookup, { kind, category, shop, trip, period, query }: Filter): Entry[] {
   const needle = fold(query)
   const priced = amountSearch(query)
   const key = shop && shopKey(shop)
@@ -135,6 +140,7 @@ function matching(entries: Entry[], lookup: Lookup, { kind, category, shop, peri
     if (kind && e.kind !== kind) return false
     if (category && !(e.kind === 'receipt' && statsOf(e.id, lookup).byCategory.has(category))) return false
     if (key && !(e.kind === 'receipt' && !e.receipt.recurring_id && shopKey(e.receipt.store) === key)) return false
+    if (trip && !(e.kind === 'receipt' && e.receipt.trip === trip)) return false
     if (!needle) return true
     const { folded, price } = searchedOf(e, lookup)
     return folded.some((w) => w.includes(needle)) || !!priced?.(price)
@@ -178,13 +184,14 @@ export function HistoryScreen() {
   const category = params.get('category') || null
   const list = useCategories()
   const shop = params.get('shop')?.trim() || null
+  const trip = params.get('trip') || null
   const month = /^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month') : null
   const period = month ?? (/^\d{4}$/.test(params.get('year') ?? '') ? params.get('year') : null)
   const query = params.get('q') ?? ''
   // The address, and the list with it, follows a moment after the typing. Until then the box shows what was typed.
   const [typed, setTyped] = useState<string | null>(null)
   if (typed === query) setTyped(null)
-  const shown = useMemo(() => (data ? matching(data.entries, data.lookup, { kind, category, shop, period, query }) : []), [data, kind, category, shop, period, query])
+  const shown = useMemo(() => (data ? matching(data.entries, data.lookup, { kind, category, shop, trip, period, query }) : []), [data, kind, category, shop, trip, period, query])
   const { key: place } = useLocation()
   const text = typed ?? query
   const change = (values: Record<string, string | null>) => {
@@ -229,6 +236,11 @@ export function HistoryScreen() {
             <bdi className="max-w-40 truncate">{shop}</bdi><X size={14} aria-hidden="true" className="-mr-1" />
           </Chip>
         )}
+        {trip && (
+          <Chip on label={`Clear ${tripName(trip, lookup)}`} onClick={() => change({ trip: null })}>
+            <bdi className="max-w-40 truncate">{tripName(trip, lookup)}</bdi><X size={14} aria-hidden="true" className="-mr-1" />
+          </Chip>
+        )}
         {period && (
           <Chip on label={month ? `Clear month ${monthLabel(month)}` : `Clear year ${period}`} onClick={() => change({ month: null, year: null })}>
             {month ? monthLabel(month) : period}<X size={14} aria-hidden="true" className="-mr-1" />
@@ -246,7 +258,7 @@ export function HistoryScreen() {
           <Chip key={c} on={category === c} onClick={() => change({ category: category === c ? null : c, kind: null })}>{name}</Chip>
         ))}
       </Chips>
-      {(kind || category || shop || period || fold(query)) && (
+      {(kind || category || shop || trip || period || fold(query)) && (
         <p aria-label="Filtered total" className="px-1 pt-1 text-sm text-muted tabular-nums">
           {`${shown.length} ${shown.length === 1 ? 'entry' : 'entries'}`}
           {totals(shown, lookup, category).map((t) => <Fragment key={t.key}> · {t}</Fragment>)}
@@ -268,7 +280,7 @@ export function HistoryScreen() {
   return (
     <Screen title="History">
       {filters}
-      <Months key={`${kind}|${category}|${shop}|${period}|${query}`} entries={shown} place={place} lookup={lookup} category={category} onOpen={setOpen} />
+      <Months key={`${kind}|${category}|${shop}|${trip}|${period}|${query}`} entries={shown} place={place} lookup={lookup} category={category} onOpen={setOpen} />
       {/* Rows pass under the clock otherwise, above a month heading that stays put. */}
       <div aria-hidden="true" className="fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-bg" />
       {open && <RecordSheet target={open} onClose={() => setOpen(null)} onMessage={showToast} />}

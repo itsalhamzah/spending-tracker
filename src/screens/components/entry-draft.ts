@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Category } from '../../domain/types'
 import { putUsual, type Tapped } from '../../entry/usualNames'
+import type { Said } from '../../trips/list'
 
 // What is typed in the entry box lives outside React, like the toast: Home and the add sheet show the same text, and
 // closing the sheet or changing screen keeps it until it is added or cleared.
@@ -30,9 +31,11 @@ export interface EntryDraft {
   paidFrom: string | null
   /** The day he chose, and the one the text said then. Null: as the text says. `first`: chosen before anything was typed, so clearing the box keeps it. */
   day: { date: string; over: string | null; first?: boolean } | null
+  /** The trips and events he put it in or took it out of. Of the others its day decides. */
+  trips: Said
 }
 
-const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], prices: new Map(), fixes: null, paidFrom: null, day: null }
+const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], prices: new Map(), fixes: null, paidFrom: null, day: null, trips: new Map() }
 let current = EMPTY
 export const NO_ENTRY = EMPTY
 const listeners = new Set<() => void>()
@@ -65,6 +68,7 @@ export const pickCategory = (item: string, category: Category) => set({ ...curre
 export const pickedCategory = (draft: EntryDraft, item: string) => draft.picked.get(key(item))
 export const meantPrices = (answers: [number, number][]) => set({ ...current, prices: new Map([...current.prices, ...answers]) })
 export const payFrom = (paidFrom: string) => set({ ...current, paidFrom })
+export const sayTrips = (trips: Said) => set({ ...current, trips })
 /** `read` is the day in the text now. Choosing what it says already is no choice, so "today" goes on being today after midnight. */
 export const pickDay = (date: string, read: string | null, today: string) =>
   set({ ...current, day: date === (read ?? today) ? null : { date, over: read, ...(!current.text.trim() && { first: true }) } })
@@ -76,11 +80,12 @@ export const setEntry = set
 
 /** Puts what was taken out of the box back into it, before what was typed since: neither is lost, and the preview shows both. */
 export function putBack(taken: EntryDraft) {
-  const { text, picked, tapped, prices, paidFrom, day } = current
+  const { text, picked, tapped, prices, paidFrom, day, trips } = current
   set(text.trim()
     ? {
         ...taken, text: `${taken.text}, ${text}`, picked: new Map([...taken.picked, ...picked]), tapped: [...taken.tapped, ...tapped],
         prices: new Map([...taken.prices, ...prices]), paidFrom: taken.paidFrom ?? paidFrom, day: taken.day ?? day,
+        trips: new Map([...trips, ...taken.trips]),
       }
     : taken)
 }

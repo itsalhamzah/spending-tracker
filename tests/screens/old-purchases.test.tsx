@@ -58,10 +58,10 @@ test('the chosen purchases move to the card, as the balances said, and Undo take
   expect(await screen.findByRole('status')).toHaveTextContent('Moved · 2 purchases to QI Card')
   expect(await potsNow()).toEqual({ everyday: -20_000, [card.id]: 498_000 })
   expect(pushPending).toHaveBeenCalledTimes(1)
-  expect(await screen.findByRole('button', { name: LINE })).toHaveTextContent('1 purchase by Qi Card was taken from everyday money')
+  await waitFor(() => expect(screen.getByRole('button', { name: LINE })).toHaveTextContent('1 purchase by Qi Card was taken from everyday money')) // it is read again after the move
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
   await waitFor(async () => expect(await potsNow()).toEqual({ everyday: -22_000, [card.id]: 500_000 }))
-  expect(await screen.findByRole('button', { name: LINE })).toHaveTextContent('3 purchases')
+  await waitFor(() => expect(screen.getByRole('button', { name: LINE })).toHaveTextContent('3 purchases'))
 })
 
 test('with all of them moved the line is gone, and with none ticked nothing can be moved', async () => {

@@ -2,11 +2,12 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { deleteRecord, restoreRecord, saveRecord } from '../../src/db/records'
-import { deleteReceipt, getReceipt, restoreReceipt } from '../../src/db/repo'
+import { deleteReceipt, getReceipt, listReceipts, restoreReceipt } from '../../src/db/repo'
 import { addDays, localDate } from '../../src/domain/dates'
 import type { Currency, Debt, Income, Move, Receipt, Recurring, SavingsPlace } from '../../src/domain/types'
 import { deleteDebt, saveDebt } from '../../src/money/debt-actions'
 import { recordMove } from '../../src/money/moves'
+import { moveOldPurchases, oldPurchases } from '../../src/money/old-purchases'
 import { payRecurring, undoPayment } from '../../src/money/payments'
 import { saveSettings } from '../../src/settings'
 import { buy, potsNow } from './money-now'
@@ -112,7 +113,7 @@ async function play(seed: number) {
     const amount = keep ? existing.items_total : amountIn(currency) * (chance(0.1) ? -1 : 1) // sometimes a refund
     const date = existing && chance(0.6) ? existing.date : day()
     const paid_from = existing && chance(0.6) ? existing.paid_from : pick(pots)
-    const r = await buy(amount, date, { id: existing?.id, currency, paid_from })
+    const r = await buy(amount, date, { id: existing?.id, currency, paid_from, payment_method: existing?.payment_method ?? pick(['cash', 'qi'] as const) })
     receipts.set(r.id, r)
     write(r.id, date, [{ pot: paid_from, amount: -inPot(paid_from, amount, currency, rateOf(r)) }])
   }
@@ -182,6 +183,25 @@ async function play(seed: number) {
     write(r.id, r.date, [{ pot: pay_from, amount: -inPot(pay_from, 25_000, 'IQD', rateOf(r)) }])
   }
 
+  /** Purchases by Qi Card that were taken from everyday money, some of them moved to the card together. */
+  async function toCard() {
+    const some = oldPurchases(qi, await listReceipts()).filter(() => chance(0.7))
+    if (!some.length) return
+    const before = await all()
+    const { moved, undo } = await moveOldPurchases(qi, some.map((r) => r.id))
+    expect(moved).toBe(some.length)
+    if (chance(0.4)) {
+      await undo()
+      expect(await all(), `seed ${seed}`).toBe(before)
+      return
+    }
+    for (const was of some) {
+      const r = (await db.receipts.get(was.id))!
+      receipts.set(r.id, r)
+      write(r.id, r.date, [{ pot: qi.id, amount: -inPot(qi.id, r.items_total, r.currency, rateOf(r)) }])
+    }
+  }
+
   const steps: Array<[number, () => Promise<unknown> | undefined]> = [
     [6, () => purchase()],
     [5, () => (receipts.size ? purchase(one(receipts)[1]) : undefined)],
@@ -211,6 +231,7 @@ async function play(seed: number) {
     }],
     [4, count],
     [1, pay],
+    [1, toCard],
   ]
   const weighted = steps.flatMap(([weight, run]) => Array<() => Promise<unknown> | undefined>(weight).fill(run))
 

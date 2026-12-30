@@ -10,7 +10,7 @@ import { useToday } from './useToday'
 export interface DebtData extends DebtSummary {
   debts: Debt[] // newest first
   places: SavingsPlace[] // archived ones too: old rows may name them
-  counts: Move[] // the balances he counted (money/counts.ts)
+  counts: Move[] // the counted balances (money/counts.ts)
   corrected: string | null // the day he last corrected his everyday balance
   usdToIqd: number | null
   today: string

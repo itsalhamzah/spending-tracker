@@ -6,9 +6,9 @@ import { loadSettings } from '../settings'
 import { effectsOf, type Entry, EVERYDAY } from './pots'
 
 /*
- * A count is a balance he looked up himself: his cash, or what the bank says. It is saved as an `update` move with the
- * difference from what the app thought. Right after a count the balance is what he counted, and that stays so when an entry
- * from before it is corrected, added late or deleted: the money was already in what he counted. So the count changes by as
+ * A count is a balance that was looked up by hand: the cash, or what the bank says. It is saved as an `update` move with the
+ * difference from what the app thought. Right after a count the balance is what was counted, and that stays so when an entry
+ * from before it is corrected, added late or deleted: the money was already in what was counted. So the count changes by as
  * much, the other way, and what it says is missing changes with it. Rows that come from the Sheet never change a count.
  */
 
@@ -29,7 +29,7 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const potOf = (count: Move) => count.savings_id ?? EVERYDAY
 
 /**
- * Whether the count had this entry in it. A debt written down after the count is only in it when he says so ("Already
+ * Whether the count had this entry in it. A debt written down after the count is only in it when that is said ("Already
  * counted"): with a place chosen, the money moves now.
  */
 const comesBefore = ({ table, row }: Entry, count: Move): boolean =>

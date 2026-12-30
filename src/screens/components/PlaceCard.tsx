@@ -1,5 +1,5 @@
 import { Ellipsis, PiggyBank } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { shortDate } from '../../domain/dates'
 import { formatAmount, formatPlain, parseAmount, roundMoney } from '../../domain/money'
 import type { MoveType, Recurring } from '../../domain/types'
@@ -29,8 +29,8 @@ export interface PlaceActions {
   archive: (row: SavingsBalance) => Promise<boolean>
 }
 
-export function PlaceCard({ row, payments, usdToIqd, today, actions }: {
-  row: SavingsBalance; payments: Recurring[]; usdToIqd: number | null; today: string; actions: PlaceActions
+export function PlaceCard({ row, payments, usdToIqd, today, actions, children }: {
+  row: SavingsBalance; payments: Recurring[]; usdToIqd: number | null; today: string; actions: PlaceActions; children?: ReactNode
 }) {
   const { place, balance, balance_iqd } = row
   const [panel, setPanel] = useState<Panel>(null)
@@ -75,6 +75,7 @@ export function PlaceCard({ row, payments, usdToIqd, today, actions }: {
         </ul>
       )}
 
+      {children}
       <div className="mt-3 flex gap-2">
         <button type="button" className={`${smallButton} flex-1 whitespace-nowrap`} onClick={() => setPanel('update')}>Update balance</button>
         <button type="button" className={`${smallButton} flex-1 whitespace-nowrap`} onClick={() => setPanel('move')}>Move money</button>

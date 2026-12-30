@@ -44,7 +44,7 @@ test('the Sheet gets the corrected count, and a pull never corrects one itself',
   expect(await potsNow()).toEqual({ everyday: 83_000 })
   expect(await onNewPhone()).toEqual({ everyday: 83_000 })
 
-  // By hand in the Sheet he sees both rows, and the app keeps to what they say.
+  // By hand in the Sheet both rows are in view, and the app keeps to what they say.
   const item = (await db.items.toArray())[0]
   google.type('Items', item.id, 'line_total', 9000)
   await syncNow()

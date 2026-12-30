@@ -109,7 +109,7 @@ export interface DebtPreview {
   open?: boolean // a question decides the result, so it isn't said yet
   old?: Debt // the row being edited
   date?: string
-  counts?: Move[] // the balances he counted, which an edit of something from before them leaves alone
+  counts?: Move[] // the counted balances, which an edit of something from before them leaves alone
   today?: string
   places: SavingsPlace[]
   usdToIqd: number | null

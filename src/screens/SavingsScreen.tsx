@@ -10,6 +10,7 @@ import type { SavingsBalance } from '../money/balances'
 import { RATE_MESSAGE, recordMove } from '../money/moves'
 import { pushPending } from '../sync/sync'
 import { BigAmount } from './components/Amount'
+import { OldPurchases } from './components/OldPurchases'
 import { PlaceCard, type PlaceActions } from './components/PlaceCard'
 import { Screen } from './components/Screen'
 import { deletedWithUndo, savedRecordWithUndo, signedAmount } from './components/saved-toast'
@@ -98,7 +99,9 @@ export function SavingsScreen() {
       )}
       <ul className="space-y-3">
         {balances?.savings.map((row) => (
-          <PlaceCard key={row.place.id} row={row} payments={payments} usdToIqd={usdToIqd} today={today} actions={actions} />
+          <PlaceCard key={row.place.id} row={row} payments={payments} usdToIqd={usdToIqd} today={today} actions={actions}>
+            <OldPurchases row={row} everyday={balances.everyday} />
+          </PlaceCard>
         ))}
       </ul>
       {balances && (

@@ -18,6 +18,8 @@ export interface Settings {
   /** The day he last compared everyday money with what he has, also when it matched; and until when the reminder to do so stays away. */
   countedOn: string | null
   countLater: string | null
+  /** Savings places whose old purchases from everyday money are right as they are (OldPurchases.tsx). */
+  purchasesRight?: string[]
   /** Blurs every amount, for when someone else can see the screen. */
   hideAmounts: boolean
   scriptOutdated: boolean // the Google script is from before debts: they wait on the phone until it is updated

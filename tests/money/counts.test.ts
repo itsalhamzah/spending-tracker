@@ -3,9 +3,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { db } from '../../src/db/db'
 import { deleteRecord, listRecords, restoreRecord, saveRecord } from '../../src/db/records'
 import { deleteReceipt, getReceipt, restoreReceipt } from '../../src/db/repo'
+import { localDate } from '../../src/domain/dates'
 import type { Income, Move, SavingsPlace } from '../../src/domain/types'
 import { unexplainedIn } from '../../src/insights/unexplained'
-import { whyItStays } from '../../src/money/counts'
+import { COUNT_TABLES, whyItStays } from '../../src/money/counts'
 import { deleteDebt, lastCorrection, saveDebt, startsIn } from '../../src/money/debt-actions'
 import { recordMove } from '../../src/money/moves'
 import { payRecurring, undoPayment } from '../../src/money/payments'
@@ -182,6 +183,23 @@ test('undoing a payment puts back what paying it changed', async () => {
   expect([await everyday(), await amountOf(c)]).toEqual([83_000, 13_000])
   await undoPayment(bill, paid.id)
   expect([await everyday(), await amountOf(c)]).toEqual([83_000, -12_000])
+})
+
+test('a payment deleted long after the count leaves the counted balance alone, inside a transaction around it too', async () => {
+  const bill = await saveRecord('recurring', { name: 'Internet', category: 'Bills', amount: 25_000, varies: false, currency: 'IQD', every_months: 1, due_day: 5, next_due: '2026-12-05', pay_from: 'everyday', active: true })
+  const paid = await payRecurring(bill.id, { amount: 25_000, date: localDate(), fxRate: 1 })
+  vi.setSystemTime(Date.now() + 3 * 86_400_000)
+  const { everyday } = await potsNow()
+  await saveRecord('moves', { date: localDate(), type: 'update', savings_id: null, amount: -4000, currency: 'IQD', fx_rate: 1, amount_iqd: -4000, note: 'Balance update' })
+  vi.setSystemTime(Date.now() + 3 * 86_400_000)
+  const was = (await getReceipt(paid.id))!
+  const tables = ['receipts', 'items', 'recurring', ...COUNT_TABLES]
+  await db.transaction('rw', tables, () => deleteReceipt(paid.id))
+  expect((await potsNow()).everyday).toBe(everyday - 4000)
+  await db.transaction('rw', tables, () => restoreReceipt(was))
+  expect((await potsNow()).everyday).toBe(everyday - 4000)
+  await undoPayment(bill, paid.id) // Undo, tapped after a count
+  expect((await potsNow()).everyday).toBe(everyday - 4000)
 })
 
 test('missing money shrinks by just what was written down later, and a starting balance stays out of it', async () => {

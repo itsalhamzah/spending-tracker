@@ -8,6 +8,7 @@ import { CURRENCIES, type Currency, PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type
 import { usePendingCount } from '../hooks/usePendingCount'
 import { useScriptWaits } from '../hooks/useScriptWaits'
 import { useSettings } from '../hooks/useSettings'
+import { MIN_SENSIBLE_RATE } from '../money/exchange'
 import { loadSettings, saveSettings } from '../settings'
 import { pullAll, syncNow } from '../sync/sync'
 import { BackupSection } from './components/BackupSection'
@@ -20,7 +21,6 @@ import { cardClass, dangerButton, Field, inputClass, SectionTitle, secondaryButt
 type Message = { kind: 'ok' | 'error'; text: string } | null
 
 const RATE_FORMAT = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
-const MIN_SENSIBLE_RATE = 100 // IQD per USD; catches "1.31" typed for 1,310
 const pad = (n: number) => String(n).padStart(2, '0')
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 

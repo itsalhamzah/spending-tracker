@@ -126,9 +126,11 @@ async function play(seed: number) {
   async function move() {
     const place = places[pick([qi.id, bank.id])], type = pick(['to_savings', 'from_savings'] as const), sign = type === 'to_savings' ? 1 : -1
     const amount = amountIn(place.currency)
-    const m = await recordMove({ type, place, amount, note: '', usdToIqd: rate, date: localDate() })
+    // Dollars mostly change hands at a price that isn't the rate in Settings.
+    const iqd = place === bank && chance(0.6) ? 250 * (1 + upTo(2000)) : undefined
+    const m = await recordMove({ type, place, amount, note: '', usdToIqd: rate, date: localDate(), iqd })
     moves.set(m.id, m)
-    write(m.id, m.date, [{ pot: 'everyday', amount: -sign * inPot('everyday', amount, place.currency, rate) }, { pot: place.id, amount: sign * units(amount, place.currency) }])
+    write(m.id, m.date, [{ pot: 'everyday', amount: -sign * (iqd ?? inPot('everyday', amount, place.currency, rate)) }, { pot: place.id, amount: sign * units(amount, place.currency) }])
   }
   async function debt(existing?: Debt) {
     const currency = existing?.currency ?? pick(['IQD', 'USD'] as const)

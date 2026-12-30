@@ -4,9 +4,12 @@ import { shortDate } from '../../domain/dates'
 import { formatAmount, formatPlain, parseAmount, roundMoney } from '../../domain/money'
 import type { MoveType, Recurring } from '../../domain/types'
 import type { SavingsBalance } from '../../money/balances'
+import type { MoveInput } from '../../money/moves'
 import { Amount, AmountText } from './Amount'
 import { AmountInput } from './AmountInput'
 import { Disc } from './discs'
+import { useExchange } from './exchange-form'
+import { ExchangeFields, FarPrice } from './ExchangeFields'
 import { SavingsForm } from './SavingsForm'
 import { Sheet } from './Sheet'
 import { cardClass, primaryButton, secondaryButton, smallButton } from './ui'
@@ -21,10 +24,13 @@ function isShort(row: SavingsBalance, payment: Recurring, usdToIqd: number | nul
   return balance_iqd < need
 }
 
+/** What a dollar place was paid for in dinars. Nothing for a dinar place, or when the rate in Settings says it. */
+type Paid = Pick<MoveInput, 'iqd' | 'newRate'>
+
 export interface PlaceActions {
   busy: boolean
   updateBalance: (row: SavingsBalance, actual: number) => Promise<boolean>
-  move: (row: SavingsBalance, type: MoveType, amount: number) => Promise<boolean>
+  move: (row: SavingsBalance, type: MoveType, amount: number, paid: Paid) => Promise<boolean>
   edit: (row: SavingsBalance, name: string, goal: number | null) => Promise<boolean>
   archive: (row: SavingsBalance) => Promise<boolean>
 }
@@ -83,7 +89,7 @@ export function PlaceCard({ row, payments, usdToIqd, today, actions, children }:
       </div>
 
       {panel === 'update' && <UpdateSheet row={row} busy={actions.busy} onClose={close} onSave={(actual) => void submit(actions.updateBalance(row, actual))} />}
-      {panel === 'move' && <MoveSheet row={row} busy={actions.busy} onClose={close} onSave={(type, amount) => void submit(actions.move(row, type, amount))} />}
+      {panel === 'move' && <MoveSheet row={row} usdToIqd={usdToIqd} busy={actions.busy} onClose={close} onSave={(type, amount, paid) => void submit(actions.move(row, type, amount, paid))} />}
       {panel === 'more' && (
         <SavingsForm existing={place} busy={actions.busy} onClose={close} onSave={(p) => void submit(actions.edit(row, p.name, p.goal))}>
           <Archive empty={roundMoney(balance, place.currency) === 0} paysFor={mine.length > 0} busy={actions.busy} onArchive={() => void submit(actions.archive(row))} />
@@ -117,15 +123,17 @@ function UpdateSheet({ row, busy, onClose, onSave }: PanelProps & { onSave: (act
   )
 }
 
-function MoveSheet({ row, busy, onClose, onSave }: PanelProps & { onSave: (type: MoveType, amount: number) => void }) {
+function MoveSheet({ row, usdToIqd, busy, onClose, onSave }: PanelProps & { usdToIqd: number | null; onSave: (type: MoveType, amount: number, paid: Paid) => void }) {
   const { place } = row
   const [text, setText] = useState('')
   const [direction, setDirection] = useState<MoveType>('to_savings')
   const amount = parseAmount(text, place.currency)
-  const ready = amount !== null && amount > 0 && !busy
+  const exchange = useExchange(text, usdToIqd)
+  const inDollars = place.currency === 'USD'
+  const ready = amount !== null && amount > 0 && (!inDollars || exchange.ready) && !busy
   return (
-    <Sheet title="Move money" typed={text !== ''} onClose={onClose}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready) onSave(direction, amount) }}>
+    <Sheet title="Move money" typed={text !== '' || exchange.touched} onClose={onClose}>
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready) onSave(direction, amount, inDollars ? exchange.input : {}) }}>
         <Now row={row} />
         <div role="radiogroup" aria-label="Direction" className="flex gap-1 rounded-xl bg-bg p-1">
           {(['to_savings', 'from_savings'] as const).map((d) => (
@@ -136,6 +144,8 @@ function MoveSheet({ row, busy, onClose, onSave }: PanelProps & { onSave: (type:
           ))}
         </div>
         <AmountInput label="Amount" value={text} currency={place.currency} onChange={setText} autoFocus />
+        {inDollars && <ExchangeFields exchange={exchange} direction={direction} />}
+        {inDollars && <FarPrice exchange={exchange} />}
         <button type="submit" className={`${primaryButton} w-full`} disabled={!ready}>Move</button>
       </form>
     </Sheet>

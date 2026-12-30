@@ -19,6 +19,7 @@ import { type Bought, boughtBefore, suggest, type Suggestion } from '../../entry
 import { readKeepingNames } from '../../entry/usualNames'
 import { useCategories } from '../../hooks/useCategories'
 import { useIdle } from '../../hooks/useIdle'
+import { useRested } from '../../hooks/useRested'
 import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { type LastPrice, lastPrices, priceChange, USUAL_DAYS, type UsualItem, usualItems } from '../../insights/habits'
@@ -42,18 +43,7 @@ import { savedWithUndo } from './saved-toast'
 import { showToast } from './toast-store'
 import { cardClass, primaryButton, secondaryButton } from './ui'
 
-const REST_MS = 500
 const unread = (part: string) => `Couldn't read: ${part}`
-
-/** Whether the typing has paused, so questions and complaints don't flash between the digits of "taxi 5000". */
-function useRested(text: string): boolean {
-  const [rested, setRested] = useState(text)
-  useEffect(() => {
-    const t = setTimeout(() => setRested(text), REST_MS)
-    return () => clearTimeout(t)
-  }, [text])
-  return rested === text
-}
 
 /** Things bought often, for shortcuts. */
 async function usualPurchases(today: string): Promise<UsualItem[]> {

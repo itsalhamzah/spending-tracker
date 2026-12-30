@@ -9,11 +9,13 @@ import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { RATE_MESSAGE, recordMove } from '../../money/moves'
 import { AmountInput } from './AmountInput'
+import { useExchange } from './exchange-form'
+import { ExchangeFields, FarPrice } from './ExchangeFields'
 import { useGuardedSave } from './guarded-save'
 import { savedRecordWithUndo, signedAmount } from './saved-toast'
 import { Segments } from './Segments'
 import { showToast } from './toast-store'
-import { groupWhileTyping } from './typing'
+import { groupWhileTyping, inCurrency } from './typing'
 import { Field, inputClass, primaryButton, secondaryButton, selectClass } from './ui'
 
 const CURRENCY_OPTIONS = [{ value: 'IQD', label: 'IQD' }, { value: 'USD', label: 'USD' }] as const
@@ -75,7 +77,7 @@ export function ReceivedForm({ onBack, onDone }: FormProps) {
   )
 }
 
-/** Money between everyday and a savings place, in the place's currency. */
+/** Money between everyday and a savings place, in the place's currency. For dollars it also asks what they cost. */
 export function MoveForm({ onBack, onDone }: FormProps) {
   const { usdToIqd } = useSettings()
   const today = useToday()
@@ -88,13 +90,24 @@ export function MoveForm({ onBack, onDone }: FormProps) {
   const place = places?.find((p) => p.id === placeId) ?? places?.[0]
   const currency = place?.currency ?? 'IQD'
   const amount = parseAmount(text, currency)
-  const needsRate = currency === 'USD' && !(usdToIqd !== null && usdToIqd > 0)
+  const exchange = useExchange(text, usdToIqd)
+  const inDollars = currency === 'USD'
+  const ready = amount !== null && amount > 0 && (!inDollars || exchange.ready)
+
+  function choose(id: string) {
+    const next = places?.find((p) => p.id === id)?.currency ?? currency
+    setPlaceId(id)
+    if (next === currency) return // between two dollar places, what he paid stays
+    setText(inCurrency(text, next))
+    exchange.reset()
+  }
 
   const add = () => run(async () => {
-    if (!place || amount === null || amount <= 0) throw new Error('Check the amount')
-    const saved = await recordMove({ type: direction, place, amount, note, usdToIqd, date: today })
+    if (!place || !ready) throw new Error('Check the amount')
+    const saved = await recordMove({ type: direction, place, amount, note, usdToIqd, date: today, ...(inDollars && exchange.input) })
     showToast(savedRecordWithUndo('moves', saved.id, `${direction === 'to_savings' ? 'To' : 'From'} ${place.name} · ${formatAmount(amount, place.currency)}`))
     setText('')
+    exchange.reset()
     setNote('')
   })
 
@@ -106,16 +119,17 @@ export function MoveForm({ onBack, onDone }: FormProps) {
         <>
           <Segments label="Direction" name="quick-direction" options={DIRECTIONS} value={direction} onChange={setDirection} />
           <Field label="Savings place">
-            <select className={selectClass} value={place.id} onChange={(e) => setPlaceId(e.target.value)}>
+            <select className={selectClass} value={place.id} onChange={(e) => choose(e.target.value)}>
               {places.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.currency})</option>)}
             </select>
           </Field>
           <AmountInput label="Amount" value={text} currency={currency} onChange={setText} />
+          {inDollars && <ExchangeFields exchange={exchange} direction={direction} />}
           <Field label="Note">
             <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
-          {needsRate && <p role="alert" className="text-sm text-warn">{RATE_MESSAGE}</p>}
-          <button type="submit" className={`${primaryButton} w-full`} disabled={busy || amount === null || amount <= 0 || needsRate}>Add</button>
+          {inDollars && <FarPrice exchange={exchange} />}
+          <button type="submit" className={`${primaryButton} w-full`} disabled={busy || !ready}>Add</button>
         </>
       )}
     </form>

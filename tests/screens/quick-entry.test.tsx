@@ -154,13 +154,14 @@ test('Move puts money into a savings place', async () => {
   expect(m).toMatchObject({ type: 'to_savings', savings_id: bank.id, amount: 100000, amount_iqd: 100000, currency: 'IQD', date: '2026-12-01' })
 })
 
-test('Move from a USD place uses the rate, and is blocked without one', async () => {
+test('Move from a USD place uses the rate, and without one waits for the dinars', async () => {
   const usd = await saveRecord('savings', { name: 'Dollars', currency: 'USD', goal: null, archived: false })
   renderAt('/')
   await userEvent.click(await screen.findByRole('button', { name: 'Move' }))
   await userEvent.click(await screen.findByRole('radio', { name: 'From savings' }))
   await userEvent.type(screen.getByLabelText('Amount'), '20')
-  expect(screen.getByText('Set the USD → IQD rate in Settings first')).toBeInTheDocument()
+  expect(screen.getByLabelText('You got')).toHaveValue('')
+  expect(screen.queryByText('Set the USD → IQD rate in Settings first')).toBeNull()
   expect(add()).toBeDisabled()
   saveSettings({ usdToIqd: 1500 })
   await waitFor(() => expect(add()).toBeEnabled())

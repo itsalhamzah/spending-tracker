@@ -2,10 +2,11 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { db } from '../../db/db'
+import { listRecords } from '../../db/records'
 import { categoryHistory, deleteReceipt, itemsBetween, paymentsBetween, saveReceipt } from '../../db/repo'
 import { addDays, dayLabel } from '../../domain/dates'
 import { formatAmount } from '../../domain/money'
-import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS } from '../../domain/types'
+import { type Category, type Currency, type DraftItem, PAYMENT_METHOD_LABELS, type SavingsPlace } from '../../domain/types'
 import { completeDraft, draftErrors, inThousands, isOddPrice, tooSmall, withPrices } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { asLoan, parseDebtText } from '../../entry/parseDebt'
@@ -16,13 +17,15 @@ import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { type LastPrice, lastPrices, priceChange, USUAL_DAYS, type UsualItem, usualItems } from '../../insights/habits'
 import { RATE_MESSAGE } from '../../money/moves'
+import { methodOf, placeFor, takePlace } from '../../money/paid-from'
 import type { Settings } from '../../settings'
 import { CategoryPicker } from './CategoryPicker'
 import { DebtEntry } from './DebtEntry'
-import { clearEntry, type EntryDraft, entryDraft, meantPrices, pickCategory, pickedCategory, readSmallAs, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
+import { clearEntry, type EntryDraft, entryDraft, meantPrices, payFrom, pickCategory, pickedCategory, readSmallAs, savingEntry, takeSuggestion, tapUsual, typeEntry, useEntryDraft } from './entry-draft'
 import { useGuardedSave } from './guarded-save'
 import { MoveForm, ReceivedForm } from './MoneyEntry'
 import { OddPrice } from './OddPrice'
+import { PaidFromLine } from './PaidFrom'
 import { RowAmount } from './RowAmount'
 import { savedWithUndo } from './saved-toast'
 import { SmallPrice } from './SmallPrice'
@@ -51,25 +54,28 @@ async function usualPurchases(today: string): Promise<UsualItem[]> {
   return usualItems(items, today, 6, payments)
 }
 
-/** What reading the text needs from everything ever bought: the category and the last price of each item, the places, and what to suggest. */
+/** What reading the text needs from everything ever bought: the category and the last price of each item, the shops, what to suggest, and his savings places. */
 async function memory() {
-  const [history, items, receipts] = await Promise.all([categoryHistory(), db.items.toArray(), db.receipts.toArray()])
+  const [history, items, receipts, places] = await Promise.all([categoryHistory(), db.items.toArray(), db.receipts.toArray(), listRecords('savings')])
   // A regular payment's "store" is its own name ("Internet"), not a place.
   const stores = [...new Set(receipts.filter((r) => !r.deleted && !r.recurring_id).map((r) => r.store.trim()).filter(Boolean))]
-  return { history, last: lastPrices(items), stores, bought: boughtBefore(items, receipts) }
+  return { history, last: lastPrices(items), stores, bought: boughtBefore(items, receipts), places: places.filter((p) => !p.archived) }
 }
 type Memory = Awaited<ReturnType<typeof memory>>
 const NOTHING_BOUGHT: Bought = { items: [], places: [] }
-const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], bought: NOTHING_BOUGHT }
+const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], bought: NOTHING_BOUGHT, places: [] }
 /** When it can't be read, purchases can still be added, with the category their words suggest. */
 const recall = () => memory().catch(() => NO_MEMORY)
 
 /** What the text says as spending, and whether it can be added like that. */
-function readEntry(draft: EntryDraft, { history, last, stores }: Memory, settings: Settings, today: string) {
-  const entry = readKeepingNames(draft.text, {
+function readEntry(draft: EntryDraft, { history, last, stores, places }: Memory, settings: Settings, today: string) {
+  const said = takePlace(draft.text, places)
+  const entry = readKeepingNames(said.text, {
     today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores,
   }, draft.tapped)
-  const asTyped = completeDraft(entry.draft, { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
+  const place = paidFromPlace(draft, said.place ?? placeFor(entry.draft.payment_method ?? settings.defaultPayment, places), places)
+  const payment_method = (place && methodOf(place)) ?? settings.defaultPayment
+  const asTyped = completeDraft(entry.draft, { today, currency: settings.defaultCurrency, payment_method })
   const small = asTyped.items.filter((i) => tooSmall(i.line_total, asTyped.currency))
   const asking = small.length > 0 && draft.small === null
   const sized = draft.small === 'thousands' ? inThousands(asTyped) : asTyped
@@ -78,10 +84,18 @@ function readEntry(draft: EntryDraft, { history, last, stores }: Memory, setting
     && entry.draft.items[n].line_total !== null && !draft.prices.has(i.line_total!) && last.get(i.item.trim().toLowerCase())?.unit_price !== i.unit_price)
   const completed = withPrices(sized, draft.prices)
   const currency: Currency = completed.currency ?? settings.defaultCurrency
-  const errors = draftErrors(completed, { usdRateSet: settings.usdToIqd !== null && settings.usdToIqd > 0 })
+  // A place that counts dollars needs the rate too, to know how many the dinars were.
+  const needsRate = completed.items.length > 0 && place?.currency === 'USD' && currency !== 'USD' && !(settings.usdToIqd !== null && settings.usdToIqd > 0)
+  const errors = [...draftErrors(completed, { usdRateSet: settings.usdToIqd !== null && settings.usdToIqd > 0 }), ...(needsRate ? [RATE_MESSAGE] : [])]
   const hasItems = completed.items.length > 0
   const canAdd = !asking && odd.length === 0 && entry.problems.length === 0 && hasItems && errors.length === 0
-  return { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd }
+  return { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd, place }
+}
+
+/** The place the money comes from: the one he picked, or else the one he said. Null is everyday money. */
+function paidFromPlace({ paidFrom }: EntryDraft, said: SavingsPlace | null, places: SavingsPlace[]): SavingsPlace | null {
+  if (paidFrom === null) return said
+  return paidFrom === 'everyday' ? null : (places.find((p) => p.id === paidFrom) ?? said)
 }
 
 interface EntryProps {
@@ -139,7 +153,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
 
   const rested = useRested(draft.text)
   const read = (draft: EntryDraft) => readEntry(draft, known ?? NO_MEMORY, settings, today)
-  const { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd } = read(draft)
+  const { entry, small, asking, odd, completed, currency, errors, hasItems, canAdd, place } = read(draft)
+  const places = known?.places ?? []
   // "I lent Ali 20,000" isn't spending: it is said back as a debt, with its own Add.
   const debt = typed && entry.isDebt ? parseDebtText(draft.text, { today }) : null
   const loan = typed && rested && !debt ? asLoan(draft.text, { today }) : null
@@ -149,7 +164,8 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   const readToo = [
     entry.draft.store && `at ${entry.draft.store}`,
     entry.draft.date && dayLabel(entry.draft.date, today),
-    entry.draft.payment_method && PAYMENT_METHOD_LABELS[entry.draft.payment_method],
+    // Not "Qi Card" beside "From QI Card".
+    entry.draft.payment_method && !(place && methodOf(place) === entry.draft.payment_method) && PAYMENT_METHOD_LABELS[entry.draft.payment_method],
   ].filter(Boolean).join(' · ')
 
   /** The text as it is now, read with all he bought before. A tap waits for that, so no category is saved that was guessed without it. */
@@ -160,13 +176,13 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
   }
 
   const add = () => run(async () => {
-    const { text, completed, currency, canAdd } = await readKnowing()
+    const { text, completed, currency, canAdd, place } = await readKnowing()
     if (!text.trim()) return // while it waited, another tap was quicker
     // He went on typing while it waited, or knowing his places reads it differently.
     if (text !== draft.text || !canAdd) throw new Error('Not added yet. Check the text and tap Add again.')
     const rate = settings.usdToIqd
     if (currency === 'USD' && (rate === null || rate <= 0)) throw new Error(RATE_MESSAGE)
-    const receipt = await savingEntry(() => saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: 'everyday' }))
+    const receipt = await savingEntry(() => saveReceipt(completed, { source: 'text', fx_rate: currency === 'USD' ? (rate ?? 1) : 1, paid_from: place?.id ?? 'everyday' }))
     const count = completed.items.length
     showToast(savedWithUndo(
       `${count === 1 ? completed.items[0].item : `${count} items`} · ${formatAmount(receipt.items_total, receipt.currency)}`,
@@ -176,10 +192,10 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
 
   /** Hands what was read over to Review, naming the parts it couldn't read. With nothing read, the text stays here. */
   async function edit() {
-    const { text, entry, completed, hasItems } = await readKnowing()
+    const { text, entry, completed, hasItems, place } = await readKnowing()
     if (!here.current || !text.trim()) return // while it waited he left, or another tap was quicker
     if (hasItems) {
-      navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text' } })
+      navigate('/review', { state: { draft: { ...completed, warnings: entry.problems.map(unread) }, source: 'text', paid_from: place?.id ?? 'everyday' } })
       clearEntry()
     } else navigate('/review')
     onDone?.()
@@ -228,7 +244,12 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
           {completed.items.map((it, i) => <PreviewRow key={i} item={it} category={known || pickedCategory(draft, it.item) ? it.category : null} currency={currency} last={known?.last.get(it.item.trim().toLowerCase())} />)}
         </ul>
       )}
-      {!debt && hasItems && readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
+      {!debt && hasItems && (readToo || places.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          {places.length > 0 && <PaidFromLine places={places} value={place?.id ?? 'everyday'} onChange={payFrom} />}
+          {readToo && <p aria-label="Also read" className="pb-1 text-sm text-muted">{readToo}</p>}
+        </div>
+      )}
       {!debt && rested && entry.problems.length > 0 && (
         <ul aria-label="Not read" className="space-y-1 py-1 text-sm text-warn">
           {entry.problems.map((p, i) => <li key={i}>{unread(p)}</li>)}

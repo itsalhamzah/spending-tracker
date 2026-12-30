@@ -48,7 +48,7 @@ function wordsOf(e: Entry, lookup: Lookup): { words: string[]; price: Priced } {
     case 'receipt': {
       const stats = statsOf(e.id, lookup)
       const { items_total: amount, currency, note } = e.receipt
-      return { words: [receiptTitle(e.receipt, stats), ...stats.names, note], price: { amount, currency, amount_iqd: stats.iqd } }
+      return { words: [receiptTitle(e.receipt, stats), ...stats.names, note, lookup.places.get(e.receipt.paid_from) ?? ''], price: { amount, currency, amount_iqd: stats.iqd } }
     }
     case 'income': return { words: [incomeTitle(e.income)], price: e.income }
     case 'move': {
@@ -73,7 +73,7 @@ function searchedOf(e: Entry, lookup: Lookup): Searched {
 
 function EntryRow({ entry: e, lookup, link, onOpen }: { entry: Entry; lookup: Lookup; link: ReceiptLink; onOpen: (target: Target) => void }) {
   switch (e.kind) {
-    case 'receipt': return <ReceiptRow receipt={e.receipt} stats={statsOf(e.id, lookup)} link={link} />
+    case 'receipt': return <ReceiptRow receipt={e.receipt} stats={statsOf(e.id, lookup)} place={lookup.places.get(e.receipt.paid_from)} link={link} />
     case 'income': return <IncomeRow income={e.income} onOpen={() => onOpen({ kind: 'income', income: e.income })} />
     case 'move': return <MoveRow move={e.move} place={placeOf(e.move, lookup)} onOpen={() => onOpen({ kind: 'move', move: e.move })} />
     case 'debt': return <DebtRow debt={e.debt} places={lookup.allPlaces} onOpen={() => onOpen({ kind: 'debt', debt: e.debt })} />

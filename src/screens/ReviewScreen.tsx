@@ -3,20 +3,24 @@ import { AlertTriangle, CircleX, FileText, Image as ImageIcon, Paperclip, Plus, 
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { compressImage } from '../capture/image'
+import { listRecords } from '../db/records'
 import { deleteReceipt, getReceipt, knownItemNames, knownStores, restoreReceipt, saveReceipt } from '../db/repo'
 import { localDate } from '../domain/dates'
 import { formatAmount, round2, roundMoney } from '../domain/money'
 import {
   CURRENCIES, type Currency, type DraftItem, type Item, type ParsedDraft, PAYMENT_METHOD_LABELS, PAYMENT_METHODS,
-  type PaymentMethod, type Receipt, type Source as ReceiptSource,
+  type PaymentMethod, type Receipt, type SavingsPlace, type Source as ReceiptSource,
 } from '../domain/types'
 import { completeDraft, draftErrors, draftWarnings, itemsTotal, totalsMatch } from '../domain/validate'
 import { useObjectUrl } from '../hooks/useObjectUrl'
+import { RATE_MESSAGE } from '../money/moves'
+import { methodOf, placeFor } from '../money/paid-from'
 import { loadSettings, type Settings } from '../settings'
 import { pushPending } from '../sync/sync'
 import { Amount, AmountText } from './components/Amount'
 import { type FormItem, ItemRow } from './components/ItemRow'
 import { deletedWithUndo } from './components/saved-toast'
+import { PaidFromField } from './components/PaidFrom'
 import { Screen } from './components/Screen'
 import { toastOnNextScreen } from './components/toast-store'
 import { lineNumbers } from './components/typing'
@@ -27,6 +31,7 @@ interface Form {
   date: string
   currency: Currency
   payment_method: PaymentMethod
+  paid_from: string
   receipt_total: number | null
   items: FormItem[]
   warnings: string[]
@@ -40,13 +45,13 @@ function emptyItem(currency: Currency): FormItem {
   return { key: newKey(), item: '', original_text: null, unit: 'pc', category: 'Other', ...lineNumbers({ quantity: 1, unit_price: null, line_total: null }, currency) }
 }
 
-function emptyForm(settings: Settings, today: string): Form {
-  return { store: '', date: today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment, receipt_total: null, items: [emptyItem(settings.defaultCurrency)], warnings: [] }
+function emptyForm(settings: Settings, today: string, places: SavingsPlace[]): Form {
+  return { store: '', date: today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment, paid_from: placeFor(settings.defaultPayment, places)?.id ?? 'everyday', receipt_total: null, items: [emptyItem(settings.defaultCurrency)], warnings: [] }
 }
 
 function formFromReceipt(r: Receipt, items: Item[]): Form {
   return {
-    store: r.store, date: r.date, currency: r.currency, payment_method: r.payment_method, receipt_total: r.receipt_total, warnings: [],
+    store: r.store, date: r.date, currency: r.currency, payment_method: r.payment_method, paid_from: r.paid_from, receipt_total: r.receipt_total, warnings: [],
     items: items.map((i) => ({
       key: i.id, item: i.item, original_text: i.original_text, unit: i.unit, category: i.category,
       ...lineNumbers({ quantity: i.quantity, unit_price: i.unit_price, line_total: i.line_total }, r.currency),
@@ -54,10 +59,10 @@ function formFromReceipt(r: Receipt, items: Item[]): Form {
   }
 }
 
-function formFromDraft(d: ParsedDraft, today: string, settings: Settings): Form {
+function formFromDraft(d: ParsedDraft, paid_from: string, today: string, settings: Settings): Form {
   const currency = d.currency ?? settings.defaultCurrency
   return {
-    store: d.store ?? '', date: d.date ?? today, currency, payment_method: d.payment_method ?? settings.defaultPayment,
+    store: d.store ?? '', date: d.date ?? today, currency, payment_method: d.payment_method ?? settings.defaultPayment, paid_from,
     receipt_total: d.receipt_total, warnings: d.warnings,
     items: d.items.map((i) => ({
       key: newKey(), item: i.item, original_text: i.original_text, unit: i.unit, category: i.category,
@@ -99,7 +104,7 @@ export function ReviewScreen() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
-  const startState = location.state as { draft?: ParsedDraft; source?: ReceiptSource; from?: string } | null
+  const startState = location.state as { draft?: ParsedDraft; source?: ReceiptSource; from?: string; paid_from?: string } | null
   const receiptId = params.get('receipt')
   const settings = useMemo(() => loadSettings(), [])
   const [source, setSource] = useState<Source | 'missing' | null>(null)
@@ -112,11 +117,13 @@ export function ReviewScreen() {
   const [attachError, setAttachError] = useState<string | null>(null)
   const itemNames = useLiveQuery(() => knownItemNames(), [], [])
   const stores = useLiveQuery(() => knownStores(), [], [])
+  const [places, setPlaces] = useState<SavingsPlace[]>([])
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
       const today = localDate()
+      const places = await listRecords('savings')
       let next: Source | 'missing'
       let nextForm: Form | null = null
       if (receiptId) {
@@ -125,9 +132,10 @@ export function ReviewScreen() {
         if (found) nextForm = formFromReceipt(found.receipt, found.items)
       } else {
         next = {}
-        nextForm = startState?.draft && startState.draft.items.length > 0 ? formFromDraft(startState.draft, today, settings) : emptyForm(settings, today)
+        nextForm = startState?.draft && startState.draft.items.length > 0 ? formFromDraft(startState.draft, startState.paid_from ?? 'everyday', today, settings) : emptyForm(settings, today, places)
       }
       if (!cancelled) {
+        setPlaces(places)
         setSource(next)
         setForm(nextForm)
       }
@@ -157,6 +165,8 @@ export function ReviewScreen() {
   const usdRate = existing?.currency === 'USD' ? existing.fx_rate : settings.usdToIqd
   const completed = completeDraft(toDraft(form), { today: localDate(), currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
   const errors = draftErrors(completed, { usdRateSet: usdRate !== null && usdRate > 0 })
+  // A place that counts dollars needs the rate too, to know how many the dinars were.
+  if (places.some((p) => p.id === form.paid_from && p.currency === 'USD') && !settings.usdToIqd && !errors.includes(RATE_MESSAGE)) errors.push(RATE_MESSAGE)
   const found = draftWarnings({ ...completed, items: completed.items.map((i) => (fits(i) ? { ...i, unit_price: null } : i)) })
   // "Line 2: …" is shown in that line, the rest below the total.
   const lineWarnings = (index: number) => found.filter((w) => w.startsWith(`Line ${index + 1}: `)).map((w) => w.replace(/^Line \d+: /, ''))
@@ -168,6 +178,17 @@ export function ReviewScreen() {
   const update = (patch: Partial<Form>) => { setTouched(true); setForm({ ...form, ...patch }) }
   const updateItem = (index: number, patch: Partial<FormItem>) =>
     update({ items: form.items.map((it, i) => (i === index ? { ...it, ...patch } : it)) })
+  const { paid_from } = form
+  const hasPlaces = paid_from !== 'everyday' || places.some((p) => !p.archived)
+  /** Paying by Qi Card takes the money from the place of that name, and the other way round. Both can be changed after. */
+  const payBy = (payment_method: PaymentMethod) => {
+    const before = placeFor(form.payment_method, places), now = placeFor(payment_method, places)
+    update({ payment_method, paid_from: now?.id ?? (form.paid_from === before?.id ? 'everyday' : form.paid_from) })
+  }
+  const payFrom = (paid_from: string) => {
+    const place = places.find((p) => p.id === paid_from)
+    update({ paid_from, payment_method: (place && methodOf(place)) ?? form.payment_method })
+  }
   const switchCurrency = (to: Currency) => update({ currency: to, items: form.items.map((it) => ({ ...it, ...lineNumbers(it.exact, to, it.leads) })) })
 
   async function save() {
@@ -179,6 +200,7 @@ export function ReviewScreen() {
         id: existing?.id,
         source: existing?.source ?? startState?.source ?? 'manual',
         fx_rate: currency === 'USD' ? usdRate! : 1,
+        paid_from,
         note: existing?.note,
         local_image: attached ?? (existing ? undefined : null),
       })
@@ -255,11 +277,14 @@ export function ReviewScreen() {
             </select>
           </Field>
         </div>
-        <Field label="Payment">
-          <select className={selectClass} value={form.payment_method} onChange={(e) => update({ payment_method: e.target.value as PaymentMethod })}>
-            {PAYMENT_METHODS.map((p) => <option key={p} value={p}>{PAYMENT_METHOD_LABELS[p]}</option>)}
-          </select>
-        </Field>
+        <div className={hasPlaces ? 'grid grid-cols-2 gap-3' : ''}>
+          <Field label="Payment">
+            <select className={selectClass} value={form.payment_method} onChange={(e) => payBy(e.target.value as PaymentMethod)}>
+              {PAYMENT_METHODS.map((p) => <option key={p} value={p}>{PAYMENT_METHOD_LABELS[p]}</option>)}
+            </select>
+          </Field>
+          {hasPlaces && <PaidFromField places={places} value={form.paid_from} onChange={payFrom} />}
+        </div>
       </div>
 
       <datalist id="store-names">{stores.map((s) => <option key={s} value={s} />)}</datalist>

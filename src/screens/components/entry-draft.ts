@@ -25,9 +25,11 @@ export interface EntryDraft {
   /** His answers about odd prices like 5,003: the price typed, and the one he meant. They count until the box is empty. */
   prices: ReadonlyMap<number, number>
   fixes: DebtFixes | null
+  /** Where he said the money comes from, 'everyday' or a savings id. Null: as the text says. */
+  paidFrom: string | null
 }
 
-const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], small: null, prices: new Map(), fixes: null }
+const EMPTY: EntryDraft = { text: '', picked: new Map(), tapped: [], small: null, prices: new Map(), fixes: null, paidFrom: null }
 let current = EMPTY
 const listeners = new Set<() => void>()
 function set(next: EntryDraft) {
@@ -59,6 +61,7 @@ export const pickCategory = (item: string, category: Category) => set({ ...curre
 export const pickedCategory = (draft: EntryDraft, item: string) => draft.picked.get(key(item))
 export const readSmallAs = (small: EntryDraft['small']) => set({ ...current, small })
 export const meantPrices = (answers: [number, number][]) => set({ ...current, prices: new Map([...current.prices, ...answers]) })
+export const payFrom = (paidFrom: string) => set({ ...current, paidFrom })
 export const fixDebt = (fixes: DebtFixes) => set({ ...current, fixes })
 export const clearEntry = () => set(EMPTY)
 

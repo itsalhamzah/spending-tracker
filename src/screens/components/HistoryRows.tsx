@@ -45,7 +45,8 @@ function Body({ line: { disc, title, sub, sign = '', amount, currency, amount_iq
   )
 }
 
-export function ReceiptRow({ receipt: r, stats, link }: { receipt: Receipt; stats: Stats; link: ReceiptLink }) {
+/** `place`: the savings place it was paid from; nothing for everyday money. */
+export function ReceiptRow({ receipt: r, stats, place, link }: { receipt: Receipt; stats: Stats; place?: string; link: ReceiptLink }) {
   const payment = !!r.recurring_id
   const category = mainCategory(stats.byCategory)
   const title = receiptTitle(r, stats)
@@ -54,7 +55,7 @@ export function ReceiptRow({ receipt: r, stats, link }: { receipt: Receipt; stat
   const items = only !== undefined ? (r.store && only !== r.store ? only : '') : r.store || stats.count > 2 ? `${stats.count} items` : ''
   const line: Line = {
     disc: payment ? <Disc color={CATEGORY_COLORS[category]}><Repeat size={ICON} /></Disc> : <CategoryDisc category={category} />,
-    title, sub: [payment ? 'Paid' : '', payment ? r.note : '', category, items].filter(Boolean),
+    title, sub: [payment ? 'Paid' : '', payment ? r.note : '', category, items, place ? `From ${place}` : ''].filter(Boolean),
     amount: r.items_total, currency: r.currency, amount_iqd: stats.iqd, pending: r.sync_status === 'pending',
   }
   return <a href={link.hrefTo(r.id)} onClick={(e) => link.open(e, r.id)} aria-label={spoken(line)} className={rowClass}><Body line={line} /></a>

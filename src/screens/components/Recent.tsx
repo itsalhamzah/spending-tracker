@@ -72,7 +72,7 @@ export function Recent({ children }: { children: ReactNode }) {
             <ul className="divide-y divide-line">
               {data.entries.filter((e) => e.date === day).map((e) => (
                 <li key={e.id}>
-                  {e.kind === 'receipt' && <ReceiptRow receipt={e.receipt} stats={data.stats.get(e.id) ?? NO_ITEMS} link={link} />}
+                  {e.kind === 'receipt' && <ReceiptRow receipt={e.receipt} stats={data.stats.get(e.id) ?? NO_ITEMS} place={data.places.get(e.receipt.paid_from)} link={link} />}
                   {e.kind === 'income' && <IncomeRow income={e.income} onOpen={() => setOpen({ kind: 'income', income: e.income })} />}
                   {e.kind === 'debt' && <DebtRow debt={e.debt} places={data.allPlaces} onOpen={() => setOpen({ kind: 'debt', debt: e.debt })} />}
                   {e.kind === 'move' && (

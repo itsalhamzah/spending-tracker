@@ -252,7 +252,7 @@ export function tokenize(text: string, today: string): Tokens {
     if (lw === 'card' && ws[i - 1]?.lw === 'qi') { i++; continue } // "Qi card"
     if (method && !(lw === 'card' && isCardBought(clause(), isPrice))) {
       payment = method
-      for (const before of [['credit', 'debit', 'bank', 'visa', 'master'], ['my', 'a', 'the'], ['by', 'with', 'in', 'using', 'via', 'on', 'through']]) if (isWord(prev(), ...before)) toks.pop()
+      for (const before of [['credit', 'debit', 'bank', 'visa', 'master'], ['my', 'a', 'the'], ['by', 'with', 'in', 'using', 'via', 'on', 'through', 'from']]) if (isWord(prev(), ...before)) toks.pop()
       i = zain ?? i + 1
       continue
     }

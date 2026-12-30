@@ -1,5 +1,5 @@
 // The real apps-script/*.js running over a pretend Google: a Sheet, a Drive folder and mail that live in memory.
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import vm from 'node:vm'
 
 type Cell = unknown
@@ -49,8 +49,11 @@ export class Google {
   /** Set to make copying the Sheet fail. */
   copyFails: string | null = null
   #context: vm.Context
+  /** Where the script comes from. A file that isn't there is taken from apps-script/. Set it to update the script. */
+  scripts: string
 
-  constructor() {
+  constructor(scripts = 'apps-script') {
+    this.scripts = scripts
     const pad = (n: number) => String(n).padStart(2, '0')
     const now = () => this.now
     const folder = (id: string) => ({ getId: () => id, getUrl: () => `drive://${id}`, isTrashed: () => false })
@@ -80,7 +83,8 @@ export class Google {
 
   /** Every request is a new run of the script, so what it remembers between its functions starts empty. */
   #run(code: string, more: object = {}): unknown {
-    const source = ['Sheet.js', 'Drive.js', 'Reminders.js', 'Backup.js', 'Code.js'].map((f) => readFileSync(`apps-script/${f}`, 'utf8')).join('\n')
+    const from = (f: string) => (existsSync(`${this.scripts}/${f}`) ? this.scripts : 'apps-script')
+    const source = ['Sheet.js', 'Drive.js', 'Reminders.js', 'Backup.js', 'Code.js'].map((f) => readFileSync(`${from(f)}/${f}`, 'utf8')).join('\n')
     return vm.runInContext(`(function () { ${source}\n return ${code} })()`, Object.assign(this.#context, more))
   }
   dailyCheck() { this.#run('dailyCheck()') }

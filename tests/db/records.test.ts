@@ -96,3 +96,34 @@ test('version 3 adds debts and keeps what was there', async () => {
   expect(await db.income.get('i1')).toMatchObject({ amount: 50000 })
   expect(await db.debts.count()).toBe(0)
 })
+
+test('version 4 adds the categories and keeps everything of a version 3 database', async () => {
+  await db.delete()
+  const old = new Dexie('spending')
+  old.version(3).stores({
+    receipts: 'id, date, sync_status, deleted',
+    items: 'id, receipt_id, date, item, category',
+    budgets: 'category, sync_status',
+    income: 'id, date, sync_status',
+    savings: 'id, sync_status',
+    moves: 'id, date, savings_id, sync_status',
+    recurring: 'id, next_due, sync_status',
+    debts: 'id, date, sync_status',
+  })
+  const rows: Record<string, object> = {
+    receipts: { id: 'r1', date: '2026-12-01', store: 'Shop', items_total: 5000, sync_status: 'pending', deleted: false, paid_from: 'everyday' },
+    items: { id: 'x1', receipt_id: 'r1', date: '2026-12-01', item: 'Bread', category: 'Groceries', amount_iqd: 5000, line: 0 },
+    budgets: { category: 'Food', monthly_limit_iqd: 50000, sync_status: 'synced' },
+    income: { ...income, id: 'i1', sync_status: 'pending', deleted: false },
+    savings: { id: 's1', name: 'Bank', sync_status: 'synced', deleted: false },
+    moves: { id: 'm1', date: '2026-12-01', savings_id: 's1', amount: 5, sync_status: 'synced', deleted: true },
+    recurring: { id: 'p1', name: 'Internet', category: 'Bills', next_due: '2027-01-05', sync_status: 'synced', deleted: false },
+    debts: { id: 'd1', date: '2026-12-01', person: 'Ali', sync_status: 'pending', deleted: false },
+  }
+  for (const [table, row] of Object.entries(rows)) await old.table(table).put(row)
+  old.close()
+  await db.open()
+  for (const [table, row] of Object.entries(rows)) expect(await db.table(table).toArray()).toEqual([row])
+  expect(await db.categories.count()).toBe(0)
+  expect(await db.items.where('category').equals('Groceries').count()).toBe(1)
+})

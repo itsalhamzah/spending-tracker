@@ -26,6 +26,7 @@ const sheet = () => ({
   moves: [{ id: 'M1', date: '2026-11-02', type: 'to_savings', savings_id: 'S1', amount: 20, currency: 'USD', fx_rate: 1500, amount_iqd: 30000, note: '', ...stamps }],
   recurring: [{ id: 'P1', name: 'Internet', category: 'Bills', amount: 45000, varies: false, currency: 'IQD', every_months: 1, due_day: 12, next_due: '2026-12-12', pay_from: 'everyday', active: true, ...stamps }],
   debts: [{ id: 'D1', date: '2026-11-03', person: 'Ali', type: 'lent', amount: 20000, currency: 'IQD', fx_rate: 1, amount_iqd: 20000, due: null, paid_from: 'everyday', let_go: false, note: '', ...stamps }],
+  categories: [{ id: 'Travel', name: 'Trips', color: '#0488a6', icon: 'plane', position: 80, hidden: false, ...stamps }],
   skipped: 0,
 })
 type Sheet = ReturnType<typeof sheet>
@@ -37,7 +38,7 @@ const pull = async (data: Partial<Sheet>) => {
 /** The sheet with one row changed, removed or added by `edit`. */
 const edited = (edit: (s: any) => void): Sheet => { const s = sheet(); edit(s); return s }
 
-const TABLES = ['receipts', 'items', 'budgets', 'income', 'savings', 'moves', 'recurring', 'debts']
+const TABLES = ['receipts', 'items', 'budgets', 'income', 'savings', 'moves', 'recurring', 'debts', 'categories']
 const everything = async () => Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, await db.table(t).toArray()])))
 const linesOf = async (id: string) => (await db.items.where('receipt_id').equals(id).toArray()).sort((x, y) => x.line - y.line).map((i) => [i.line, i.id])
 

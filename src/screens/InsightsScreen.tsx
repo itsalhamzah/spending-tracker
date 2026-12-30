@@ -9,8 +9,9 @@ import { itemsBetween, knownItemNames, paymentsBetween } from '../db/repo'
 import { addMonths, monthLabel, shortDate, weekdayDate } from '../domain/dates'
 import { formatAmount, formatPlain } from '../domain/money'
 import type { Income, Item } from '../domain/types'
+import { useCategories } from '../hooks/useCategories'
 import { useSettings } from '../hooks/useSettings'
-import { CATEGORY_COLORS, CHART, compactNumber } from '../insights/colors'
+import { CHART, compactNumber } from '../insights/colors'
 import { categoryChange, comparedWith, priceMoves } from '../insights/habits'
 import { type PricePoint, priceHistory, purchasesOf } from '../insights/prices'
 import { monthlySummary } from '../insights/summary'
@@ -94,6 +95,7 @@ function MonthView({ month, today, items, income, payments, unexplained }: {
   month: string; today: string; items: Item[]; income: Income[]; payments: Set<string>; unexplained: number
 }) {
   const { hideAmounts } = useSettings()
+  const categories = useCategories()
   const label = monthLabel(month)
   const summary = monthlySummary(items, month, income)
   const change = categoryChange(items, month, today)
@@ -144,13 +146,13 @@ function MonthView({ month, today, items, income, payments, unexplained }: {
                 <CategoryDisc category={c.category} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
-                    <span className="min-w-0 flex-1 truncate font-medium">{c.category}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium">{categories.of(c.category).name}</span>
                     <span className="amount font-medium tabular-nums">{formatPlain(c.total_iqd, 'IQD')}<span className="sr-only"> IQD</span></span>
                     <span className="w-10 text-right text-sm tabular-nums text-muted">{c.total_iqd > 0 && `${Math.round((c.total_iqd / whole) * 100)}%`}</span>
                   </span>
                   <span className="mt-1 flex items-center gap-2">
                     <span aria-hidden="true" className="h-2 flex-1 overflow-hidden rounded-full bg-line">
-                      {c.total_iqd > 0 && <span className="block h-full min-w-1 rounded-full" style={{ width: `${(c.total_iqd / longest) * 100}%`, background: CATEGORY_COLORS[c.category] }} />}
+                      {c.total_iqd > 0 && <span className="block h-full min-w-1 rounded-full" style={{ width: `${(c.total_iqd / longest) * 100}%`, background: categories.of(c.category).color }} />}
                     </span>
                     <Change delta={delta} before={before} against={against} />
                   </span>

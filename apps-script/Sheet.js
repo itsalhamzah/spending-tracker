@@ -15,12 +15,13 @@ const HEADERS = {
     'pay_from', 'active', 'created_at', 'updated_at', 'note'],
   Debts: ['id', 'date', 'person', 'type', 'amount', 'currency', 'fx_rate', 'amount_iqd', 'due', 'paid_from',
     'let_go', 'note', 'created_at', 'updated_at'],
+  // id is what the category column of the other tabs says; name is what the app shows for it.
+  Categories: ['id', 'name', 'color', 'icon', 'position', 'hidden', 'created_at', 'updated_at'],
 }
 
 // Tabs the generic saveRecords / deleteRecords actions may touch (all keyed by id).
-const RECORD_TABS = ['Income', 'Savings', 'Moves', 'Recurring', 'Debts']
+const RECORD_TABS = ['Income', 'Savings', 'Moves', 'Recurring', 'Debts', 'Categories']
 
-const CATEGORY_LIST = ['Food', 'Groceries', 'Transport', 'Shopping', 'Health', 'Café', 'Bills', 'Other']
 const UNIT_LIST = ['pc', 'kg', 'g', 'l', 'ml', 'pack']
 const PAYMENT_METHOD_LIST = ['cash', 'card', 'fib', 'zaincash', 'qi', 'other']
 const CURRENCY_LIST = ['IQD', 'USD']
@@ -36,17 +37,19 @@ const FIELD_TYPES = {
   created_at: 'timestamp', updated_at: 'timestamp',
   fx_rate: 'number', items_total: 'number', quantity: 'number', unit_price: 'number',
   line_total: 'number', amount_iqd: 'number', monthly_limit_iqd: 'number', receipt_total: 'nullableNumber',
-  category: CATEGORY_LIST, unit: UNIT_LIST, payment_method: PAYMENT_METHOD_LIST,
+  category: 'requiredText', unit: UNIT_LIST, payment_method: PAYMENT_METHOD_LIST,
   currency: CURRENCY_LIST, source: SOURCE_LIST,
   paid_from: 'paidFrom', pay_from: 'paidFrom', recurring_id: 'nullableText', savings_id: 'nullableText',
   varies: 'boolean', active: 'boolean', archived: 'optionalBoolean',
   every_months: 'everyMonths', due_day: 'dueDay', type: MOVE_TYPE_LIST, name: 'requiredText',
   next_due: 'date', amount: 'number', goal: 'nullableNumber',
   person: 'requiredText', due: 'nullableDate', let_go: 'optionalBoolean',
+  color: 'text', icon: 'text', position: 'nullableNumber', hidden: 'optionalBoolean',
 }
 
-// Columns read differently on one tab. A debt's empty paid_from means no money moved, not everyday as on a receipt.
-const TAB_FIELD_TYPES = { Debts: { type: DEBT_TYPE_LIST, paid_from: 'text' } }
+// Columns read differently on one tab. A debt's empty paid_from means no money moved, not everyday as on a receipt. A category
+// without a name goes by its id.
+const TAB_FIELD_TYPES = { Debts: { type: DEBT_TYPE_LIST, paid_from: 'text' }, Categories: { name: 'text' } }
 
 const INVALID = { invalid: true }
 
@@ -412,8 +415,10 @@ function readAll() {
   const moves = read('Moves')
   const recurring = read('Recurring')
   const debts = read('Debts')
+  const categories = read('Categories')
   // payment_details tells the app that payments may have a note and repeat after any number of months: until then it keeps both on the phone.
-  return { payment_details: true, receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, skipped: unreadable.length, unreadable: unreadable }
+  // A list of categories, also an empty one, tells it that rows with any category are read: until then it keeps those there too.
+  return { payment_details: true, receipts: receipts, items: items, budgets: budgets, income: income, savings: savings, moves: moves, recurring: recurring, debts: debts, categories: categories, skipped: unreadable.length, unreadable: unreadable }
 }
 
-if (typeof module !== 'undefined') module.exports = { HEADERS, CATEGORY_LIST, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, DEBT_TYPE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, readRows, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan, readAll }
+if (typeof module !== 'undefined') module.exports = { HEADERS, UNIT_LIST, PAYMENT_METHOD_LIST, CURRENCY_LIST, SOURCE_LIST, DEBT_TYPE_LIST, RECORD_TABS, rowFromRecord, recordFromRow, readRows, planUpsert, rowsToDeleteForReceipt, columnFormat, missingColumns, receiptImagePlan, readAll }

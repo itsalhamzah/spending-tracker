@@ -1,5 +1,6 @@
-import { CircleCheck, Download, ExternalLink, RefreshCw } from 'lucide-react'
+import { CircleCheck, Download, ExternalLink, RefreshCw, Tags } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ApiError, callApi } from '../api/client'
 import { dayLabel, localDate } from '../domain/dates'
 import { parseAmount } from '../domain/money'
@@ -129,6 +130,9 @@ export function SettingsScreen() {
           </Field>
         </div>
       </div>
+
+      <SectionTitle>Categories</SectionTitle>
+      <Link to="/categories" className={`${secondaryButton} w-full`}><Tags size={16} aria-hidden="true" />Add or change categories</Link>
 
       <SectionTitle>Sync</SectionTitle>
       <dl className={`${cardClass} divide-y divide-line px-3 text-sm`}>

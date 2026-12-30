@@ -4,6 +4,7 @@ import { db } from './db/db'
 import { useBackgroundWork } from './hooks/useBackgroundWork'
 import { useSettings } from './hooks/useSettings'
 import { BudgetsScreen } from './screens/BudgetsScreen'
+import { CategoriesScreen } from './screens/CategoriesScreen'
 import { AddButton } from './screens/components/AddButton'
 import { TabBar } from './screens/components/TabBar'
 import { ScreenFiles } from './screens/components/ScreenFiles'
@@ -44,6 +45,7 @@ export function AppRoutes() {
         <Route path="/payments" element={<PaymentsScreen />} />
         <Route path="/payments/:id" element={<PastPaymentsScreen />} />
         <Route path="/settings" element={<SettingsScreen />} />
+        <Route path="/categories" element={<CategoriesScreen />} />
         <Route path="/review" element={<ReviewScreen />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

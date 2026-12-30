@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { itemsBetween, listBudgets, paymentsBetween, setBudget } from '../db/repo'
 import { monthLabel } from '../domain/dates'
 import { formatAmount, formatForInput, parseAmount } from '../domain/money'
-import { CATEGORIES, type Category } from '../domain/types'
+import type { Category } from '../domain/types'
 import { type BudgetLevel, hasPace, type MonthBudget, monthBudgets, monthProgress, paceMark, perDayLeft } from '../insights/budgets'
 import { pushPending } from '../sync/sync'
 import { AmountText } from './components/Amount'
@@ -12,6 +12,8 @@ import { AmountInput } from './components/AmountInput'
 import { CategoryDisc } from './components/discs'
 import { Screen } from './components/Screen'
 import { cardClass } from './components/ui'
+import type { CategoryInfo } from '../categories/list'
+import { useCategories } from '../hooks/useCategories'
 import { useToday } from '../hooks/useToday'
 
 // The bar is grey while all is well, so a green one is never mistaken for the Café colour; the words say the rest.
@@ -19,6 +21,7 @@ const LEVEL_BAR: Record<BudgetLevel, string> = { ok: 'bg-muted', ahead: 'bg-warn
 
 export function BudgetsScreen() {
   const today = useToday()
+  const list = useCategories()
   const month = today.slice(0, 7)
   const data = useLiveQuery(async () => {
     const [budgets, items, payments] = await Promise.all([listBudgets(), itemsBetween(`${month}-01`, `${month}-31`), paymentsBetween(`${month}-01`, `${month}-31`)])
@@ -53,31 +56,31 @@ export function BudgetsScreen() {
     pushPending().catch(() => {})
   }
 
-  const cards = (categories: readonly Category[]) => (
+  const cards = (categories: readonly CategoryInfo[]) => (
     <ul className="space-y-2">
-      {categories.map((category) => {
+      {categories.map(({ id: category, name }) => {
         const limit = limitOf(category)
         const status = data.status.find((s) => s.category === category)
         return (
           <li key={category}>
-            <div role="group" aria-label={category} className={`${cardClass} p-3`}>
+            <div role="group" aria-label={name} className={`${cardClass} p-3`}>
               <div className="flex items-center gap-3">
                 <CategoryDisc category={category} />
-                <span className="min-w-0 flex-1 font-medium">{category}</span>
-                <span className="w-36 shrink-0">
-                  <AmountInput compact label={`${category} monthly limit`} placeholder="No limit" currency="IQD"
+                <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{name}</span>
+                <span className="w-32 shrink-0 min-[360px]:w-36">
+                  <AmountInput compact label={`${name} monthly limit`} placeholder="No limit" currency="IQD"
                     value={drafts[category] ?? (limit > 0 ? formatForInput(limit, 'IQD') : '')}
                     onChange={(text) => setDrafts((d) => ({ ...d, [category]: text }))} onBlur={() => void commit(category)} />
                 </span>
               </div>
-              {status && <Progress status={status} />}
+              {status && <Progress status={status} name={name} />}
             </div>
           </li>
         )
       })}
     </ul>
   )
-  const rest = CATEGORIES.filter((c) => !limited.has(c))
+  const rest = list.shown.filter((c) => !limited.has(c.id))
   const none = limited.size === 0
   const open = adding ?? none
 
@@ -89,7 +92,7 @@ export function BudgetsScreen() {
           : `Monthly limits in IQD · ${monthLabel(month)} · day ${progress.day} of ${progress.days}. The line on each bar is today: spending left of it is on pace.`}
         {data.status.some((b) => b.bills_iqd) && ' Bills and regular payments count in full, but not towards the pace.'}
       </p>
-      {!none && cards(CATEGORIES.filter((c) => limited.has(c)))}
+      {!none && cards(list.sort(limited))}
       {rest.length > 0 && !none && (
         <button type="button" aria-expanded={open} onClick={() => setAdding(!open)}
           className="mt-2 flex min-h-11 items-center gap-1.5 px-1 text-sm font-medium text-muted active:text-text">
@@ -101,13 +104,13 @@ export function BudgetsScreen() {
   )
 }
 
-function Progress({ status }: { status: MonthBudget }) {
+function Progress({ status, name }: { status: MonthBudget; name: string }) {
   const mark = paceMark(status)
   const perDay = perDayLeft(status)
   return (
     <div className="mt-3">
       <div className="relative">
-        <div role="progressbar" aria-label={`${status.category} budget used`} aria-valuemin={0} aria-valuemax={100}
+        <div role="progressbar" aria-label={`${name} budget used`} aria-valuemin={0} aria-valuemax={100}
           aria-valuenow={Math.round(status.ratio * 100)} className="h-2 overflow-hidden rounded-full bg-line">
           <div className={`h-full rounded-full ${LEVEL_BAR[status.level]}`} style={{ width: `${Math.min(1, Math.max(0, status.ratio)) * 100}%` }} />
         </div>

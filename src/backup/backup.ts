@@ -8,9 +8,9 @@ import { localDate } from '../domain/dates'
  */
 
 const APP = 'spending-tracker'
-const VERSION = 1
+const VERSION = 2 // 2: with the categories, and entries in ones that an older app doesn't know
 /** The tables whose rows stand for one entry each. A receipt's items go with it. */
-const ENTRIES = ['receipts', 'budgets', 'income', 'savings', 'moves', 'recurring', 'debts'] as const
+const ENTRIES = ['receipts', 'budgets', 'income', 'savings', 'moves', 'recurring', 'debts', 'categories'] as const
 type EntryTable = (typeof ENTRIES)[number]
 type AnyRow = Record<string, unknown>
 type Tables = Record<EntryTable | 'items', AnyRow[]>

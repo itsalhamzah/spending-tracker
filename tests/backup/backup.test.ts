@@ -8,7 +8,7 @@ import { deleteReceipt, saveReceipt, setBudget } from '../../src/db/repo'
 import { completeDraft } from '../../src/domain/validate'
 import { localDate } from '../../src/domain/dates'
 
-const TABLES = ['receipts', 'items', 'budgets', 'income', 'savings', 'moves', 'recurring', 'debts']
+const TABLES = ['receipts', 'items', 'budgets', 'income', 'savings', 'moves', 'recurring', 'debts', 'categories']
 const iqd = { currency: 'IQD', fx_rate: 1, date: '2026-12-10' } as const
 const buy = async (item: string, over = {}) => (await saveReceipt(completeDraft({
   store: 'Mazi', date: '2026-12-10', currency: 'IQD', payment_method: 'cash', receipt_total: null, warnings: [],
@@ -26,6 +26,7 @@ beforeEach(async () => {
   await saveRecord('recurring', { name: 'Rent', category: 'Bills', amount: 3, varies: false, currency: 'IQD', every_months: 1, due_day: 1, next_due: '2027-01-01', pay_from: 'everyday', active: true, note: '' })
   await saveRecord('debts', { ...iqd, person: 'Ali', type: 'lent', amount: 7, amount_iqd: 7, due: null, paid_from: 'everyday', let_go: false, note: '' })
   await setBudget('Food', 200_000)
+  await saveRecord('categories', { id: 'Travel', name: 'Trips', color: '#0488a6', icon: 'plane', position: 80, hidden: false })
 })
 
 test('everything comes back on an empty phone exactly as it was, waiting to be sent', async () => {
@@ -34,8 +35,8 @@ test('everything comes back on an empty phone exactly as it was, waiting to be s
   expect(file.name).toBe(`Spending Tracker ${localDate()}.json`)
   const copy = readCopy(await file.text())
   await empty()
-  expect(await countMissing(copy)).toBe(7)
-  expect(await addMissing(copy)).toBe(7)
+  expect(await countMissing(copy)).toBe(8)
+  expect(await addMissing(copy)).toBe(8)
   expect(await phone()).toEqual(before) // new entries wait to be sent, before as after
 })
 
@@ -68,12 +69,12 @@ test('a file from before a table existed can still be added', async () => {
   const old = JSON.parse(await (await makeCopy()).text())
   delete old.tables.debts
   await empty()
-  expect(await addMissing(readCopy(JSON.stringify(old)))).toBe(6)
+  expect(await addMissing(readCopy(JSON.stringify(old)))).toBe(7)
 })
 
 test.each([
   ['not JSON', 'hello', 'not a copy'], ['another file', '{"a":1}', 'not a copy'], ['nothing', '', 'not a copy'],
-  ['from a newer app', '{"app":"spending-tracker","version":2,"tables":{}}', 'newer version'],
+  ['from a newer app', '{"app":"spending-tracker","version":3,"tables":{}}', 'newer version'],
   ['a row without an id', '{"app":"spending-tracker","version":1,"tables":{"income":[{"amount":5}]}}', 'damaged'],
   ['an item without its receipt', '{"app":"spending-tracker","version":1,"tables":{"items":[{"id":"x"}]}}', 'damaged'],
   ['a table that is no list', '{"app":"spending-tracker","version":1,"tables":{"income":{}}}', 'damaged'],

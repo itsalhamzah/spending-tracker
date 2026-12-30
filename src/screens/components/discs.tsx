@@ -1,7 +1,8 @@
+import type { LucideProps } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Category } from '../../domain/types'
 import { useCategories } from '../../hooks/useCategories'
-import { iconOf } from './category-icons'
+import { CATEGORY_ICONS } from './category-icons'
 
 /** The round tile at the start of a row. Decorative: the row says the same in words. */
 export function Disc({ children, color }: { children: ReactNode; color?: string }) {
@@ -13,17 +14,21 @@ export function Disc({ children, color }: { children: ReactNode; color?: string 
   )
 }
 
+/** An icon from a newer version of the app, or a word typed into the Sheet, is shown as a tag. */
+export function IconNamed({ icon, ...props }: { icon: string } & LucideProps) {
+  const { Icon } = Object.hasOwn(CATEGORY_ICONS, icon) ? CATEGORY_ICONS[icon] : CATEGORY_ICONS.tag
+  return <Icon {...props} />
+}
+
 export function CategoryDisc({ category }: { category: Category }) {
   const { color, icon } = useCategories().of(category)
-  const Icon = iconOf(icon)
-  return <Disc color={color}><Icon size={18} /></Disc>
+  return <Disc color={color}><IconNamed icon={icon} size={18} /></Disc>
 }
 
 /** The category's icon alone, in its colour, for places too small for the disc. */
 export function CategoryIcon({ category, size = 16 }: { category: Category; size?: number }) {
   const { color, icon } = useCategories().of(category)
-  const Icon = iconOf(icon)
-  return <Icon size={size} color={color} aria-hidden="true" className="shrink-0" />
+  return <IconNamed icon={icon} size={size} color={color} aria-hidden="true" className="shrink-0" />
 }
 
 /** A person's initials: "Ali Hassan" → AH. */

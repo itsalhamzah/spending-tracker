@@ -3,8 +3,8 @@ import { type CategoryInfo, freeColor, MAX_NAME, nameProblem } from '../../categ
 import type { Look } from '../../categories/save'
 import { useCategories } from '../../hooks/useCategories'
 import { useSettings } from '../../hooks/useSettings'
-import { CATEGORY_ICONS, COLOR_NAMES, iconOf } from './category-icons'
-import { Disc } from './discs'
+import { CATEGORY_ICONS, COLOR_NAMES } from './category-icons'
+import { Disc, IconNamed } from './discs'
 import { Field, inputClass, primaryButton } from './ui'
 
 const choice = 'relative flex h-11 cursor-pointer items-center justify-center rounded-xl has-focus-visible:outline-2 has-focus-visible:outline-accent'
@@ -43,12 +43,11 @@ export function CategoryForm({ existing, name: given = '', busy, onSave, onTyped
   const color = picked ?? freeColor(list)
   const kept = name === existing?.name // also when the Sheet gave it a name that couldn't be typed here
   const problem = kept ? null : nameProblem(name, list, existing?.id)
-  const Icon = iconOf(icon)
   return (
     <form aria-label={existing ? 'Edit category' : 'New category'} className="space-y-4" onChange={onTyped}
       onSubmit={(e) => { e.preventDefault(); if (!problem && !busy) onSave({ name, icon, color }) }}>
       <div className="flex items-end gap-3">
-        <span className="pb-1"><Disc color={color}><Icon size={18} /></Disc></span>
+        <span className="pb-1"><Disc color={color}><IconNamed icon={icon} size={18} /></Disc></span>
         <Field label="Name" className="min-w-0 flex-1">
           <input className={inputClass} dir="auto" autoComplete="off" maxLength={kept ? undefined : MAX_NAME} placeholder={existing ? undefined : 'Education, travel…'}
             value={name} onChange={(e) => setName(e.target.value)} />

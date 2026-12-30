@@ -36,9 +36,6 @@ export const CATEGORY_ICONS: Record<string, { label: string; Icon: LucideIcon }>
   bill: { label: 'Bill', Icon: ReceiptText },
 }
 
-/** An icon from a newer version of the app, or a word typed into the Sheet, is shown as a tag. */
-export const iconOf = (icon: string): LucideIcon => (Object.hasOwn(CATEGORY_ICONS, icon) ? CATEGORY_ICONS[icon] : CATEGORY_ICONS.tag).Icon
-
 const [petrol, orchid, brown, indigo] = MORE_COLORS
 /** What the colours to choose from are called, in the order of the rainbow. */
 export const COLOR_NAMES: ReadonlyArray<[color: string, name: string]> = [

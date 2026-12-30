@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { compressImage } from '../capture/image'
 import { listRecords } from '../db/records'
-import { deleteReceipt, getReceipt, knownItemNames, knownStores, restoreReceipt, saveReceipt } from '../db/repo'
+import { getReceipt, knownItemNames, knownStores, saveReceipt } from '../db/repo'
 import { localDate } from '../domain/dates'
 import { formatAmount, round2, roundMoney } from '../domain/money'
 import { isRefund, turnedRound } from '../domain/refund'
@@ -14,11 +14,15 @@ import {
 } from '../domain/types'
 import { completeDraft, draftErrors, draftWarnings, itemsTotal, totalsMatch } from '../domain/validate'
 import { useObjectUrl } from '../hooks/useObjectUrl'
+import type { DueChange } from '../money/due-again'
 import { RATE_MESSAGE } from '../money/moves'
 import { methodOf, placeFor } from '../money/paid-from'
+import { removeReceipt, undoRemove } from '../money/payments'
 import { loadSettings, type Settings } from '../settings'
 import { pushPending } from '../sync/sync'
 import { Amount, AmountText } from './components/Amount'
+import { deletedPayment } from './components/deleted-payment'
+import { DueAgainSheet } from './components/DueAgainSheet'
 import { type FormItem, ItemRow } from './components/ItemRow'
 import { deletedWithUndo } from './components/saved-toast'
 import { PaidFromField } from './components/PaidFrom'
@@ -118,6 +122,7 @@ export function ReviewScreen() {
   const [form, setForm] = useState<Form | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [asking, setAsking] = useState<DueChange | null>(null)
   // A blank form doesn't open with a list of errors: they show once something has been typed.
   const [touched, setTouched] = useState(false)
   const [attached, setAttached] = useState<Blob | null>(null)
@@ -236,17 +241,25 @@ export function ReviewScreen() {
     }
   }
 
-  async function remove() {
+  /** `dueAgain` answers the question that deleting a regular payment can lead to. */
+  async function remove(dueAgain?: boolean) {
     if (saving) return
     setSaving(true)
+    setAsking(null)
     setSaveError(null)
     try {
       const before = existing && (await getReceipt(existing.id))
       if (!before) return setSource('missing') // a sync has removed it meanwhile
       const { receipt, items } = before
-      await deleteReceipt(receipt.id)
+      const change = await removeReceipt(receipt, dueAgain)
+      if (change?.kind === 'ask') {
+        setAsking(change)
+        return setSaving(false)
+      }
       pushPending().catch(() => {})
-      toastOnNextScreen(deletedWithUndo(`${receipt.store || items[0]?.item || 'Receipt'} · ${formatAmount(receipt.items_total, receipt.currency)}`, () => restoreReceipt(before)))
+      const undo = () => undoRemove(before, change)
+      toastOnNextScreen(change ? deletedPayment(change, localDate(), undo)
+        : deletedWithUndo(`${receipt.store || items[0]?.item || 'Receipt'} · ${formatAmount(receipt.items_total, receipt.currency)}`, undo))
       leave()
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
@@ -339,6 +352,7 @@ export function ReviewScreen() {
           <Trash2 size={16} aria-hidden="true" />Delete receipt
         </button>
       )}
+      {asking && <DueAgainSheet change={asking} onAnswer={(dueAgain) => void remove(dueAgain)} onClose={() => setAsking(null)} />}
 
       <div className="action-bar -mx-4 mt-5 flex gap-3 bg-bg px-4 py-3">
         <button type="button" className={`${secondaryButton} flex-1`} onClick={() => (existing ? leave() : navigate('/'))}>

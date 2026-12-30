@@ -1,10 +1,12 @@
 import { db } from '../db/db'
 import { saveRecord } from '../db/records'
-import { deleteReceipt, saveReceipt } from '../db/repo'
-import type { Receipt, Recurring } from '../domain/types'
+import { deleteReceipt, restoreReceipt, saveReceipt } from '../db/repo'
+import type { Item, Receipt, Recurring } from '../domain/types'
 import { completeDraft } from '../domain/validate'
 import { loadSettings } from '../settings'
+import { type DueChange, dueChange } from './due-again'
 import { RATE_MESSAGE } from './moves'
+import { pastPayments } from './past-payments'
 import { nextDueAfter } from './schedule'
 
 const tables = () => [db.receipts, db.items, db.recurring]
@@ -62,5 +64,37 @@ export async function undoPayment(before: Recurring, receiptId?: string): Promis
 export async function endRecurring(id: string): Promise<void> {
   await db.transaction('rw', db.recurring, async () => {
     await saveRecord('recurring', { ...(await load(id)), active: false })
+  })
+}
+
+/**
+ * Deletes a receipt. If it paid a regular payment, that is due again when this was the payment that moved its date. Where
+ * that isn't certain the answer has kind 'ask', and nothing is deleted until `dueAgain` says it. Null: no payment to put back.
+ */
+export async function removeReceipt(receipt: Receipt, dueAgain?: boolean): Promise<DueChange | null> {
+  return db.transaction('rw', tables(), async () => {
+    let change: DueChange | null = null
+    if (receipt.recurring_id) {
+      const others = (await pastPayments(receipt.recurring_id)).filter((r) => r.id !== receipt.id)
+      change = dueChange(receipt, others, await db.recurring.get(receipt.recurring_id))
+    }
+    if (change?.kind === 'ask') {
+      if (dueAgain === undefined) return change
+      change = dueAgain ? { ...change, kind: 'back' } : { ...change, kind: 'stays', due: change.payment.next_due }
+    }
+    await deleteReceipt(receipt.id)
+    if (change?.kind === 'back') await saveRecord('recurring', { ...change.payment, next_due: change.due, active: true })
+    return change
+  })
+}
+
+/** Undo for removeReceipt: the receipt comes back and the due date moves on again. The rest of the payment stays as it is by now. */
+export async function undoRemove(before: { receipt: Receipt; items: Item[] }, change: DueChange | null): Promise<void> {
+  await db.transaction('rw', tables(), async () => {
+    await restoreReceipt(before)
+    if (change?.kind !== 'back') return
+    const { id, next_due, active } = change.payment
+    const now = await db.recurring.get(id)
+    if (now && !now.deleted) await saveRecord('recurring', { ...now, next_due, active })
   })
 }

@@ -34,7 +34,7 @@ const lastTime = (m: number, d: number, today: string) => {
 /** The last month that had this day. */
 function lastOf(d: number, today: string): string | null {
   for (let back = 0; back < 3; back++) {
-    const [y, m] = addMonths(today, -back).split('-').map(Number)
+    const [y, m] = addMonths(today.slice(0, 7), -back).split('-').map(Number)
     const found = exactly(y, m, d, today)
     if (found) return found
   }
@@ -160,7 +160,7 @@ function dayAlone(p: Place, i: number): Dated | null {
   const month = phraseAt(ws, next, 'of last|this|the|next month')
   if (month) {
     next = month
-    const which = ws[month - 2].lw, [y, m] = addMonths(today, which === 'last' ? -1 : 0).split('-').map(Number)
+    const which = ws[month - 2].lw, [y, m] = addMonths(today.slice(0, 7), which === 'last' ? -1 : 0).split('-').map(Number)
     return { date: which === 'next' ? null : exactly(y, m, day.n, today), next }
   }
   if (before && NOT_WHEN.test(before.lw)) return unclear

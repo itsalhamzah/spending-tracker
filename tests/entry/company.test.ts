@@ -56,3 +56,9 @@ describe('something he bought with it stays', () => {
     expect(read('taxi 5000 with my card').draft.payment_method).toBe('card')
   })
 })
+
+test('a long pasted text stays quick', () => {
+  const started = performance.now()
+  for (const text of ['with ', 'two hundred with ', 'dinner 45000 with Ali and Sara ', 'kebab x3 9000 with my family\n']) read(text.repeat(Math.ceil(8000 / text.length)))
+  expect(performance.now() - started).toBeLessThan(3000)
+})

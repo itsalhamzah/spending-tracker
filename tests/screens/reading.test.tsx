@@ -64,3 +64,14 @@ test('without a tap it stays as typed', async () => {
   await screen.findByText('Saved')
   expect((await listReceipts()).map((r) => r.store).sort()).toEqual(['Mazi', 'Mazi', 'Maziy'])
 })
+
+test('a refund takes the day, the count and the company too', async () => {
+  renderAt('/')
+  await userEvent.type(await box(), '25/12/2025 refund kebab x3 9000 with Ali')
+  expect(await screen.findByLabelText('Also read')).toHaveTextContent(/Refund · Thu 25 Dec 2025 · with Ali \(not saved\)/)
+  await waitFor(() => expect(add()).toBeEnabled())
+  await userEvent.click(add())
+  await screen.findByText('Saved')
+  expect(await db.items.toArray()).toMatchObject([{ item: 'Kebab', quantity: 3, line_total: -9000 }])
+  expect((await listReceipts())[0].date).toBe('2025-12-25')
+})

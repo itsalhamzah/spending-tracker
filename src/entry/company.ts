@@ -48,7 +48,7 @@ function companyEnd(ws: Word[], i: number): number | null {
   const opens = isStop(ws[i - 1])
   if (ws[i].w === 'With' && !opens) return null // "Burger With Fries" is a name
   let from = i
-  while (!isStop(ws[from - 1])) from--
+  while (!isStop(ws[from - 1]) && i - from < 40) from-- // enough to know what was bought, and pasted text stays quick
   const before = ws.slice(from, i)
   if (before.some((w) => SHARED.test(w.lw))) return null
   const together = ws[i].w === 'with' && before.some(isTogether)

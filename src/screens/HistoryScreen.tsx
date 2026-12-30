@@ -8,6 +8,7 @@ import { listRecords } from '../db/records'
 import { dayLabel, monthLabel } from '../domain/dates'
 import { amountSearch, fold, type Priced } from '../domain/search'
 import type { Category, SavingsPlace } from '../domain/types'
+import { shopKey } from '../insights/shops'
 import { debtTitle, movedWords, plain } from '../money/debt-words'
 import { DebtRow } from './components/DebtRows'
 import { type Entry, incomeTitle, moveDetails, moveTitle, receiptTitle, type Stats } from './components/history-entry'
@@ -118,17 +119,22 @@ async function loadEntries(): Promise<Loaded> {
 interface Filter {
   kind: Entry['kind'] | null
   category: Category | null
-  month: string | null
+  /** Exactly this shop, as Insights counts it. A regular payment of the same name isn't one. */
+  shop: string | null
+  /** A month ('YYYY-MM') or a year ('YYYY'). */
+  period: string | null
   query: string
 }
 
-function matching(entries: Entry[], lookup: Lookup, { kind, category, month, query }: Filter): Entry[] {
+function matching(entries: Entry[], lookup: Lookup, { kind, category, shop, period, query }: Filter): Entry[] {
   const needle = fold(query)
   const priced = amountSearch(query)
+  const key = shop && shopKey(shop)
   return entries.filter((e) => {
-    if (month && e.date.slice(0, 7) !== month) return false
+    if (period && !e.date.startsWith(period)) return false
     if (kind && e.kind !== kind) return false
     if (category && !(e.kind === 'receipt' && statsOf(e.id, lookup).byCategory.has(category))) return false
+    if (key && !(e.kind === 'receipt' && !e.receipt.recurring_id && shopKey(e.receipt.store) === key)) return false
     if (!needle) return true
     const { folded, price } = searchedOf(e, lookup)
     return folded.some((w) => w.includes(needle)) || !!priced?.(price)
@@ -171,12 +177,14 @@ export function HistoryScreen() {
   const kind = (Object.keys(KINDS) as Entry['kind'][]).find((k) => KINDS[k].param === params.get('kind')) ?? null
   const category = params.get('category') || null
   const list = useCategories()
+  const shop = params.get('shop')?.trim() || null
   const month = /^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month') : null
+  const period = month ?? (/^\d{4}$/.test(params.get('year') ?? '') ? params.get('year') : null)
   const query = params.get('q') ?? ''
   // The address, and the list with it, follows a moment after the typing. Until then the box shows what was typed.
   const [typed, setTyped] = useState<string | null>(null)
   if (typed === query) setTyped(null)
-  const shown = useMemo(() => (data ? matching(data.entries, data.lookup, { kind, category, month, query }) : []), [data, kind, category, month, query])
+  const shown = useMemo(() => (data ? matching(data.entries, data.lookup, { kind, category, shop, period, query }) : []), [data, kind, category, shop, period, query])
   const { key: place } = useLocation()
   const text = typed ?? query
   const change = (values: Record<string, string | null>) => {
@@ -216,9 +224,14 @@ export function HistoryScreen() {
         )}
       </div>
       <Chips selected={`${kind ?? ''}${category ?? ''}`}>
-        {month && (
-          <Chip on label={`Clear month ${monthLabel(month)}`} onClick={() => change({ month: null })}>
-            {monthLabel(month)}<X size={14} aria-hidden="true" className="-mr-1" />
+        {shop && (
+          <Chip on label={`Clear shop ${shop}`} onClick={() => change({ shop: null })}>
+            <bdi className="max-w-40 truncate">{shop}</bdi><X size={14} aria-hidden="true" className="-mr-1" />
+          </Chip>
+        )}
+        {period && (
+          <Chip on label={month ? `Clear month ${monthLabel(month)}` : `Clear year ${period}`} onClick={() => change({ month: null, year: null })}>
+            {month ? monthLabel(month) : period}<X size={14} aria-hidden="true" className="-mr-1" />
           </Chip>
         )}
         <Chip on={!kind && !category} onClick={() => change({ kind: null, category: null })}>All</Chip>
@@ -233,7 +246,7 @@ export function HistoryScreen() {
           <Chip key={c} on={category === c} onClick={() => change({ category: category === c ? null : c, kind: null })}>{name}</Chip>
         ))}
       </Chips>
-      {(kind || category || month || fold(query)) && (
+      {(kind || category || shop || period || fold(query)) && (
         <p aria-label="Filtered total" className="px-1 pt-1 text-sm text-muted tabular-nums">
           {`${shown.length} ${shown.length === 1 ? 'entry' : 'entries'}`}
           {totals(shown, lookup, category).map((t) => <Fragment key={t.key}> · {t}</Fragment>)}
@@ -255,7 +268,7 @@ export function HistoryScreen() {
   return (
     <Screen title="History">
       {filters}
-      <Months key={`${kind}|${category}|${month}|${query}`} entries={shown} place={place} lookup={lookup} category={category} onOpen={setOpen} />
+      <Months key={`${kind}|${category}|${shop}|${period}|${query}`} entries={shown} place={place} lookup={lookup} category={category} onOpen={setOpen} />
       {/* Rows pass under the clock otherwise, above a month heading that stays put. */}
       <div aria-hidden="true" className="fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-bg" />
       {open && <RecordSheet target={open} onClose={() => setOpen(null)} onMessage={showToast} />}
@@ -345,7 +358,8 @@ function Chips({ selected, children }: { selected: string; children: ReactNode }
     const row = box.current
     const chips = row?.querySelectorAll<HTMLElement>('[aria-pressed=true]')
     const chip = chips?.[chips.length - 1]
-    if (row && chip) row.scrollLeft = chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2
+    // With only a shop or a month chosen, their chips at the start are the ones to see.
+    if (row && chip) row.scrollLeft = selected ? chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2 : 0
   }, [selected])
   return (
     <div ref={box} role="group" aria-label="Filter by kind or category" className="chips relative -mx-4 flex items-center gap-1.5 overflow-x-auto px-4">

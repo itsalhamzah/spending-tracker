@@ -5,13 +5,14 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { db } from '../../db/db'
 import { listRecords } from '../../db/records'
-import { itemsBetween } from '../../db/repo'
+import { itemsBetween, paymentsBetween } from '../../db/repo'
 import { shortDate } from '../../domain/dates'
 import { formatAmount, formatPlain } from '../../domain/money'
 import { useCategories } from '../../hooks/useCategories'
 import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { CHART, compactNumber } from '../../insights/colors'
+import { whereItWent } from '../../insights/shops'
 import {
   comparedYear, everyYear, type MoneyRecords, moneyByMonth, monthName, neededFrom, totalMoney, type YearMoney, yearMoney, yearOf, type YearRow, type YearSpending, yearSpending,
 } from '../../insights/year'
@@ -20,6 +21,7 @@ import { ChartTable, ChartTip } from './ChartParts'
 import { CategoryDisc } from './discs'
 import { signedAmount } from './saved-toast'
 import { cardClass, secondaryButton, SectionTitle } from './ui'
+import { BiggestPurchases, ByShop } from './WhereItWent'
 
 const iqd = (n: number) => formatAmount(n, 'IQD')
 const axisTick = { fill: CHART.tick, fontSize: 12 }
@@ -45,12 +47,14 @@ export function YearView() {
 
   // Three years of purchases are read quickly. Until they are here, the year before stays on screen instead of a gap.
   const shown = useLiveQuery(async () => {
-    const [items, income, moves, first] = await Promise.all([
+    const [items, income, moves, first, payments] = await Promise.all([
       itemsBetween(neededFrom(year), `${year}-12-31`), listRecords('income'), listRecords('moves'), db.items.orderBy('date').first(),
+      paymentsBetween(`${year}-01-01`, `${year}-12-31`),
     ])
     const dates = [first, income[income.length - 1]].flatMap((r) => (r ? [r.date] : []))
     return {
       spending: yearSpending(items, year, today), money: yearMoney(moneyByMonth(items, income, moves), year),
+      where: whereItWent(items, payments, String(year)),
       firstYear: dates.length ? yearOf(dates.sort()[0]) : null,
     }
   }, [year, today])
@@ -66,7 +70,7 @@ export function YearView() {
   const years = useMemo(() => (all ? everyYear(all.months, today) : []), [all, today])
 
   if (!shown) return null
-  const { spending, money, firstYear } = shown
+  const { spending, money, where, firstYear } = shown
   if (firstYear === null)
     return (
       <>
@@ -88,6 +92,8 @@ export function YearView() {
       <Spent spending={spending} today={today} />
       <InAndOut money={money} year={spending.year} current={spending.year === thisYear} />
       <ByCategory spending={spending} today={today} />
+      <ByShop where={where} period={String(spending.year)} />
+      <BiggestPurchases where={where} />
       {all && <TotalMoney records={all.records} year={spending.year} today={today} />}
       {years.length >= 3 && <EveryYear years={years} thisYear={thisYear} />}
     </>

@@ -14,6 +14,7 @@ import { useSettings } from '../hooks/useSettings'
 import { CHART, compactNumber } from '../insights/colors'
 import { categoryChange, comparedWith, priceMoves } from '../insights/habits'
 import { type PricePoint, priceHistory, purchasesOf } from '../insights/prices'
+import { type WhereItWent, whereItWent } from '../insights/shops'
 import { monthlySummary } from '../insights/summary'
 import { unexplainedIn } from '../insights/unexplained'
 import { AmountText, BigAmount } from './components/Amount'
@@ -22,6 +23,7 @@ import { signedAmount } from './components/saved-toast'
 import { MonthOrYear } from './components/MonthOrYear'
 import { Screen } from './components/Screen'
 import { cardClass, Field, inputClass, secondaryButton, SectionTitle, smallButton } from './components/ui'
+import { BiggestPurchases, ByShop } from './components/WhereItWent'
 import { YearView } from './components/YearView'
 import { useMonthOrYear } from '../hooks/useMonthOrYear'
 import { useToday } from '../hooks/useToday'
@@ -56,7 +58,7 @@ function OneMonth() {
     const from = `${addMonths(month, -1)}-01`
     const to = `${month}-31`
     const [items, income, payments, moves] = await Promise.all([itemsBetween(from, to), listRecords('income'), paymentsBetween(from, to), listRecords('moves')])
-    return { month, items, income, payments, unexplained: unexplainedIn(month, moves, income) }
+    return { month, items, income, payments, unexplained: unexplainedIn(month, moves, income), where: whereItWent(items, payments, month) }
   }, [month])
   // Everything ever bought, for the prices: read once, not for each month, and the month above doesn't wait for it.
   const everything = useLiveQuery(() => db.items.toArray(), [])
@@ -73,7 +75,7 @@ function OneMonth() {
           <ChevronRight size={22} aria-hidden="true" />
         </button>
       </div>
-      {data?.month === month && <MonthView month={month} today={today} items={data.items} income={data.income} payments={data.payments} unexplained={data.unexplained} />}
+      {data?.month === month && <MonthView month={month} today={today} items={data.items} income={data.income} payments={data.payments} unexplained={data.unexplained} where={data.where} />}
       {data?.month === month && moves.length > 0 && (
         <>
           <SectionTitle>Prices that moved</SectionTitle>
@@ -104,8 +106,8 @@ function OneMonth() {
 
 const arrowClass = 'flex h-11 w-11 items-center justify-center rounded-full text-muted active:bg-line disabled:opacity-30'
 
-function MonthView({ month, today, items, income, payments, unexplained }: {
-  month: string; today: string; items: Item[]; income: Income[]; payments: Set<string>; unexplained: number
+function MonthView({ month, today, items, income, payments, unexplained, where }: {
+  month: string; today: string; items: Item[]; income: Income[]; payments: Set<string>; unexplained: number; where: WhereItWent
 }) {
   const { hideAmounts } = useSettings()
   const categories = useCategories()
@@ -176,6 +178,9 @@ function MonthView({ month, today, items, income, payments, unexplained }: {
         })}
       </ul>
       <p className="mt-2 px-1 text-xs text-muted">Against {against}. Tap a category to see its purchases.</p>
+
+      <ByShop where={where} period={month} />
+      <BiggestPurchases where={where} />
 
       <SectionTitle>By day</SectionTitle>
       {paid !== 0 && <p className="-mt-1 mb-2 text-sm text-muted"><AmountText>{`Without recurring payments (${iqd(paid)}).`}</AmountText></p>}

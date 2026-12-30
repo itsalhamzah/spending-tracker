@@ -3,6 +3,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { db } from '../../src/db/db'
 import { type NewRecord, saveRecord } from '../../src/db/records'
 import { deleteReceipt } from '../../src/db/repo'
+import { addDays, localDate } from '../../src/domain/dates'
 import type { Receipt } from '../../src/domain/types'
 import { byYear, lastPaid, pastPayments, usualAmount } from '../../src/money/past-payments'
 import { payRecurring } from '../../src/money/payments'
@@ -39,6 +40,11 @@ test('lastPaid is the last amount and its day, and nothing when that says little
   await db.receipts.update(back.id, { items_total: -4_000 }) // turned into a refund
   expect(await lastPaid(power)).toEqual({ amount: 31_500, date: '2026-02-05' })
   expect(await lastPaid({ ...power, currency: 'USD' })).toBeNull() // dinars are no start for dollars
+  // This month, last month, and long ago: the newest one counts, wherever it is looked for first.
+  const today = localDate()
+  await pay(power.id, 40_000, today)
+  await pay(power.id, 35_000, addDays(today, -20))
+  expect(await lastPaid(power)).toEqual({ amount: 40_000, date: today })
 })
 
 const receipt = (over: Partial<Receipt>) => ({ date: '2026-01-05', items_total: 1000, currency: 'IQD', fx_rate: 1, ...over }) as Receipt

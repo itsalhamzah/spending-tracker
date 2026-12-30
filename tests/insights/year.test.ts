@@ -52,7 +52,7 @@ describe('yearSpending', () => {
     expect(yearSpending(late, 2026, TODAY).months[11].before_iqd).toBe(100)
     expect(yearSpending([bought('2024-12-20', 5), ...late], 2026, TODAY)).toMatchObject({ change_iqd: 500, lateStart: null })
     expect(yearSpending([bought('2016-05-05', 5), ...late], 2026, TODAY).change_iqd).toBeNull() // one wrong date doesn't make it whole
-    expect(yearSpending(late, 2025, TODAY)).toMatchObject({ total_iqd: 400, change_iqd: null, lateStart: null, hasBefore: false })
+    expect(yearSpending(late, 2025, TODAY)).toMatchObject({ total_iqd: 400, change_iqd: null, lateStart: null, hasBefore: false, startsOn: '2025-11-26' })
   })
   test('categories come largest first, with refunds below zero last and what was only bought last year', () => {
     const items = [
@@ -94,7 +94,7 @@ describe('yearMoney', () => {
   })
   test('every year is listed, newest first, without one that is still to come', () => {
     const months = moneyByMonth([bought('2024-05-01', 10), bought('2026-05-01', 30), bought('2027-01-01', 5)], [got('2023-05-01', 100)], [])
-    expect(everyYear(months, TODAY).map((y) => [y.year, y.spent_iqd, y.money.kept_iqd])).toEqual([[2026, 30, null], [2024, 10, null], [2023, 0, 100]])
+    expect(everyYear(months, TODAY).map((y) => [y.year, y.spent_iqd, y.money.kept_iqd, y.startsIn])).toEqual([[2026, 30, null, null], [2024, 10, null, '2024-05'], [2023, 0, 100, null]])
   })
 })
 
@@ -159,4 +159,27 @@ describe('totalMoney', () => {
     records.receipts.push(paid('2027-03-01', 777))
     expect(totalMoney(records, 2026, '2026-12-31', 1310)[12].total_iqd).toBe(money('9999'))
   })
+})
+
+test('20 years and 40,000 purchases come out the same as adding them up one by one, in a moment', () => {
+  let seed = 3
+  const random = (max: number) => (seed = (seed * 48271) % 2147483647) % max
+  const pad = (x: number) => String(x).padStart(2, '0')
+  const categories: Category[] = ['Food', 'Groceries', 'Bills', 'Other']
+  const items = Array.from({ length: 40_000 }, () => bought(`${2007 + random(20)}-${pad(1 + random(12))}-${pad(1 + random(28))}`, random(20_000) - 1000, categories[random(4)]))
+  const income = Array.from({ length: 240 }, (_, i) => got(`${2007 + Math.floor(i / 12)}-${pad(1 + (i % 12))}-01`, 900_000))
+  const receipts = items.slice(0, 20_000).map((i) => paid(i.date, i.amount_iqd))
+  const sum = (keep: (date: string, category: Category) => boolean) => items.reduce((s, i) => (keep(i.date, i.category) ? s + i.amount_iqd : s), 0)
+
+  const started = performance.now()
+  const s = yearSpending(items, 2026, '2026-06-15')
+  const months = moneyByMonth(items, income, [])
+  const rows = everyYear(months, '2026-12-31')
+  const ends = totalMoney({ receipts, income, moves: [], savings: [], debts: [] }, 2026, '2026-12-31', null)
+  expect(performance.now() - started).toBeLessThan(2000) // about 80 ms on its own; the rest is room for a busy machine
+
+  expect(s.change_iqd).toBe(sum((d) => d >= '2026' && d <= '2026-06-15') - sum((d) => d >= '2025' && d <= '2025-06-15'))
+  expect(s.byCategory.map((c) => c.total_iqd)).toEqual(categories.map((c) => sum((d, k) => k === c && d >= '2026')).sort((a, b) => b - a))
+  expect(rows.map((r) => r.spent_iqd)).toEqual(Array.from({ length: 20 }, (_, i) => sum((d) => d.startsWith(String(2026 - i)))))
+  expect(ends[12].total_iqd).toBe(240 * 900_000 - receipts.reduce((n, r) => n + r.items_total, 0))
 })

@@ -31,6 +31,8 @@ export interface YearSpending {
   lateStart: string | null
   /** Any purchase last year. */
   hasBefore: boolean
+  /** The first purchase, when the entries begin in the middle of this year. */
+  startsOn: string | null
   /** `before` is the same month of last year; for the current month only as far as today. */
   months: Array<{ month: string; total_iqd: number; before_iqd: number }>
   /** Largest first; one that was only bought last year has 0, and one with more refunded than spent is below 0. */
@@ -52,6 +54,7 @@ export function yearSpending(items: Item[], year: number, today: string): YearSp
   let soFar = 0
   let before = 0
   let first = '' // of last year
+  let own = '' // of this one
   let keptBefore = false // December of the year before last has purchases
   for (const i of items) {
     const y = yearOf(i.date)
@@ -66,6 +69,7 @@ export function yearSpending(items: Item[], year: number, today: string): YearSp
     let c = byCategory.get(i.category)
     if (!c) byCategory.set(i.category, (c = { total_iqd: 0, before_iqd: 0 }))
     if (y === year) {
+      if (!own || i.date < own) own = i.date
       total_iqd += i.amount_iqd
       if (counts) soFar += i.amount_iqd
       m.total_iqd += i.amount_iqd
@@ -84,6 +88,7 @@ export function yearSpending(items: Item[], year: number, today: string): YearSp
     change_iqd: whole ? soFar - before : null,
     lateStart: first && !whole ? first : null,
     hasBefore: first !== '',
+    startsOn: !first && !keptBefore && own.slice(5) > START_BY ? own : null,
     byCategory: [...byCategory].map(([category, c]) => ({ category, ...c }))
       .filter((c) => c.total_iqd !== 0 || (whole && c.before_iqd !== 0))
       .sort((a, b) => b.total_iqd - a.total_iqd || b.before_iqd - a.before_iqd),
@@ -147,11 +152,21 @@ export function yearMoney({ spent, received, unexplained }: MoneyByMonth, year: 
   }
 }
 
+export interface YearRow {
+  year: number
+  spent_iqd: number
+  /** The month of the first purchase of all, when that isn't a January: this year is not a whole one. */
+  startsIn: string | null
+  money: YearMoney
+}
+
 /** Every year with purchases or money in, up to this one, newest first. */
-export function everyYear(months: MoneyByMonth, today: string): Array<{ year: number; spent_iqd: number; money: YearMoney }> {
+export function everyYear(months: MoneyByMonth, today: string): YearRow[] {
   const known = new Set([...months.spent.keys(), ...months.received.keys()].map(yearOf))
+  const start = [...months.spent.keys()].sort()[0] ?? ''
   return [...known].filter((y) => y <= yearOf(today)).sort((a, b) => b - a).map((year) => ({
-    year, spent_iqd: monthsOf(year).reduce((n, m) => n + (months.spent.get(m) ?? 0), 0), money: yearMoney(months, year),
+    year, spent_iqd: monthsOf(year).reduce((n, m) => n + (months.spent.get(m) ?? 0), 0),
+    startsIn: yearOf(start) === year && !start.endsWith('-01') ? start : null, money: yearMoney(months, year),
   }))
 }
 

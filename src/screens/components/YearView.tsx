@@ -13,7 +13,7 @@ import { useSettings } from '../../hooks/useSettings'
 import { useToday } from '../../hooks/useToday'
 import { CATEGORY_COLORS, CHART, compactNumber } from '../../insights/colors'
 import {
-  comparedYear, everyYear, type MoneyRecords, moneyByMonth, monthName, neededFrom, totalMoney, type YearMoney, yearMoney, yearOf, type YearSpending, yearSpending,
+  comparedYear, everyYear, type MoneyRecords, moneyByMonth, monthName, neededFrom, totalMoney, type YearMoney, yearMoney, yearOf, type YearRow, type YearSpending, yearSpending,
 } from '../../insights/year'
 import { AmountText, BigAmount } from './Amount'
 import { ChartTable, ChartTip } from './ChartParts'
@@ -24,12 +24,16 @@ import { cardClass, secondaryButton, SectionTitle } from './ui'
 const iqd = (n: number) => formatAmount(n, 'IQD')
 const axisTick = { fill: CHART.tick, fontSize: 12 }
 const LAST_YEAR = '#64646e' // the quiet neighbour of CHART.mark
+const AXIS = 44 // the width of the amounts beside a chart
+const RIGHT = 4
 const letterOf = (month: string) => monthName(month)[0]
 const percent = (share: number) => `${Math.round(share * 100)}%`
 const arrowClass = 'flex h-11 w-11 items-center justify-center rounded-full text-muted active:bg-line disabled:opacity-30'
 
 /** A figure in a list: "IQD" is only heard, as everywhere in rows. */
-const Plain = ({ value }: { value: number }) => <span className="amount tabular-nums">{formatPlain(value, 'IQD')}<span className="sr-only"> IQD</span></span>
+const Plain = ({ value, sign = '' }: { value: number; sign?: string }) => <span className="amount tabular-nums">{sign}{formatPlain(value, 'IQD')}<span className="sr-only"> IQD</span></span>
+
+const NotKnown = () => <span className="text-muted"><span aria-hidden="true">–</span><span className="sr-only">not known</span></span>
 
 export function YearView() {
   const today = useToday()
@@ -101,13 +105,20 @@ function comparison({ year, change_iqd, lateStart }: YearSpending, today: string
 function Spent({ spending, today }: { spending: YearSpending; today: string }) {
   const { hideAmounts } = useSettings()
   const navigate = useNavigate()
-  const { year, total_iqd, months, hasBefore } = spending
+  const { year, total_iqd, months, hasBefore, startsOn, lateStart } = spending
   const against = comparison(spending, today)
   const thisMonth = today.slice(0, 7)
   const current = months.find((m) => m.month === thisMonth)
+  // The months before the first entry weren't free: nothing is known of them.
+  const known = (month: string) => month <= thisMonth && !(startsOn && month < startsOn.slice(0, 7))
+  const knownBefore = (month: string) => hasBefore && !(lateStart && month.slice(5) < lateStart.slice(5, 7))
   const spent = months.some((m) => m.total_iqd !== 0)
   if (!spent && !hasBefore) return <p className="text-muted">Nothing spent in {year}.</p>
-  const open = (month: string) => { if (month <= thisMonth) void navigate(`/insights?month=${month}`) }
+  const tapped = (x: number, chart: DOMRect) => {
+    const slot = Math.floor(((x - chart.left - AXIS) / (chart.width - AXIS - RIGHT)) * 12)
+    const month = months[slot]?.month
+    if (month && month <= thisMonth) void navigate(`/insights?month=${month}`)
+  }
   const day = Number(today.slice(8))
   // On the last day of a month nothing is cut off, except in a leap year's February.
   const cutOff = current && hasBefore && day < new Date(year - 1, Number(thisMonth.slice(5)), 0).getDate()
@@ -115,7 +126,7 @@ function Spent({ spending, today }: { spending: YearSpending; today: string }) {
   return (
     <>
       {/* The same words as the month: payments are in this figure. */}
-      <p className="mb-1 text-sm text-muted">{current ? 'Spent so far, with payments' : 'Spent, with payments'}</p>
+      <p className="mb-1 text-sm text-muted">{`Spent${startsOn ? ` since ${shortDate(startsOn, startsOn)}` : current ? ' so far' : ''}, with payments`}</p>
       <div aria-label={`Spent in ${year}`}><BigAmount value={total_iqd} /></div>
       {against && <p className="mt-1.5 text-sm text-muted"><AmountText>{against}</AmountText></p>}
 
@@ -130,25 +141,28 @@ function Spent({ spending, today }: { spending: YearSpending; today: string }) {
         )}
       </div>
       <div className={`${cardClass} p-3`}>
-        <ResponsiveContainer width="100%" height={176} initialDimension={{ width: 320, height: 176 }}>
-          <BarChart data={months} margin={{ top: 6, right: 4, bottom: 0, left: 0 }} barGap={2} barCategoryGap="14%" className="cursor-pointer"
-            onClick={({ activeTooltipIndex }) => { const m = months[Number(activeTooltipIndex ?? NaN)]; if (m) open(m.month) }}>
-            <CartesianGrid vertical={false} stroke={CHART.grid} />
-            <XAxis dataKey="month" interval={0} tickLine={false} axisLine={{ stroke: CHART.baseline }} tick={axisTick} tickFormatter={letterOf} />
-            {/* Hidden amounts leave the axis empty: not every browser can blur the text of a chart. */}
-            <YAxis width={44} tickLine={false} axisLine={false} tick={hideAmounts ? false : axisTick} tickFormatter={compactNumber} allowDecimals={false} />
-            <Tooltip cursor={{ fill: 'rgba(255,255,255,0.06)' }} content={({ active, payload }) => {
-              const m = payload?.[0]?.payload as YearSpending['months'][number] | undefined
-              if (!active || !m) return null
-              return <ChartTip title={monthName(m.month)} rows={[
-                ...(m.month <= thisMonth ? [{ value: iqd(m.total_iqd), label: `${year}`, color: CHART.mark }] : []),
-                ...(hasBefore ? [{ value: iqd(m.before_iqd), label: `${year - 1}`, color: LAST_YEAR }] : []),
-              ]} />
-            }} />
-            {hasBefore && <Bar dataKey="before_iqd" fill={LAST_YEAR} radius={[2, 2, 0, 0]} maxBarSize={12} isAnimationActive={false} />}
-            <Bar dataKey="total_iqd" fill={CHART.mark} radius={hasBefore ? [2, 2, 0, 0] : [4, 4, 0, 0]} maxBarSize={hasBefore ? 12 : 20} isAnimationActive={false} />
-          </BarChart>
-        </ResponsiveContainer>
+        {/* A finger goes past the chart to this box: a tooltip that appears under it would make an iPhone ask for a second tap.
+            The table below has the same months as links. */}
+        <div className="cursor-pointer" onClick={(e) => tapped(e.clientX, e.currentTarget.getBoundingClientRect())}>
+          <ResponsiveContainer width="100%" height={176} initialDimension={{ width: 320, height: 176 }} className="pointer-coarse:pointer-events-none">
+            <BarChart data={months} margin={{ top: 6, right: RIGHT, bottom: 0, left: 0 }} barGap={2} barCategoryGap="20%">
+              <CartesianGrid vertical={false} stroke={CHART.grid} />
+              <XAxis dataKey="month" interval={0} tickLine={false} axisLine={{ stroke: CHART.baseline }} tick={axisTick} tickFormatter={letterOf} />
+              {/* Hidden amounts leave the axis empty: not every browser can blur the text of a chart. */}
+              <YAxis width={AXIS} tickLine={false} axisLine={false} tick={hideAmounts ? false : axisTick} tickFormatter={compactNumber} allowDecimals={false} />
+              <Tooltip cursor={{ fill: 'rgba(255,255,255,0.06)', stroke: 'none' }} content={({ active, payload }) => {
+                const m = payload?.[0]?.payload as YearSpending['months'][number] | undefined
+                if (!active || !m) return null
+                return <ChartTip title={monthName(m.month)} rows={[
+                  ...(known(m.month) ? [{ value: iqd(m.total_iqd), label: `${year}`, color: CHART.mark }] : []),
+                  ...(knownBefore(m.month) ? [{ value: iqd(m.before_iqd), label: `${year - 1}`, color: LAST_YEAR }] : []),
+                ]} />
+              }} />
+              {hasBefore && <Bar dataKey="before_iqd" fill={LAST_YEAR} radius={[2, 2, 0, 0]} maxBarSize={12} isAnimationActive={false} />}
+              <Bar dataKey="total_iqd" fill={CHART.mark} radius={hasBefore ? [2, 2, 0, 0] : [4, 4, 0, 0]} maxBarSize={hasBefore ? 12 : 20} isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
         <ChartTable summary="Monthly amounts">
           <table aria-label="Spending by month" className="w-full">
             <thead>
@@ -162,8 +176,8 @@ function Spent({ spending, today }: { spending: YearSpending; today: string }) {
               {months.filter((m) => m.month <= thisMonth).map((m) => (
                 <tr key={m.month} className="border-t border-line">
                   <td><Link to={`/insights?month=${m.month}`} className="flex min-h-11 items-center gap-0.5 active:opacity-70">{monthName(m.month)}<ChevronRight size={14} className="text-muted" aria-hidden="true" /></Link></td>
-                  {hasBefore && <td className="text-right text-muted"><Plain value={m.before_iqd} /></td>}
-                  <td className="text-right"><Plain value={m.total_iqd} /></td>
+                  {hasBefore && <td className="text-right text-muted">{knownBefore(m.month) ? <Plain value={m.before_iqd} /> : <NotKnown />}</td>}
+                  <td className="text-right">{known(m.month) ? <Plain value={m.total_iqd} /> : <NotKnown />}</td>
                 </tr>
               ))}
             </tbody>
@@ -194,7 +208,7 @@ function InAndOut({ money, year, current }: { money: YearMoney; year: number; cu
         <Line name="Out"><Plain value={out_iqd} /></Line>
         {unexplained_iqd !== 0 && (
           <Line name="Unexplained" sub={unexplained_iqd < 0 ? 'Gone, but not written down' : 'More than was written down'}>
-            <span className={`amount tabular-nums ${unexplained_iqd < 0 ? 'text-warn' : ''}`}>{signedAmount(unexplained_iqd, 'IQD')}</span>
+            <span className={unexplained_iqd < 0 ? 'text-warn' : ''}><Plain value={unexplained_iqd} sign={unexplained_iqd > 0 ? '+' : ''} /></span>
           </Line>
         )}
         {kept_iqd !== null && (
@@ -276,7 +290,13 @@ function TotalMoney({ records, year, today }: { records: MoneyRecords; year: num
   const { hideAmounts, usdToIqd } = useSettings()
   const ends = useMemo(() => totalMoney(records, year, today, usdToIqd), [records, year, today, usdToIqd])
   const known = ends.flatMap((e) => (e.total_iqd === null ? [] : [{ month: e.month, total: e.total_iqd }]))
-  if (!known.length) return null
+  if (!known.length)
+    return (
+      <>
+        <SectionTitle>Total money</SectionTitle>
+        <p className="-mt-1 text-sm text-muted">{`Not known for ${year}: what you had wasn't entered yet.`}</p>
+      </>
+    )
   const first = known[0]
   const last = known[known.length - 1]
   const thisMonth = today.slice(0, 7)
@@ -299,7 +319,7 @@ function TotalMoney({ records, year, today }: { records: MoneyRecords; year: num
           <AreaChart data={ends} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke={CHART.grid} />
             <XAxis dataKey="month" interval={0} tickLine={false} axisLine={{ stroke: CHART.baseline }} tick={axisTick} tickFormatter={letterOf} padding={{ left: 8, right: 4 }} />
-            <YAxis width={44} tickLine={false} axisLine={false} tick={hideAmounts ? false : axisTick} tickFormatter={compactNumber} allowDecimals={false} />
+            <YAxis width={AXIS} tickLine={false} axisLine={false} tick={hideAmounts ? false : axisTick} tickFormatter={compactNumber} allowDecimals={false} />
             <Tooltip cursor={{ stroke: CHART.baseline, strokeWidth: 1 }} content={({ active, payload }) => {
               const e = payload?.[0]?.payload as (typeof ends)[number] | undefined
               if (!active || !e || e.total_iqd === null) return null
@@ -331,7 +351,7 @@ function TotalMoney({ records, year, today }: { records: MoneyRecords; year: num
   )
 }
 
-function EveryYear({ years, thisYear }: { years: ReturnType<typeof everyYear>; thisYear: number }) {
+function EveryYear({ years, thisYear }: { years: YearRow[]; thisYear: number }) {
   return (
     <>
       <SectionTitle>Every year</SectionTitle>
@@ -339,18 +359,19 @@ function EveryYear({ years, thisYear }: { years: ReturnType<typeof everyYear>; t
         <span className="w-16">Year</span><span className="flex-1 text-right">Spent</span><span className="flex-1 text-right">Kept</span>
       </div>
       <ul aria-label="Every year" className={`${cardClass} divide-y divide-line overflow-hidden`}>
-        {years.map(({ year, spent_iqd, money: { kept_iqd, share, since } }) => (
+        {years.map(({ year, spent_iqd, startsIn, money: { kept_iqd, share, since } }) => (
           <li key={year}>
             <Link to={`/insights?year=${year}`} className="flex min-h-[52px] items-center gap-2 px-3 py-2 active:bg-line">
               <span className="w-16">
                 <span className="block font-medium tabular-nums">{year}</span>
                 {year === thisYear && <span className="block text-xs text-muted">so far</span>}
               </span>
-              <span className="flex-1 text-right"><span className="sr-only">Spent </span><Plain value={spent_iqd} /></span>
+              <span className="flex-1 text-right"><span className="sr-only">Spent </span><Plain value={spent_iqd} />{startsIn && <span className="block text-xs text-muted">{`from ${monthName(startsIn)}`}</span>}</span>
               <span className="flex-1 text-right">
-                {kept_iqd === null ? <span className="text-muted"><span aria-hidden="true">–</span><span className="sr-only">Kept: not known</span></span> : (
+                <span className="sr-only">Kept </span>
+                {kept_iqd === null ? <NotKnown /> : (
                   <>
-                    <span className="sr-only">Kept </span><span className={kept_iqd < 0 ? 'text-warn' : ''}><Plain value={kept_iqd} /></span>
+                    <span className={kept_iqd < 0 ? 'text-warn' : ''}><Plain value={kept_iqd} /></span>
                     {(share !== null || since) && (
                       <span className="block text-xs text-muted">{[share !== null && percent(share), since && `from ${monthName(since)}`].filter(Boolean).join(' ')}</span>
                     )}

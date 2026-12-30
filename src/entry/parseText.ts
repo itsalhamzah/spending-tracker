@@ -6,7 +6,8 @@ import { withoutPauses } from './speech'
 import { type NumTok, type Tok, tokenize, type VerbTok } from './tokenize'
 import { COMMON, COUNTED, DAY_NAME, EDIBLE, FILLERS, FROM_SOMEONE, GIVER, HIDDEN_NUMBER, isNumbered, MEAL, MEASURES, MONEY_FROM, niceName, NO_ITEM, NOT_SHOPS, NOT_SPENT, PLACES, PLANS, RIDES, TECHNICAL, VERB_NOUNS, type VerbKind } from './words'
 
-export interface TextEntry { draft: ParsedDraft; problems: string[] } // problems: the segments it couldn't read, as typed
+/** `problems`: the segments it couldn't read, as typed. `company`: who came along ("with Ali"), which isn't saved. */
+export interface TextEntry { draft: ParsedDraft; problems: string[]; company?: string }
 
 type Read = Omit<DraftItem, 'original_text' | 'category'>
 interface Thing {
@@ -140,7 +141,7 @@ function readTyped(text: string, opts: ReadOptions, typed = text): TextEntry {
 }
 
 function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
-  const { toks, payment, date, dollarSign, twoDays, dated } = tokenize(text, opts.today)
+  const { toks, payment, date, dollarSign, twoDays, dated, company } = tokenize(text, opts.today)
   const marked = toks.some((t) => isNum(t) && t.cur === 'USD')
   const currency: Currency = marked || dollarSign ? 'USD' : 'IQD'
   // In "2,50 kg" the comma can only be a decimal one.
@@ -302,7 +303,7 @@ function readOnce(text: string, opts: ReadOptions, typed: string): TextEntry {
   if (dated && toks.every((t) => t.k === 'break')) problems.push({ start: 0, text: typed.trim() }) // "December 25" and nothing else
   if (twoDays) problems.push({ start: text.length, text: 'two days (add each day separately)' })
   draft.items = items.sort((a, b) => a.start - b.start).map(({ read }) => ({ ...read, original_text: null, category: opts.categoryFor(read.item) }))
-  return { draft, problems: problems.sort((a, b) => a.start - b.start).map((p) => p.text) }
+  return { draft, problems: problems.sort((a, b) => a.start - b.start).map((p) => p.text), ...(company && { company }) }
 }
 
 /** A shop he named. `from`: where its part of the text begins, as "burger 5000" is part of "burger 5000 at KFC". */

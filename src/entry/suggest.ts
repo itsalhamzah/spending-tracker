@@ -91,7 +91,7 @@ interface Before {
  */
 function readBefore(text: string, from: number, places: string[]): Before {
   const part = text.slice(from)
-  const { toks } = tokenize(part, ANY_DAY)
+  const { toks } = tokenize(part, ANY_DAY, true)
   let count: Before['count'] = null
   let named = false // something without its price yet
   let led = false // a price came first: "5000 on taxi"

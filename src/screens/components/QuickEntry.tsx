@@ -184,6 +184,7 @@ function SpentEntry({ onDone, autoFocus = false, plain = false, onReceived, onMo
     entry.draft.date && dayLabel(entry.draft.date, today),
     // Not "Qi Card" beside "From QI Card".
     entry.draft.payment_method && !(place && methodOf(place) === entry.draft.payment_method) && PAYMENT_METHOD_LABELS[entry.draft.payment_method],
+    entry.company && `${entry.company} (not saved)`,
   ].filter(Boolean).join(' · ')
 
   /** The text as it is now, read with all he bought before. A tap waits for that, so no category is saved that was guessed without it. */

@@ -31,12 +31,13 @@ export function readKeepingNames(text: string, opts: ReadOptions, tapped: readon
     const anyName = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
     marked = text.replace(new RegExp(`(?<![\\p{L}\\p{N}])(?:${anyName})(?![\\p{L}\\p{N}])`, 'gu'), (name) => standIn(names.indexOf(name)))
   }
-  const { draft, problems } = parseEntryText(marked, { ...opts, categoryFor: (name) => opts.categoryFor(toName(name)) })
+  const { draft, problems, company } = parseEntryText(marked, { ...opts, categoryFor: (name) => opts.categoryFor(toName(name)) })
   // Capitals too: "iPhone Case" would come back as "Iphone Case".
   const ownName = (name: string) => tapped.find((t) => same(t.item, name))?.item ?? name
   return {
     draft: { ...draft, store: draft.store && toName(draft.store), items: draft.items.map((i) => ({ ...i, item: ownName(toName(i.item)) })) },
     problems: problems.map(toName),
+    ...(company && { company: toName(company) }),
     isDebt: parseDebtText(marked, { today: opts.today }) !== null,
   }
 }

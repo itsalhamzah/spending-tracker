@@ -2,6 +2,7 @@ import { addDays } from '../domain/dates'
 import { parseAmount, parseQuantity } from '../domain/money'
 import type { Currency, PaymentMethod, Unit } from '../domain/types'
 import { dateAt, daysFrom } from './calendar'
+import { withoutCompany } from './company'
 import { isNoName, repair } from './speech'
 import {
   BACK_REFERENCES, CARD_KINDS, DINAR_WORDS, DOLLAR_WORDS, EMPTY_PHRASES, FILLERS, HELPERS, LINK_PHRASES, LINKS, NEVER_OPENING, NEVER_PHRASES, NEVER_SPENDING, NOISE, NOT_SPENDING, OPENERS, ORDERS,
@@ -212,12 +213,13 @@ export function dayAt(ws: Word[], i: number, today: string): Day | null {
   return { back: -(back === 0 && last ? 7 : back) + 0, next }
 }
 
-/** `twoDays`: two different days were said, and one entry has one day. `dated`: a day was said by its date. */
-export interface Tokens { toks: Tok[]; payment: PaymentMethod | null; date: string | null; dollarSign: boolean; twoDays: boolean; dated: boolean }
+/** `twoDays`: two different days were said, and one entry has one day. `dated`: a day was said by its date. `company`: "with Ali", as typed. */
+export interface Tokens { toks: Tok[]; payment: PaymentMethod | null; date: string | null; dollarSign: boolean; twoDays: boolean; dated: boolean; company: string | null }
 
-/** Reads the words, takes out the payment method, the day and the words that say nothing, and marks numbers, units and verbs. */
-export function tokenize(text: string, today: string): Tokens {
-  const ws = repair(split(text))
+/** Reads the words, takes out the payment method, the day, who came along and the words that say nothing, and marks numbers, units and verbs. */
+export function tokenize(text: string, today: string, keepCompany = false): Tokens {
+  const said = repair(split(text))
+  const { ws, company } = keepCompany ? { ws: said, company: [] } : withoutCompany(said)
   const toks: Tok[] = []
   let twoDays = false, dated = false
   let payment: PaymentMethod | null = null
@@ -377,7 +379,7 @@ export function tokenize(text: string, today: string): Tokens {
   }
   // "apples, 3 kilos, 4,500": the measure belongs to the name before it.
   const joined = toks.filter((t, i) => !(t.k === 'break' && t.mark === 'comma' && toks[i - 1]?.k === 'word' && toks[i + 1]?.k === 'num' && toks[i + 2]?.k === 'unit' && (!toks[i + 3] || toks[i + 3].k === 'break')))
-  return { toks: joined, payment, date, dollarSign: text.includes('$'), twoDays, dated }
+  return { toks: joined, payment, date, dollarSign: text.includes('$'), twoDays, dated, company: company.map((c) => text.slice(c.start, c.end)).join(', ') || null }
 }
 
 /** "Last month rent", "last month electricity bill": which bill it is, not the day it was paid. */

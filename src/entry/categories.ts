@@ -6,7 +6,7 @@ const WORDS: [Category, string[]][] = [
   ['Bills', ['internet', 'phone', 'mobile', 'electricity', 'generator', 'water bill', 'rent', 'subscription']],
   ['Health', ['pharmacy', 'medicine', 'doctor', 'clinic', 'dentist']],
   ['Food', ['restaurant', 'lunch', 'dinner', 'breakfast', 'sandwich', 'shawarma', 'pizza', 'burger', 'falafel', 'kebab', 'fried chicken', 'kfc']],
-  ['Shopping', ['clothes', 'shoes', 'shirt', 'bag', 'gift']],
+  ['Shopping', ['clothes', 'shoe', 'shoes', 'shirt', 'bag', 'gift']],
   ['Groceries', ['tomato', 'bread', 'milk', 'egg', 'rice', 'sugar', 'oil', 'cheese', 'chicken', 'meat', 'fruit', 'vegetable',
     'potato', 'onion', 'cucumber', 'yogurt', 'flour', 'pepsi', 'cola', 'ketchup', 'mayo', 'mayonnaise', 'sauce', 'indomie', 'grocery',
     'noodle', 'pasta', 'fries', 'tissue', 'wipe', 'toilet paper', 'soap', 'shampoo', 'detergent']],

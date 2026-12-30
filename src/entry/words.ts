@@ -99,8 +99,13 @@ export const NEVER_OPENING = ['next week|month|year', 'delete|undo|remove|cancel
 export const NOT_SPENT = /(?:^|\s)(?:income|wage|allowance|bonus|profit|stipend|scholarship|pension|revenue|earning|saving|save|due)$/i
 export const MONEY_FROM = /\bpocket money\b|\b(?:income|profits?|wages?|bonus|allowance) (?:from|of|for|on)\b/i
 const MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?'
+/** "25 dec taxi 5" and "25/12 taxi 5" are about another day, which can't be read yet; "taxi 7/milk 3" and "taxi:7 milk 3" hide a price. */
+export const DAY_NAME = /^(?:jan(?:uary)?|feb(?:ruary)?|apr(?:il)?|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s/i
+export const HIDDEN_NUMBER = /\d[/+:=()~*']|\d\.\p{L}|[/+:=(~*]\d|(?:^|\s)[-.]\d/u
+/** The first can be a word for the second: "dinner 2 burgers 14". */
+export const MEAL = /^(?:breakfast|brunch|lunch|dinner|supper|iftar|suhoor)$/i
 /** What a number can stand after without being a purchase: "change 750", "discount 500", "taxi 5 correction 6", "December 25". */
-export const NO_ITEM = new RegExp(`^(?:(?:sub)?total|change|discount|money|correction|rather|actually|${MONTHS})$`, 'i')
+export const NO_ITEM = new RegExp(`^(?:(?:sub)?total|change|discount|money|sum|correction|rather|actually|${MONTHS})$`, 'i')
 /** "50000 from dad" and "gift from dad 50000" are money coming in, unlike "5000 from KFC". */
 const RELATION = '(?:my |the |a )?(?:dad|mom|mum|father|mother|brother|sister|uncle|aunt|cousin|friend|boss|company|work|job|client|customer)'
 export const GIVER = new RegExp(`^(?:gift|${RELATION})$`, 'i')
@@ -112,11 +117,24 @@ export const PLANS = /^(?:to (?:buy|pay|get)|(?:i )?need|wish ?list|(?:shopping|
 
 /** Words before "card" that make it something you buy, not a way to pay. */
 export const CARD_KINDS = new Set(['phone', 'sim', 'gift', 'recharge', 'memory', 'sd', 'asiacell', 'korek', 'zain', 'id', 'business', 'birthday', 'greeting', 'game', 'bus', 'graphics', 'scratch', 'internet', 'balance', 'bonus', 'discount', 'loyalty', 'membership'])
-/** Words that take a number into their name ("iPhone 15"). */
-export const NUMBERED = new Set(['iphone', 'ipad', 'samsung', 'galaxy', 'playstation', 'ps', 'xbox', 'windows', 'redmi', 'pixel', 'fifa', 'size', 'number', 'airpods', 'cafe', 'level', 'room'])
-/** Words that a number before them belongs to: "generator 10 amp 80", "internet 30 days 35", "water 12 bottles 3". */
-export const MEASURES = new Set(('amp amps ampere amperes watt watts gb mb inch inches cm mm mg hour hours day days week weeks month months year years minute minutes min mins '
-  + 'person people persons guys friends kids times tickets bags bottles boxes cans cups plates rolls sheets rooms nights trips').split(' '))
+/** Words that take a number into their name ("iPhone 15"), up to this one: "Samsung 200" is a price. */
+const NUMBERED: Record<string, number> = {
+  iphone: 20, ipad: 20, samsung: 30, galaxy: 30, redmi: 20, pixel: 20, airpods: 4, playstation: 5, ps: 5, xbox: 1, windows: 11, fifa: 30, size: 60, number: 249, level: 249, room: 249,
+}
+export const isNumbered = (word: string, n: number) => Object.hasOwn(NUMBERED, word.toLowerCase()) && n <= NUMBERED[word.toLowerCase()]
+/** What a number before it measures, and never something bought: "generator 10 amp 80", "hotel 1 night 60". */
+export const MEASURES = new Set(('amp amps amper ampers ampere amperes volt volts watt watts gb mb inch inches cm mm mg km hour hours day days week weeks month months year years '
+  + 'minute minutes min mins night nights person people persons times street').split(' '))
+/** The ones that also go with a full number or a decimal: "panadol 500 mg 2", "wire 2.5 mm 15". */
+export const TECHNICAL = new Set(['amp', 'amper', 'ampere', 'watt', 'watts', 'gb', 'mb', 'inch', 'cm', 'mm', 'mg'])
+/** What can be counted before a full price ("cinema 2 tickets 16000"), but can also be bought: "taxi 7 tickets 16" is refused. */
+export const COUNTED = new Set('ticket tickets bag bags bottle bottles box boxes can cans cup cups plate plates roll rolls sheet sheets room rooms page pages trip trips kids friends guys shirts'.split(' '))
+/** Common purchases that the word lists for categories don't have. With his own history they are what can stand in a row: "taxi 7 water 1". */
+export const EDIBLE = new Set(('water snack snacks chocolate chip chips ice salt butter honey jam fish beef lamb kebab kubba biryani dolma soup salad cake sweet sweets dessert cream ayran '
+  + 'biscuit cookie banana apple orange lemon watermelon grape date nut samoon naan hummus tikka up حليب خبز بيض ماء غداء عشاء فطور قهوة شاي').split(' '))
+export const COMMON = new Set(('haircut barber gym gum cigarette cigarettes battery batteries charger cable laundry cleaning tip toy book pen notebook cinema wash repair '
+  + 'jacket trousers jeans dress socks hat watch perfume toothpaste razor diaper diapers wifi card credit delivery lighter netflix spotify youtube icloud football game games party hotel bill '
+  + 'تكسي بنزين').split(' '))
 export const RIDES = new Set(['taxi', 'careem', 'uber', 'bus', 'car', 'train', 'cab'])
 /** Places known by name from the start; the places in his own history are added to these. */
 export const PLACES = ['kfc', "mcdonald's", 'mcdonalds', 'burger king', 'pizza hut', "hardee's", 'hardees', 'starbucks', 'carrefour', 'talabat', 'subway']

@@ -6,9 +6,10 @@ import { categoryHistory, deleteReceipt, itemsBetween, paymentsBetween, saveRece
 import { addDays, dayLabel } from '../../domain/dates'
 import { formatAmount, formatPlain } from '../../domain/money'
 import { type Category, type Currency, type DraftItem, type ParsedDraft, PAYMENT_METHOD_LABELS } from '../../domain/types'
-import { completeDraft, draftErrors, inThousands, isOddPrice, tooSmall, withPrices } from '../../domain/validate'
+import { completeDraft, draftErrors, inThousands, isOddPrice, withPrices } from '../../domain/validate'
 import { guessCategory } from '../../entry/categories'
 import { asLoan, parseDebtText } from '../../entry/parseDebt'
+import { shortPrices } from '../../entry/shortPrices'
 import { type Bought, boughtBefore, suggest, type Suggestion } from '../../entry/suggest'
 import { readKeepingNames } from '../../entry/usualNames'
 import { useIdle } from '../../hooks/useIdle'
@@ -63,39 +64,27 @@ const NO_MEMORY: Memory = { history: new Map(), last: new Map(), stores: [], bou
 /** When it can't be read, purchases can still be added, with the category their words suggest. */
 const recall = () => memory().catch(() => NO_MEMORY)
 
-/** A price below the smallest note: as he typed it, in thousands, and whether it stays as typed. */
+/** A price typed in thousands: as he typed it, in thousands, and whether it stays as typed. */
 interface SmallPrice { typed: number; thousands: number; kept: boolean }
 
 /** What the text says as spending, and whether it can be added like that. */
 function readEntry(draft: EntryDraft, { history, last, stores }: Memory, settings: Settings, today: string) {
   const entry = readKeepingNames(draft.text, {
-    today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores,
+    today, categoryFor: (name) => pickedCategory(draft, name) ?? guessCategory(name, history), places: stores, bought: (name) => last.has(name.toLowerCase()),
   }, draft.tapped)
   const complete = (d: ParsedDraft) => completeDraft(d, { today, currency: settings.defaultCurrency, payment_method: settings.defaultPayment })
   const asTyped = complete(entry.draft)
-  const isSmall = (amount: number | null) => tooSmall(amount, asTyped.currency)
   const lastOf = (i: DraftItem) => last.get(i.item.trim().toLowerCase())
-  // Not "0.2 kg cheese at 1000 each": the price he typed is in full, only what it comes to is small.
-  const small = new Set(asTyped.items.flatMap((i, n) => {
-    const { line_total, unit_price } = entry.draft.items[n]
-    return isSmall(i.line_total) && isSmall(line_total ?? unit_price) ? [n] : []
-  }))
-  // "taxi 7" is 7,000, unless he said it is 7, or paid just that the last time.
-  const paidBefore = (i: DraftItem) => {
-    const before = lastOf(i)
-    return before !== undefined && before.unit_price === i.unit_price && before.unit === i.unit && before.currency === asTyped.currency
-  }
-  // The prices were checked against a printed total as they are typed, so when that is typed in full they all are.
-  const inFull = asTyped.receipt_total !== null && (!isSmall(asTyped.receipt_total) || asTyped.items.some((i, n) => small.has(n) && paidBefore(i)))
-  const large = complete(inThousands(entry.draft, small))
+  const { short, stays } = shortPrices(draft.text, entry.draft, asTyped, lastOf)
+  const large = complete(inThousands(entry.draft, short))
   const smallPrices = asTyped.items.map((i, n): SmallPrice | null => {
-    if (!small.has(n)) return null
+    if (!short.has(n)) return null
     const typed = i.line_total!, meant = draft.prices.get(typed)
-    return { typed, thousands: large.items[n].line_total!, kept: meant === undefined ? inFull || paidBefore(i) : meant === typed }
+    return { typed, thousands: large.items[n].line_total!, kept: meant === undefined ? stays.has(n) : meant === typed }
   })
-  const completed = complete(withPrices(inThousands(entry.draft, new Set([...small].filter((n) => !smallPrices[n]!.kept))), draft.prices))
+  const completed = complete(withPrices(inThousands(entry.draft, new Set([...short].filter((n) => !smallPrices[n]!.kept))), draft.prices))
   // Only cash has to be paid in notes. A price that was worked out, or is the same as the last time, isn't a slip.
-  const odd = asTyped.payment_method !== 'cash' ? [] : asTyped.items.filter((i, n) => isOddPrice(i.line_total, asTyped.currency)
+  const odd = asTyped.payment_method !== 'cash' ? [] : asTyped.items.filter((i, n) => !short.has(n) && isOddPrice(i.line_total, asTyped.currency)
     && entry.draft.items[n].line_total !== null && !draft.prices.has(i.line_total!) && lastOf(i)?.unit_price !== i.unit_price)
   const currency: Currency = completed.currency ?? settings.defaultCurrency
   const errors = draftErrors(completed, { usdRateSet: settings.usdToIqd !== null && settings.usdToIqd > 0 })

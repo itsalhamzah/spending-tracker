@@ -168,6 +168,25 @@ test('an answer about an odd price is for a price he typed, not for one that was
   expect(add()).toBeEnabled()
 })
 
+test('rent 500 is 500,000, and electricity follows what it cost the last time', async () => {
+  await bought('Electricity', 90000)
+  renderAt('/')
+  await userEvent.type(await box(), 'rent 500{Enter}electricity 300{Enter}gum 500')
+  await waitFor(() => expect(shown()).toEqual([['500,000 IQD', 'Keep 500 IQD'], ['300,000 IQD', 'Keep 300 IQD'], ['500 IQD', null]]))
+  await userEvent.click(await button('Keep 300 IQD for Electricity'))
+  // 300 dinars can't be paid in notes, but he has just said so.
+  expect(shown()[1]).toEqual(['300 IQD', 'Make it 300,000 IQD'])
+  await userEvent.click(add())
+  expect(await added()).toEqual([['Rent', 1, 500000, 500000], ['Electricity', 1, 300, 300], ['Gum', 1, 500, 500]])
+})
+
+test('a short price that could also say how many is not added', async () => {
+  renderAt('/')
+  await userEvent.type(await box(), 'eggs 6 bread 500')
+  expect(await screen.findByText(/6 \(what was this for\? Put each thing on its own line\)/)).toBeVisible()
+  expect(add()).toBeDisabled()
+})
+
 test('dollars stay as typed', async () => {
   saveSettings({ usdToIqd: 1300 })
   renderAt('/')

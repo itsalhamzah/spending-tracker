@@ -365,8 +365,14 @@ Branch `claude/brave-ramanujan-l0f6f2`. Nothing in `apps-script/` changed, so no
 - "Keep 7 IQD" is in the row itself and is there from the first moment, so that Add doesn't move under a finger. The price stays kept until the box is empty. A price that is the same as the last time for that item, or that adds up to a printed total, is kept without asking.
 - The price is multiplied before the line is worked out: "2.5 kg at 15 each" is 37,500, not 38,000.
 
+- Which prices count as short is decided in `src/entry/shortPrices.ts`. Besides 1 to 249 dinars: a price for each below 100 ("5 shirts 50 each"), and a price below 1,000 written just like that for something nobody gets for so little ("rent 500", "2 shoes 125 each") or that cost at least 100 times as much the last time ("electricity 300"). These have the same "Keep 500 IQD" — cost if wrong: one tap.
+
 The reader (`readShortRun` and `mayBePrice` in `src/entry/parseText.ts`)
 - With the question gone, a short price that vanished into a name would be saved unseen: "taxi 5 coffee 3" was one item called "Taxi 5 Coffee". Short prices with nothing between them are now separate items, because the user doesn't want to type commas.
-- "Taxi 7 milk 3000" and "KFC 9 taxi 4" are refused, because the first number can also say how many.
-- A number stays in the name before a measure ("generator 10 amp 80", "internet 30 days 35") and after a word that takes one ("iphone 15 case 10"). "iPhone 15" and "size 42" alone are refused: that isn't what they cost.
-- Checked with 859 test sentences whose prices were written short: 359 right, 500 refused and none wrong. Most of the refused ones are whole sentences such as "I spent 5 on a taxi", where the number could be a count; dictation writes those prices in full.
+- That happens only for things the app knows (a category, the lists `COMMON` and `EDIBLE`, or his own history), each with its price right after its name. Everything else is refused with "Put each thing on its own line", because the number can also say how many or which one: "eggs 6 bread 500", "2 burgers 2 pepsi 14", "taxi 7 milk 3000", "huawei 9 case 5".
+- With full prices a small number mostly does say how many, so "cable 2 meters 4000", "lunch 3 shawarma 9000" and "2 burgers 2 pepsi 14000" can still be added.
+- A number stays in the name before a measure ("generator 10 amp 80", "hotel 1 night 60", "panadol 500 mg 2") and after a word that takes one, up to a largest number for each word ("iphone 15 case 10", but "samsung 200" is a price). "iPhone 15" and "size 42" alone are refused: that isn't what they cost.
+- "taxi7 milk 3" and "taxi 7milk 3" are read as if the space were there. "Taxi 7/milk 3" and "25/12 taxi 5" are refused, and "25 dec taxi 5" asks which day: dates of that kind can't be read yet.
+- "Shoes" got the category Other, because names are saved in the singular and the list only had "shoes".
+- Checked with 1,018 sentences written to trip it up: 17 still give something else than was meant, down from 264. The most likely ones: "burger 2 pepsi 8" is two purchases, "pizza 4 cheese 10" too, and "taxi 5 cash lunch 12 card" is all by card. Of 28,091 generated ones, 18 full-price ones such as "2 pizza 2 milk 12,000" are read as one meal, as before.
+- Refused now and accepted before: "2 shirts 1 jeans 60000", "burger 3 cheese 9000", "taxi 7000/milk 3000", "eggs (30) 6000" and a few more like them.
